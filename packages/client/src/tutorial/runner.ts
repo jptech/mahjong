@@ -257,6 +257,12 @@ export class TutorialMatch implements MatchTransport {
   readonly guide = signal<Guide>(NO_GUIDE);
   /** Decisions that reached the player with no beat expecting them (lesson authoring slips). */
   strays = 0;
+  /**
+   * Decisions where the player could have won and the lesson did not let them (an authoring slip:
+   * a lesson must never talk past a winning hand). Counted once per decision.
+   */
+  hiddenWins = 0;
+  private hidden = new Set<string>();
 
   private host: MatchHost;
   private sched: PausableScheduler;
@@ -449,6 +455,7 @@ export class TutorialMatch implements MatchTransport {
       if (!wanted && !this.complete.value && !(this.step.value >= this.lesson.beats.length)) {
         // Not this lesson's moment: pass for the player, out of sight.
         const id = u.decisionId!;
+        if (o.ron) this.hideWin(id);
         queueMicrotask(() => {
           if (!this.closed) this.host.submit(0, id, { type: 'pass' });
         });
@@ -487,7 +494,15 @@ export class TutorialMatch implements MatchTransport {
       this.strays++;
       return u;
     }
+    const couldWin = (x: Options) => (x.kind === 'turn' && x.tsumo) || (x.kind === 'claim' && x.ron);
+    if (couldWin(o) && !couldWin(narrowed)) this.hideWin(u.decisionId!);
     return { ...u, view: { ...u.view, options: narrowed } };
+  }
+
+  private hideWin(decisionId: string): void {
+    if (this.hidden.has(decisionId)) return;
+    this.hidden.add(decisionId);
+    this.hiddenWins++;
   }
 
   private deliver(u: GameUpdate): void {

@@ -324,10 +324,12 @@ export const LESSONS: Lesson[] = [
     config: { variant: 'sichuan', opts: {} },
     seed: 'lesson-sichuan-1',
     wall: {
-      hands: ['1m234m555m78s148p9p', '239s', '239s', '239s'],
+      // The bots pass 1-2-3 of bamboo: with the 4 you draw that leaves you [1234s][78s], one tile
+      // short of ready, so nothing you are not told about can complete the hand.
+      hands: ['1m234m555m78s148p9p', '123s', '123s', '123s'],
       draws: ['4s', '6m', '7m', '8m', '1m', '9m', '9m', '1s', '6s'],
     },
-    bots: { 1: { exchange: '239s' }, 2: { exchange: '239s' }, 3: { exchange: '239s' } },
+    bots: { 1: { exchange: '123s' }, 2: { exchange: '123s' }, 3: { exchange: '123s' } },
     beats: [
       {
         say: 'Sichuan uses only the three suits: no honors, no bonus tiles. You may pung and kong, but never chow.',
@@ -340,7 +342,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         when: 'setup',
-        say: 'Next, each player names a missing suit: one suit they will get rid of entirely, because a winning hand may hold only two suits. Choose dots.',
+        say: 'You were passed [123s] in return. Next, each player names a missing suit: one suit they will get rid of entirely, because a winning hand may hold only two suits. Choose dots.',
         expect: { do: 'dingque', suit: 1 },
       },
       {
@@ -350,8 +352,8 @@ export const LESSONS: Lesson[] = [
       },
       {
         when: 'turn',
-        say: 'You drew a [1m]: that is your pair. Discard the [9s] and you are ready, waiting on [6s] or [9s].',
-        expect: { do: 'discard', tile: '9s' },
+        say: 'You drew a [1m]: that is your pair. Discard the [1s] and you are ready, waiting on [6s] or [9s].',
+        expect: { do: 'discard', tile: '1s' },
       },
       {
         when: 'turn',

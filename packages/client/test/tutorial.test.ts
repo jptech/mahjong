@@ -18,6 +18,8 @@ describe('lessons', () => {
       expect(r.complete).toBe(true);
       // every decision the player saw was one a beat asked for
       expect(r.strays).toBe(0);
+      // and the lesson never talked past a hand the player could have won
+      expect(r.hiddenWins).toBe(0);
       expect(r.beatsSeen).toBe(lesson.beats.length);
       // the player won the hand
       expect(r.log.some((l) => l.includes('WIN by You'))).toBe(true);

@@ -366,16 +366,18 @@ describe('matches', () => {
     host.send({ t: 'start' });
     const p1 = players[0]!;
     const token = p1.token;
-    // let the match run a little with both humans acting
+    // let the match run a little with both humans acting (well short of a whole match, however
+    // the house players happen to play)
     let steps = 0;
-    play(env.clock, [host, p1], () => ++steps > 200);
+    play(env.clock, [host, p1], () => ++steps > 60);
     p1.drop();
     expect(host.room!.seats[1]).toMatchObject({ kind: 'human', connected: false });
     // while away, the seat is auto-played: the match keeps moving
     const before = host.updates.length;
     steps = 0;
-    play(env.clock, [host], () => ++steps > 200);
+    play(env.clock, [host], () => ++steps > 60);
     expect(host.updates.length).toBeGreaterThan(before);
+    expect(host.room!.phase).toBe('playing');
 
     const back = env.conn('P1', token);
     expect(back.msgs.map((m) => m.t)).toEqual(['welcome', 'room', 'game']);

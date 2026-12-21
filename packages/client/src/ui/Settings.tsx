@@ -92,7 +92,7 @@ export function Settings() {
                 </div>
               </div>
               {toggle('tileNames', 'Name tiles', 'Hover over any tile, or tap it on a touch screen, to see its number and suit, its characters and what kind of tile it is.')}
-              {toggle('hints', 'Discard hints', 'Hovering one of your tiles shows what discarding it would leave you waiting on, and how many of those tiles are still unseen.')}
+              {toggle('hints', 'Hand hints', 'Hovering one of your tiles shows what discarding it would leave you waiting on. Once you are ready, a card by your name shows the tiles that win and how many are still unseen.')}
               {toggle('confirmDiscard', 'Confirm discards', 'The first click raises a tile; a second click discards it.')}
               {toggle('coach', 'Coach', 'In games against the house, a coach suggests a move at each decision and explains why.')}
             </section>

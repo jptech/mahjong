@@ -231,7 +231,7 @@ const RIICHI: VariantGuide = {
       title: 'Declaring riichi (立直)',
       body: [
         'When your closed hand is ready (tenpai), you may declare riichi as you discard. You need at least 1,000 points, at least four tiles left to draw in the live wall, and the discard must leave you ready.',
-        'Your declaring discard is turned sideways. If nobody wins on it, you put a 1,000-point deposit (a riichi stick) on the table. If someone wins on that very tile, you do not pay the deposit.',
+        'Your declaring discard is turned sideways. If nobody wins on it, you put a 1,000-point deposit (a riichi stick) on the table. If someone wins on that very tile, you do not pay the deposit. If it is called for a chi, pon or kan instead, your riichi stands and the deposit is paid: the call only ends your chance of Ippatsu.',
         'After riichi your hand is locked. You must discard each tile you draw unless you win with it, and you cannot call chi, pon or kan on discards. You may still make a concealed kan with the tile you just drew, but only if it changes neither your waits nor how your hand is read.',
         'Riichi is worth 1 han and opens two bonuses: Ippatsu, for winning before your next discard with no call in between, and ura dora. Declaring on your very first discard, before any call, is Double Riichi (2 han).',
       ],
@@ -257,7 +257,7 @@ const RIICHI: VariantGuide = {
       title: 'Dora (ドラ), ura dora and red fives',
       body: [
         'A dora indicator is turned face up in the dead wall. It points to the next tile in sequence, and every copy of that tile in your hand is worth 1 han. Numbers wrap from 9 to 1, winds run East, South, West, North and back to East, and dragons run White, Green, Red and back to White.',
-        'Each kan adds another indicator, up to four more. A concealed kan reveals it at once; an exposed or added kan reveals it after the kan-maker’s next discard.',
+        'Each kan adds another indicator, up to four more. A concealed kan reveals it at once; an exposed or added kan reveals it after the kan-maker’s next discard. If they win on the replacement tile instead, it is revealed then and counts for that win.',
         'If you win with riichi, you also count ura dora: the tile beneath each indicator works as an extra indicator. By default each suit has one red five ([0m], [0p], [0s]), worth 1 han each.',
         'Dora of every kind only add value to a hand that already has a yaku.',
       ],
@@ -584,7 +584,8 @@ const RIICHI: VariantGuide = {
     'Nagashi mangan is on by default.',
     'Abortive draws (nine terminals, four winds, four riichi, four kans) are on by default. Triple ron has its own separate option.',
     'Swap-calling (kuikae) is never allowed.',
-    'Kan dora: a concealed kan reveals its indicator at once; exposed and added kans reveal it after the next discard.',
+    'Kan dora: a concealed kan reveals its indicator at once; exposed and added kans reveal it after the next discard, or at once (and counting) on a win with the replacement tile.',
+    'A riichi stands, and its deposit is paid, when the declaring discard is called. Only a win on that tile cancels it.',
     'Up to four kans per hand. Only Thirteen Orphans may rob a concealed kan.',
     'Liability (pao) applies to Big Three Dragons and Big Four Winds.',
     'Any ready shape counts as ready at an exhaustive draw, even without a yaku.',
@@ -747,7 +748,7 @@ const HK: VariantGuide = {
         { name: 'Robbing the Kong', native: '搶槓', value: '1 faan', description: 'Win on the tile another player adds to an exposed pung.' },
         { name: 'Win on a Kong', native: '槓上開花', value: '1 faan', description: 'Win on the replacement tile after your own kong.' },
         { name: 'Win on a Bonus Tile', native: '花上自摸', value: '1 faan', description: 'Win on the replacement tile after drawing a flower or season.' },
-        { name: 'Moon from the Sea Bottom', native: '海底撈月', value: '1 faan', description: 'Win by self-draw on the last tile of the wall.' },
+        { name: 'Moon from the Sea Bottom', native: '海底撈月', value: '1 faan', description: 'Win by self-draw on the last tile of the wall, whether drawn in turn or as a replacement.' },
         { name: 'Fish from the River', native: '河底撈魚', value: '1 faan', description: 'Win on the discard made after the last tile was drawn.' },
       ],
     },
@@ -971,7 +972,7 @@ const SICHUAN: VariantGuide = {
         { name: 'Bloom on the Kong', native: '杠上开花', value: '1 fan', description: 'Win by self-draw on the replacement tile after your own kong.' },
         { name: 'Cannon after a Kong', native: '杠上炮', value: '1 fan', description: 'Win on a discard made right after the discarder’s kong.' },
         { name: 'Robbing the Kong', native: '抢杠胡', value: '1 fan', description: 'Win on the tile another player adds to an exposed pung.' },
-        { name: 'Moon from the Seabed', native: '海底捞月', value: '1 fan', description: 'Win by self-draw on the last tile of the wall.' },
+        { name: 'Moon from the Seabed', native: '海底捞月', value: '1 fan', description: 'Win by self-draw on the last tile of the wall, whether drawn in turn or as a replacement.' },
         { name: 'Last Discard', native: '海底炮', value: '1 fan', description: 'Win on the discard made after the last tile was drawn.' },
         {
           name: 'Self-Drawn',
@@ -1119,7 +1120,7 @@ const SHANGHAI: VariantGuide = {
         { name: 'Full Set of Flowers', native: '梅兰竹菊', value: '1 fan', description: 'All four flowers [1234f].' },
         { name: 'Full Set of Seasons', native: '春夏秋冬', value: '1 fan', description: 'All four seasons [1234y].' },
         { name: 'Win on a Replacement Tile', native: '杠开', value: '1 fan', description: 'Win by self-draw on the replacement tile after a kong or a bonus tile.' },
-        { name: 'Moon from the Seabed', native: '海底捞月', value: '1 fan', description: 'Win by self-draw on the last tile of the wall.' },
+        { name: 'Moon from the Seabed', native: '海底捞月', value: '1 fan', description: 'Win by self-draw on the last tile of the wall, whether drawn in turn or as a replacement.' },
         { name: 'Robbing the Kong', native: '抢杠', value: '1 fan', description: 'Win on the tile another player adds to an exposed pung.' },
       ],
     },
@@ -1187,6 +1188,9 @@ export const CONTROLS: RuleSection[] = [
     title: 'Seeing your waits',
     body: [
       'Hover over a tile in your hand to see what you would be waiting on if you discarded it. This helps when you are close to ready and choosing between discards.',
+      'Once your hand is ready, a card above your name shows the tiles that would complete it and how many of each you have not yet seen. It stays there between turns.',
+      'Both tell you when a tile that completes your hand would still not be a win, and why: no yaku or furiten in Riichi, too few faan in Hong Kong, the wrong kind of hand in Shanghai, a tile of your missing suit in Sichuan. A wait marked “self-draw” wins only if you draw the tile yourself.',
+      'These are hints, and can be turned off in Settings.',
     ],
   },
   {
@@ -1195,6 +1199,9 @@ export const CONTROLS: RuleSection[] = [
     body: [
       'When you can call a discard or win on it, buttons appear for each choice, along with Pass. If there is more than one way to make a call, you choose which tiles to use.',
       'On your own turn, buttons also appear when you can win by self-draw, declare a kong or declare riichi. The app only offers choices the rules allow.',
+      'A win is never automatic: when a tile completes your hand, a red Win button appears with a note saying so, and you choose whether to take it. Declining is allowed, but in Riichi and Sichuan letting a winning tile pass has a cost: furiten, explained in those rules.',
+      'When another player wins, their seat is stamped, a line across the top says who won, on whose tile, and what it cost you, and the result sheet follows. In Sichuan the same line appears for each win while the hand plays on, and for each kong payment.',
+      'In a timed game, if your time runs out while a win is on offer, the win is taken for you. Otherwise the house discards the tile you drew, or passes.',
     ],
   },
   {
@@ -1218,7 +1225,7 @@ export const CONTROLS: RuleSection[] = [
         ['C', 'Call chi / chow (first option)'],
         ['K', 'Declare a kan / kong'],
         ['R', 'Declare riichi, then choose the tile to discard'],
-        ['Space or Esc', 'Pass on a call'],
+        ['Space or Esc', 'Pass on a call. When you could win instead, passing takes a click on Pass.'],
       ],
     },
   },

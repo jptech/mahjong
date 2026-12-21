@@ -1006,6 +1006,88 @@ details.more > summary {
   transform: translateY(-50%);
 }
 
+/* "Ready: waiting on" card, riding above your own plate wherever the layout puts it */
+.hand-status {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+  width: max-content;
+  max-width: min(34ch, 80vw);
+  padding: 0.45rem 0.7rem 0.5rem;
+  border-radius: 10px;
+  border-color: #a67b42;
+  color: var(--ivory-2);
+  font-size: var(--t-sm);
+  pointer-events: none;
+  animation: action-in 0.22s var(--ease) both;
+}
+.hand-status .head {
+  color: var(--brass-hi);
+  font-size: var(--t-xs);
+  letter-spacing: 0.02em;
+}
+.hand-status.blocked .head,
+.hand-status .note {
+  color: #ffb4a6;
+}
+.hand-status .note {
+  font-size: var(--t-xs);
+  line-height: 1.35;
+}
+.hand-status .tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.hand-status .wait {
+  display: inline-grid;
+  justify-items: center;
+  gap: 2px;
+}
+.hand-status .wait small {
+  font-size: var(--t-xs);
+  color: var(--ivory-2);
+}
+.hand-status .wait.dead .tile {
+  opacity: 0.45;
+}
+
+/* news of the table (wins, payments, tiles passed), under the player across */
+.notices {
+  position: absolute;
+  top: clamp(84px, 13vh, 120px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.4rem;
+  justify-items: center;
+  width: min(46ch, 92vw);
+  pointer-events: none;
+  z-index: 3;
+}
+.notice {
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 10px;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  text-align: center;
+  color: var(--ivory);
+  animation: action-in 0.25s var(--ease) both;
+}
+.notice .tiles {
+  vertical-align: middle;
+}
+.notice.gain {
+  border-color: #7fd0a4;
+}
+.notice.loss {
+  border-color: #e08a78;
+}
+
 /* timer ring */
 .ring {
   position: absolute;
@@ -1052,6 +1134,9 @@ details.more > summary {
   color: var(--ivory-2);
   font-size: var(--t-sm);
   margin-left: 0.6rem;
+}
+.round-card span span {
+  margin-left: 0;
 }
 .icon-btn {
   width: 44px;
@@ -1106,6 +1191,14 @@ details.more > summary {
   border-radius: 10px;
   font-size: var(--t-sm);
   color: var(--ivory-2);
+}
+.claim-context.win {
+  border-color: #ffda8c;
+  color: var(--ivory);
+}
+.claim-context.win strong {
+  color: var(--brass-hi);
+  font-weight: 600;
 }
 .action {
   display: grid;
@@ -1267,10 +1360,17 @@ details.more > summary {
   display: flex;
   gap: 0.35rem;
 }
+.tip-hint .tiles {
+  flex-wrap: wrap;
+}
 .tip-hint .wait {
   display: inline-grid;
   justify-items: center;
   gap: 2px;
+}
+/* a tile that completes the shape but would not be a legal win */
+.tip-hint .wait.dead .tile {
+  opacity: 0.45;
 }
 
 /* prompt card (exchange, missing suit, riichi) */
@@ -2719,8 +2819,24 @@ body[data-coach-point='plates'] .plate {
     bottom: 64px;
     gap: 0.4rem;
   }
-  .claim-context {
+  .claim-context:not(.win) {
     display: none;
+  }
+  /* little room between the plates here: a tighter card */
+  .hand-status {
+    bottom: calc(100% + 6px);
+    padding: 0.25rem 0.5rem 0.3rem;
+    gap: 0.15rem;
+    max-width: 30ch;
+  }
+  .hand-status .tile {
+    --w: 18px !important;
+  }
+  .hand-status .note {
+    display: none;
+  }
+  .claim-context.win {
+    padding: 0.3rem 0.6rem;
   }
   .prompt {
     bottom: 64px;

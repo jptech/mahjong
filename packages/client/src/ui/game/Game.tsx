@@ -8,7 +8,7 @@ import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
 import { BACKDROP } from '../art.ts';
-import { Tile } from '../Tile.tsx';
+import { RichText, Tile } from '../Tile.tsx';
 import { Plates } from './Plates.tsx';
 import { ActionBar, Prompts, TileTip } from './Actions.tsx';
 import { GameOver, ResultOverlay } from './Result.tsx';
@@ -45,8 +45,25 @@ function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
   );
 }
 
+/** News of the table: wins, payments, what you were passed. Read aloud separately by the live region. */
+function Notices({ s, view }: { s: GameSession; view: PlayerView }) {
+  const list = s.notices.value;
+  // the result sheet says it all once it is up
+  const sheet = s.showResult.value && (view.phase === 'handEnd' || view.phase === 'gameEnd' || !!s.tutorial?.complete.value);
+  if (!list.length || sheet) return null;
+  return (
+    <div class="notices" aria-hidden="true">
+      {list.map((n) => (
+        <p key={n.id} class={`notice plaque ${n.tone}`}>
+          <RichText text={n.text} size={20} />
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
-  const riichi = view.variant === 'riichi';
+  const riichi = getVariant(view.variant).coreRules(view.config.opts).riichi;
   return (
     <div class="topbar">
       <button class="icon-btn" aria-label="Menu" onClick={onMenu}>
@@ -55,7 +72,9 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
       <div class="round-card plaque">
         <b>{view.handLabel}</b>
         <span class="num">
-          {riichi ? `${view.honba} bonus, ${view.pot / 1000} riichi sticks` : `${view.wall.remaining} tiles left`}
+          {view.wall.remaining} tiles left
+          {riichi && view.honba > 0 ? <span title="Each honba adds 300 points to the next win">{` · ${view.honba} honba`}</span> : null}
+          {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${view.pot.toLocaleString('en-US')} in riichi sticks`}</span> : null}
         </span>
       </div>
     </div>
@@ -234,6 +253,7 @@ export function Game() {
           {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />
+          <Notices s={s} view={view} />
           <ResultOverlay s={s} view={view} />
           <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}

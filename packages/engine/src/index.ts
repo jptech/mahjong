@@ -11,3 +11,4 @@ export * from './core/stack.ts';
 export * from './variants/index.ts';
 export * from './testing.ts';
 export * from './core/view.ts';
+export * from './core/outlook.ts';

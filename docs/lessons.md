@@ -69,23 +69,23 @@ wall: {
 4. Run `bun test packages/client`. For every lesson, the test checks that:
    - it completes, with no errors
    - there are no strays (the player is never offered a decision no beat asked for)
+   - there are no hidden wins (the lesson never narrows away, or passes for the player, a win the engine offered: `hiddenWins`). If this fails, the hand is ready earlier than the script says. Change the wall so that only the planned tile completes it.
    - every beat is seen
    - you win and no one else does
    - every scoring pattern of the win has a rule book description, and the score explanation reads cleanly
-5. Play it in the browser (Learn → your lesson). Check that the coach card stays clear of the plates and the hand at desktop and phone sizes. The runner's `strays` counter (`__mj.session.value.tutorial.strays`) should stay 0.
+5. Play it in the browser (Learn → your lesson). Check that the coach card stays clear of the plates and the hand at desktop and phone sizes. The runner's `strays` and `hiddenWins` counters (`__mj.session.value.tutorial.strays`) should stay 0.
 6. Add the lesson to `LESSONS` in track order. A new track needs an entry in `TRACKS` and a `Track` id in `types.ts`.
 
 ## The practice coach
 
-`advise(view, nameOf)` (`tutorial/coach.ts`) asks the strongest house persona (`decide(view, persona('owl'), …)`) for the move. It then explains it from public facts only. For a discard, it gives the first reason that applies:
+`advise(view, nameOf)` (`tutorial/coach.ts`) asks the strongest house persona for the move and for what it rested on (`explain(view, persona('owl'), …)`), then says so from public facts only. The reason given is the one that decided the move, in this order:
 - the tile is in your missing suit
-- it is safe against a player who is close to winning
-- it doesn't fit the hand you're building (`describePlan`)
-- it is a lone honor
-- it has no neighbours
-- it is an end tile
-- it keeps the most tiles that improve your hand
+- safety decided it (`explanation.defensive`): who is threatening and why, and whether the tile is certainly safe or only the least likely to deal in
+- it doesn't fit the hand you're building (a named plan: a flush, All Simples, All Pungs, Seven Pairs)
+- for Seven Pairs and All Pungs, how many copies are left to match it
+- otherwise, for a hand of runs: a lone honor, a tile with no neighbours, an end tile
+- it costs the hand least
 
-It then adds what you would be waiting on. Calls, wins, riichi, the exchange and the missing suit have their own sentences.
+It then adds what the discard leaves you waiting on, from `discardHint`. That hint comes from the engine's scorer (`waitOutlook`), so the coach says "ready" only when a wait can win, and says which wins are closed off and why (no yaku, too few faan, furiten, the wrong kind of hand). Calls say whether the set brings the hand closer or only makes it worth more; a pass says whether the call would not help or would cost more than it gives. Wins, riichi, the exchange and the missing suit have their own sentences.
 
-The sentences are built from parts, so read them in bulk after any change: `bun packages/client/test/advice-sample.ts 3` prints one example of every shape from bot games in all four rulesets. Look for repeated words, wrong agreement ("0 of them"), and advice that makes no sense for the ruleset (a chow "toward Seven Pairs").
+The sentences are built from parts, so read them in bulk after any change: `bun packages/client/test/advice-sample.ts 3` prints one example of every shape from bot games in all four rulesets. Look for repeated words, wrong agreement ("0 of them"), and advice that makes no sense for the ruleset (a chow "toward Seven Pairs"). `packages/client/test/hints.test.ts` pins the cases that must never regress: a hand with no yaku, furiten, a Shanghai shape that cannot win, Sichuan's missing suit.

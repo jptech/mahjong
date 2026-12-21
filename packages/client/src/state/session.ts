@@ -24,7 +24,7 @@ import type { Stage } from '../scene/stage.ts';
 import { sound } from '../audio/sfx.ts';
 import { settings } from './settings.ts';
 import { callWord } from './words.ts';
-import { tileWords as wordsFor } from '../tiles/names.ts';
+import { kindNotation, tileWords as wordsFor } from '../tiles/names.ts';
 
 export interface SeatDisplay {
   name: string;
@@ -41,6 +41,14 @@ export interface Stamp {
   glyph: string;
   label: string;
   tone: 'call' | 'win' | 'riichi' | 'flower';
+}
+
+/** A line of news about the table, shown for a few seconds: who won, who paid whom, what you were passed. */
+export interface Notice {
+  id: number;
+  /** May hold [notation] for tiles. */
+  text: string;
+  tone: 'info' | 'gain' | 'loss';
 }
 
 export interface Hover {
@@ -67,6 +75,7 @@ export class GameSession {
   readonly riichiMode = signal(false);
   readonly stamps = signal<Stamp[]>([]);
   readonly announcement = signal('');
+  readonly notices = signal<Notice[]>([]);
   /** Wins of the current hand (bloody battle shows them as they happen). */
   readonly handWins = signal<WinRecord[]>([]);
   /** Result overlay visible. */
@@ -78,6 +87,8 @@ export class GameSession {
   private queue: GameUpdate[] = [];
   private busyUntil = 0;
   private updateNumber = 0;
+  /** Counts hands begun (and snapshots), so a late timer can tell its hand is over. */
+  private handSerial = 0;
   private displayedUpdate = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private unsub: (() => void) | null = null;
@@ -165,6 +176,8 @@ export class GameSession {
       this.handWins.value = snapshot ? (u.view.phase === 'handEnd' ? (u.view.lastResult?.wins ?? []) : []) : [];
       this.showResult.value = false;
       this.selected.value = new Set();
+      this.notices.value = [];
+      this.handSerial++;
     }
     let duration = 0;
     if (this.stage) {
@@ -192,7 +205,10 @@ export class GameSession {
       // the result sheet waits for the seal stamp and the revealed hands to be seen
       const lessonWin = this.tutorial?.complete.value && this.tutorial.win && u.view.players[this.tutorial.win.seat]?.won;
       if ((u.view.phase === 'handEnd' || lessonWin) && !this.showResult.value) {
+        const hand = this.handSerial;
         setTimeout(() => {
+          // with quick play the next hand may already have begun
+          if (this.handSerial !== hand) return;
           if (this.view.value?.phase === 'handEnd' || lessonWin) this.showResult.value = true;
         }, lessonWin || u.view.lastResult?.kind === 'win' ? 1700 : 900);
       }
@@ -213,6 +229,36 @@ export class GameSession {
         sound.play('shuffle', at);
         later(() => this.say(`${view.handLabel}. ${seatName(this, e.dealer)} deals.`));
         break;
+      case 'exchangeDone': {
+        if (me === null) break;
+        const got = e.received[me] ?? [];
+        const to = ((me + e.direction) % 4) as Seat;
+        const from = ((me - e.direction + 4) % 4) as Seat;
+        if (got.length) {
+          const tiles = got.map((t) => kindNotation(kindOf(t))).join(' ');
+          const text = to === from
+            ? `You swapped three tiles with ${seatName(this, to)} and received ${tiles}.`
+            : `Your three tiles went to ${seatName(this, to)}. ${seatName(this, from)} passed you ${tiles}.`;
+          later(() => this.notify(text, 'info', 7000));
+        }
+        break;
+      }
+      case 'payment': {
+        if (e.reason !== 'kan' || !e.transfers.length) break;
+        const to = e.transfers[0]!.to;
+        if (to === 'pot') break;
+        const kong = callWord(variant, 'kan').toLowerCase();
+        const payers = e.transfers.filter((t) => t.from !== 'pot');
+        const total = payers.reduce((a, t) => a + t.amount, 0);
+        const mine = payers.find((t) => t.from === me);
+        const each = payers.length > 1 ? `${payers[0]!.amount} from each player still in` : `${total} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
+        later(() => {
+          if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
+          else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${mine.amount}.`, 'loss');
+          else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
+        });
+        break;
+      }
       case 'draw':
         if (e.seat === me) sound.play('draw', at);
         break;
@@ -250,6 +296,7 @@ export class GameSession {
           this.stamp(w.seat, glyph, word, 'win');
           this.handWins.value = [...this.handWins.value, w];
           this.say(`${seatName(this, w.seat)} wins${w.from !== null ? ` on ${seatName(this, w.from)}'s discard` : ' by self-draw'}: ${w.evaluation.title}.`);
+          this.notify(...this.winNotice(w, me, view.phase !== 'handEnd' && view.phase !== 'gameEnd'));
         });
         break;
       }
@@ -274,6 +321,33 @@ export class GameSession {
 
   private say(text: string): void {
     this.announcement.value = text;
+  }
+
+  /** Show a line of news for a few seconds. */
+  private notify(text: string, tone: Notice['tone'], ms = 5200): void {
+    const n: Notice = { id: stampId++, text, tone };
+    this.notices.value = [...this.notices.value.slice(-2), n];
+    setTimeout(() => (this.notices.value = this.notices.value.filter((x) => x.id !== n.id)), ms);
+  }
+
+  /** Who won, off whom, and what it meant for the viewer's own points. */
+  private winNotice(w: WinRecord, me: Seat | null, handGoesOn: boolean): [string, Notice['tone'], number] {
+    const mine = w.seat === me;
+    const how =
+      w.from === null
+        ? 'by self-draw'
+        : w.from === me
+          ? 'on your discard'
+          : `on ${seatName(this, w.from)}’s discard`;
+    const paid = w.transfers.filter((t) => t.from === me).reduce((a, t) => a + t.amount, 0);
+    const got = w.transfers.filter((t) => t.to === me).reduce((a, t) => a + t.amount, 0);
+    const n = (x: number) => x.toLocaleString('en-US');
+    let text = mine ? `You win ${how}: ${w.evaluation.title}.` : `${seatName(this, w.seat)} wins ${how}: ${w.evaluation.title}.`;
+    if (mine && got > 0) text += ` You collect ${n(got)}.`;
+    else if (!mine && paid > 0) text += ` You pay ${n(paid)}.`;
+    else if (!mine && me !== null) text += ' It costs you nothing.';
+    if (handGoesOn) text += mine ? ' The others play on.' : ' The hand plays on.';
+    return [text, mine ? 'gain' : paid > 0 ? 'loss' : 'info', handGoesOn ? 6500 : 4000];
   }
 
   /** Debug / away mode: let the house AI decide for this seat. */

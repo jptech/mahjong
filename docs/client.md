@@ -23,17 +23,18 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 ## State
 
 - **`state/settings.ts`:** the `settings` signal, persisted under `KEYS.settings`. Change it with `updateSettings(patch)`. When you add a setting, give it a default in `DEFAULTS`; old saved settings are merged over the defaults.
-- **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `handWins`, `showResult`, `connection` and `advice`.
+- **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `notices`, `handWins`, `showResult`, `connection` and `advice`.
 - **`state/storage.ts`:** every storage key (`mahjong:*`). It migrates keys from older builds.
 - **`state/words.ts`** (`callWord`) and **`tiles/names.ts`** (`tileInfo`, `tileWords`) hold the words the UI uses for calls and tiles. Use them rather than writing names inline.
-- **`state/hints.ts`** (`discardHint`): what a discard leaves you waiting on. It powers the tile card and the coach.
+- **`state/hints.ts`**: what a hand is waiting on and whether those tiles can win. `discardHint` (after a discard) powers the tile card and the coach; `handStatus` (the hand as it stands) powers the ready card; `waysNote` is the one sentence both use for a wait that cannot win. All of it comes from the engine's `waitOutlook` and `view.furitenWhy`. Do not judge readiness from tile shapes in the client.
 
 ## The in-game HUD (`ui/game/`)
 
-- `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, and the layout of everything below.
+- `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`), and the layout of everything below.
 - `Plates.tsx`: the four player plates (portrait, points, seat wind, missing suit, turn timer).
+- `HandStatus.tsx`: the ready card above your own plate. It shows your waits, how many are unseen, and why a wait cannot win. It is a child of the plate, so it follows the plate through every breakpoint.
 - `Actions.tsx`:
-  - `ActionBar`: call and win buttons.
+  - `ActionBar`: call and win buttons. A win on offer gets its own note, and takes Space and Esc away from Pass, so a winning tile is never waved by with the key that skips calls.
   - `Prompts`: exchange and missing-suit choices.
   - `TileTip`: the card for a hovered table tile, with its name, unseen count and discard hint.
 - `Result.tsx`: the hand result sheet and game over screen.

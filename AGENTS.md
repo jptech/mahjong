@@ -40,11 +40,12 @@ packages/engine    rules only, no I/O
   hand/              agari (complete hands), shanten, waits
   core/game.ts       the game loop: phases, decisions, claims, settlement
   core/view.ts       projectView / redactEvent: what one seat may see
+  core/outlook.ts    waitOutlook / previewWin: which waits could really win, by the variant's scorer
   core/stack.ts      stackWall: prepared walls for lessons and tests
   core/variant.ts    the Variant interface every ruleset implements
   variants/          riichi.ts, hk.ts, sichuan.ts, shanghai.ts, shared.ts (hand readings, helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
-packages/ai        house players: bot.ts (decide, describePlan), analysis.ts, danger.ts, personas.ts
+packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts
 packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
 packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in browser and server
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
@@ -66,7 +67,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 
 1. **The engine is pure and deterministic.** All randomness comes from the seeded `Rng`. Nothing in `packages/engine` uses `Math.random`, `Date`, the DOM or I/O. State is plain JSON-serializable data, and `Game.replay(config, seed, log)` reproduces any match exactly.
 2. **Hidden information stays in the engine.** Clients and bots receive only `projectView(game, seat)` and `redactEvent(event, seat)`. Bots decide from a `PlayerView`, never from `GameState`. Never put the wall order, other players' concealed tiles or RNG state into views, events or protocol messages.
-3. **The engine decides what is legal.** `Game.decisions()` lists who must act and their options, and `Game.act` rejects anything else with `IllegalActionError`. The UI and the bots choose from `view.options`. Don't re-derive legality in the client.
+3. **The engine decides what is legal.** `Game.decisions()` lists who must act and their options, and `Game.act` rejects anything else with `IllegalActionError`. The UI and the bots choose from `view.options`. Don't re-derive legality in the client. That includes "you are ready": a hand one tile from complete may still be unable to win (no yaku, too few faan, the wrong pattern, furiten), so hints, the coach and the bots ask `waitOutlook` and `view.furitenWhy` instead of counting tiles.
 4. **Rulesets plug in; the loop stays shared.** Behaviour specific to a ruleset lives in `variants/<id>.ts` behind the `Variant` interface. A new kind of game flow becomes a `CoreRules` flag that variants set. Don't branch on `variant === '…'` in `core/game.ts`, the host or the client.
 5. **A save is a seed plus an action log.** Browser saves (localStorage) and server persistence (`data/matches`) both replay through the current engine. A change to dealing, RNG use or legal options makes old saves replay differently, or fail (the save is then dropped). That is fine during development, but say so when you make such a change.
 6. **The rule book is the engine's spec.** `packages/client/src/rules/content.ts` states what the engine does, including option defaults. Change both together. Result-sheet explanations look up the engine's `ScoreItem` names in the rule book, so keep those names in step.
@@ -90,7 +91,8 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 
 - Always run `bun run typecheck && bun test`.
 - For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
-- For lessons or the coach, `bun test packages/client` plays every lesson to its end. `drive.ts <id>` prints one lesson's log.
+- For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3` prints the coach's sentences to read in bulk.
+- For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch.
 - For anything visible, look at it in a browser:
   1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.
   2. Check desktop (1440×900), phone portrait (390×844) and phone landscape (844×390).
@@ -104,6 +106,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 ## Gotchas
 
 - `view.hand` excludes the drawn tile, which is in `view.drawn`.
+- The host's `botPolicy` is asked about every seat, humans included (lessons use it to script a timed-out player). Return null for seats it should leave alone.
 - Decision ids are `${phaseId}:${seat}`. A stale id is ignored (online, the server answers with error `rejected`).
 - The HUD shows the view only after the 3D stage has animated it (`GameSession`), so prompts never appear before the tiles land. A snapshot update discards queued updates.
 - The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.

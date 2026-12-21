@@ -155,6 +155,43 @@ describe('MatchHost', () => {
     for (const d of discards) expect(d).toEqual(parseKinds('9m'));
   });
 
+  test('a human who runs out of time still takes a win that is on offer', () => {
+    const config = { variant: 'hk' as const, opts: { length: 'east', minFaan: 0 } };
+    const scripted = (idle: number) => (seat: number, view: GameUpdate['view']) => {
+      if (seat === idle) return null; // the human is left to the clock
+      const o = view.options;
+      if (o?.kind === 'turn' && view.drawn !== null) return { type: 'discard' as const, tile: view.drawn };
+      return o?.kind === 'claim' ? { type: 'pass' as const } : null;
+    };
+    // self-draw: seat 0 (the dealer) is dealt a ready hand and its first draw completes it
+    // discard: seat 1 is the idle human, and the dealer's first discard completes their hand
+    for (const [human, wall] of [
+      [0, stackWall(config, { hands: ['123m456p789s1122z'], draws: '1z' })],
+      [1, stackWall(config, { hands: [null, '123m456p789s1122z'], draws: '1z' })],
+    ] as const) {
+      const clock = new FakeClock();
+      const seats: SeatSetup[] = bots();
+      seats[human] = { kind: 'human', name: 'Idle', avatar: 'cat' };
+      const host = new MatchHost({
+        config,
+        seats,
+        seed: 'idle',
+        timing: DEFAULT_TIMING,
+        pacing: INSTANT_PACING,
+        scheduler: clock,
+        create: { walls: [wall] },
+        botPolicy: scripted(human),
+        send: () => {},
+      });
+      host.setConnected(human, true);
+      host.start();
+      clock.runUntil(() => host.game.state.hand!.phase.t === 'handEnd');
+      const wins = host.game.state.lastResult!.wins;
+      expect(wins.map((w) => w.seat)).toEqual([human]);
+      expect(wins[0]!.tsumo).toBe(human === 0);
+    }
+  });
+
   test('restore keeps prepared walls', () => {
     const config = { variant: 'hk' as const, opts: { length: 'east' } };
     const wall = stackWall(config, { hands: ['123m456p789s1122z'] });

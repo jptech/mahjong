@@ -51,7 +51,7 @@ The same `MatchHost` runs single-player games in the browser and online games on
 - After every change it computes the open decisions and gives each one an id, `${phaseId}:${seat}`. It sends each human a `GameUpdate`: `{ seq, events (redacted), view, decisionId, deadline, snapshot? }`.
 - `submit(seat, decisionId, action)` checks the id (a stale id is rejected), applies the action, and broadcasts the resulting updates synchronously, before returning.
 - Bots act through a `Scheduler` after a think time from `Pacing` (`DEFAULT_PACING`; `INSTANT_PACING` in tests). The bot's random choices come from a host RNG seeded from the match seed.
-- Disconnected humans are played by their persona after `pacing.autoplay`. With timing on, each decision has a base time plus a per-hand time bank. On timeout, `timeoutAction` plays a plain default: on a turn it discards the drawn tile, on a claim it passes, and for setup choices it asks the AI.
+- Disconnected humans are played by their persona after `pacing.autoplay`. With timing on, each decision has a base time plus a per-hand time bank. On timeout, `timeoutAction` plays a plain default: it takes a win that is on offer; otherwise on a turn it discards the drawn tile, on a claim it passes, and for setup choices it asks the AI.
 - `botPolicy(seat, view)` can override the AI for any automatic move (lessons script the other players with it). `create` is passed through to `Game.create` (prepared walls).
 - `serialize()` returns a `SavedMatch` (config, seed, seats, timing, action log, create options). `MatchHost.restore(saved, opts)` replays it. This one format is both the browser save (`mahjong:save:v1`) and the server's crash-safe persistence.
 

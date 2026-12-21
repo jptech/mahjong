@@ -87,8 +87,13 @@ export interface PlayerView {
   waitingOn: Seat[];
   /** The viewer's pending decision. */
   options: Options | null;
-  /** Viewer is furiten (riichi rules). */
+  /** The viewer cannot win on a discard just now, whatever their hand (furiten). */
   furiten: boolean;
+  /**
+   * Why: one of their waits is among their own `discards`; they `passed` a winning tile and are
+   * held until their next discard; or they passed one after `riichi`, for the rest of the hand.
+   */
+  furitenWhy: 'discards' | 'passed' | 'riichi' | null;
   lastResult: HandResult | null;
   standings: Standing[] | null;
   over: boolean;
@@ -119,15 +124,17 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
   }));
   const me = seat === null ? null : h.players[seat]!;
   const hand = me ? sortTiles(me.hand.filter((t) => t !== me.drawn)) : [];
-  let furiten = false;
+  let furitenWhy: PlayerView['furitenWhy'] = null;
   if (me && seat !== null && s.rules.furiten !== 'none' && ph.t !== 'handEnd' && ph.t !== 'gameEnd') {
-    furiten = me.furitenTemp || me.furitenRiichi;
-    if (!furiten && s.rules.furiten === 'full') {
+    if (me.furitenRiichi) furitenWhy = 'riichi';
+    else if (me.furitenTemp) furitenWhy = 'passed';
+    else if (s.rules.furiten === 'full') {
       const waits = game.waitsFor(seat, hand);
       const discarded = new Set(me.discards.map((d) => d.tile >> 2));
-      furiten = waits.some((k) => discarded.has(k));
+      if (waits.some((k) => discarded.has(k))) furitenWhy = 'discards';
     }
   }
+  const furiten = furitenWhy !== null;
   const doraPositions: number[] = [];
   for (let i = 0; i < h.doraRevealed; i++) doraPositions.push(h.wall.length - 6 - 2 * i);
   return {
@@ -163,6 +170,7 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
     waitingOn: ph.t === 'claim' ? decisions.filter((d) => d.seat === seat).map((d) => d.seat) : decisions.map((d) => d.seat),
     options: seat === null ? null : (decisions.find((d) => d.seat === seat)?.options ?? null),
     furiten,
+    furitenWhy,
     lastResult: ph.t === 'handEnd' || ph.t === 'gameEnd' ? s.lastResult : null,
     standings: s.standings,
     over: s.over,

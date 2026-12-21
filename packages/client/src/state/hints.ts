@@ -1,42 +1,139 @@
-import { countIds, getVariant, kindOf, shanten, waitsOf, type PlayerView, type TileId } from '@mahjong/engine';
-import { seenCounts } from '@mahjong/ai';
+/**
+ * What a discard would leave you with: how far from ready, and when ready, which tiles would
+ * really win. Legality comes from the engine's scorer (`waitOutlook`), never from tile shapes
+ * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
+ * pattern is not called ready to win.
+ */
+import { getVariant, kindOf, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { handProgress, seenCounts } from '@mahjong/ai';
+
+export interface WaitHint {
+  kind: number;
+  /** Copies not yet in view. */
+  left: number;
+  /** Would win on someone's discard. */
+  ron: boolean;
+  /** Would win if you drew it yourself. */
+  tsumo: boolean;
+}
+
+/** How a ready hand can win. */
+export type WinWays =
+  /** every wait wins, drawn or discarded */
+  | 'any'
+  /** some waits win and some do not */
+  | 'some'
+  /** only tiles you draw yourself win */
+  | 'selfDraw'
+  /** complete in shape, but no tile would be a legal win */
+  | 'none';
 
 export interface DiscardHint {
+  /** Tiles from ready, toward a hand this ruleset lets you win with. */
   shanten: number;
-  /** When ready: the kinds you would wait on and how many copies you have not seen. */
-  waits: { kind: number; left: number }[];
+  /**
+   * Every tile that would complete the shape. With `ways: 'none'` none of them is a legal win, and
+   * `shanten` is then the distance to a hand that could be.
+   */
+  waits: WaitHint[];
   /** When not ready: how many unseen tiles would move the hand forward. */
   improving: number;
+  /** One of the waits is among your own discards, so no discard can win (Riichi rules). */
   furiten: boolean;
+  ways: WinWays;
+  /** The scorer's reason when a wait cannot win, e.g. "No yaku". */
+  reason?: string;
+  /** A closed hand that wins on discards only once riichi is declared. */
+  needsRiichi: boolean;
+}
+
+/** What holding `tiles` (the concealed hand after a discard or a call) amounts to. */
+export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?: Meld[]; discarding?: TileId; riichi?: boolean; canRiichi?: boolean } = {}): DiscardHint | null {
+  if (view.seat === null) return null;
+  const me = view.players[view.seat]!;
+  const rules = getVariant(view.variant).coreRules(view.config.opts);
+  const melds = o.melds ?? me.melds;
+  const held = tiles.filter((t) => t < 136);
+  const unseen = seenCounts(view).unseen;
+  const outlook = waitOutlook(view, held, { melds, ...(o.riichi ? { riichi: true } : {}) });
+  if (!outlook.length) {
+    const p = handProgress(view, held, melds);
+    if (!p) return null;
+    // a shape that looks ready but has no tile to wait for is, in practice, one step back
+    return { shanten: Math.max(1, p.shanten), waits: [], improving: p.improving, furiten: false, ways: 'none', needsRiichi: false };
+  }
+  const own = new Set(me.discards.map((d) => kindOf(d.tile)));
+  if (o.discarding !== undefined) own.add(kindOf(o.discarding));
+  // A passed win holds only until the next discard, so it matters for the hand as it stands but
+  // not for what a discard would leave; one passed after riichi lasts the whole hand.
+  const held13 = o.discarding === undefined && o.melds === undefined;
+  const furiten = (rules.furiten === 'full' && outlook.some((w) => own.has(w.kind))) || view.furitenWhy === 'riichi' || (held13 && view.furiten);
+  const waits: WaitHint[] = outlook.map((w) => ({ kind: w.kind, left: unseen[w.kind] ?? 0, ron: !furiten && !!w.ron, tsumo: !!w.tsumo }));
+  const winning = waits.filter((w) => w.ron || w.tsumo);
+  const ways: WinWays = !winning.length ? 'none' : winning.every((w) => !w.ron) ? 'selfDraw' : waits.every((w) => w.ron && w.tsumo) ? 'any' : 'some';
+  const reason = outlook.find((w) => w.reason)?.reason;
+  // would declaring riichi let a discard win where it cannot now?
+  const closed = melds.every((m) => m.type === 'ankan');
+  let needsRiichi = false;
+  if (o.canRiichi && rules.riichi && closed && !me.riichi && !o.riichi && !furiten && waits.some((w) => !w.ron)) {
+    needsRiichi = waitOutlook(view, held, { melds, riichi: true }).every((w) => !!w.ron);
+  }
+  if (ways === 'none') {
+    // complete in shape only: the real distance is to a hand the rules accept
+    const p = handProgress(view, held, melds);
+    return { shanten: Math.max(1, p?.shanten ?? 1), waits, improving: p?.improving ?? 0, furiten, ways, needsRiichi, ...(reason ? { reason } : {}) };
+  }
+  return { shanten: 0, waits, improving: 0, furiten, ways, needsRiichi, ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
 /** What discarding `tile` leaves you with. */
-export function discardHint(view: PlayerView, tile: TileId): DiscardHint | null {
+export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
   if (view.seat === null || tile >= 136) return null;
-  const me = view.players[view.seat]!;
-  const rules = getVariant(view.variant).coreRules(view.config.opts);
-  const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])].filter((t) => t < 136);
-  const c = countIds(ids);
-  const k = kindOf(tile);
-  if (!c[k]) return null;
-  c[k]!--;
-  const melds = me.melds.length;
-  const s = shanten(c, melds, rules.forms);
-  const unseen = seenCounts(view).unseen;
-  if (s === 0) {
-    const held = c.slice();
-    const waits = waitsOf(c, rules.forms, held).map((w) => ({ kind: w, left: unseen[w] ?? 0 }));
-    const own = new Set(me.discards.map((d) => kindOf(d.tile)));
-    own.add(k);
-    const furiten = rules.furiten !== 'none' && waits.some((w) => own.has(w.kind));
-    return { shanten: 0, waits, improving: 0, furiten };
+  const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+  if (!ids.includes(tile)) return null;
+  // riichi can be suggested only where the engine offers it with this very tile
+  const opts = view.options;
+  const canRiichi = opts?.kind === 'turn' && opts.riichi.includes(tile);
+  return handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, ...(o.riichi ? { riichi: true } : {}) });
+}
+
+/** The scorer's reason, set inside a sentence: "No yaku" → "no yaku". */
+const lower = (reason: string | undefined) => (reason ? reason.charAt(0).toLowerCase() + reason.slice(1) : 'not a legal win');
+
+/**
+ * One plain sentence on how a ready hand can and cannot win, or null when every wait simply wins.
+ * Shared by the tile tip and the coach so they never disagree.
+ */
+export function waysNote(h: DiscardHint, why: PlayerView['furitenWhy'] = null): string | null {
+  if (h.furiten && why === 'passed') return 'You let a winning tile pass, so you cannot win on a discard until you have discarded again.';
+  if (h.furiten && why === 'riichi') return 'You let a winning tile pass after declaring riichi: for the rest of this hand only a tile you draw yourself wins.';
+  if (h.furiten) {
+    return h.ways === 'none'
+      ? 'Furiten: one of these is among your own discards, so no discard can win.'
+      : 'Furiten: one of these is among your own discards, so you can win only by drawing the tile yourself.';
   }
-  let improving = 0;
-  for (let x = 0; x < 34; x++) {
-    if ((unseen[x] ?? 0) === 0 || c[x]! >= 4) continue;
-    c[x]!++;
-    if (shanten(c, melds, rules.forms) < s) improving += unseen[x]!;
-    c[x]!--;
+  switch (h.ways) {
+    case 'any':
+      return null;
+    case 'some':
+      return `Not all of these win (${lower(h.reason)}).`;
+    case 'selfDraw':
+      return `A discard would not win (${lower(h.reason)}): only a tile you draw yourself does.${h.needsRiichi ? ' Declare riichi and a discard wins too.' : ''}`;
+    case 'none':
+      return `None of these would be a legal win yet (${lower(h.reason)}).`;
   }
-  return { shanten: s, waits: [], improving, furiten: false };
+}
+
+/**
+ * The hand as it stands between turns (the 13 tiles, without a tile just drawn): what it waits on
+ * and whether those tiles can win. Null when it is not one tile from complete.
+ */
+export function handStatus(view: PlayerView): { hint: DiscardHint; note: string | null } | null {
+  if (view.seat === null || (view.phase !== 'turn' && view.phase !== 'claim')) return null;
+  if (view.players[view.seat]!.won) return null;
+  // straight after a call the hand holds its discard too, with no drawn tile to set apart
+  if (view.hand.filter((t) => t < 136).length % 3 !== 1) return null;
+  const hint = handHint(view, view.hand);
+  if (!hint || !hint.waits.length) return null;
+  return { hint, note: waysNote(hint, view.furitenWhy) };
 }

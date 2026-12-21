@@ -101,3 +101,10 @@ export function tileWords(id: TileId, redFives = false): string {
 export function kindName(kind: number): string {
   return kind >= 0 && kind < 42 ? tileInfo(kind).name : 'Tile';
 }
+
+/** A tile kind in the [notation] that `RichText` draws as a tile: [5p], [7z], [2f]. */
+export function kindNotation(kind: number): string {
+  if (kind < 27) return `[${(kind % 9) + 1}${'mps'[Math.floor(kind / 9)]}]`;
+  if (kind < 34) return `[${kind - 26}z]`;
+  return kind < 38 ? `[${kind - 33}f]` : `[${kind - 37}y]`;
+}

@@ -580,13 +580,23 @@ export class Game {
     if (ph.t !== 'turn' || p.drawn === null) return null;
     const c = countIds(p.hand);
     if (!isAgari(c, this.rules.forms)) return null;
-    const ctx = this.winContext(seat, p.drawn, true, null, {
-      rinshan: ph.draw === 'kan',
-      flowerReplacement: ph.draw === 'flower',
-      haitei: ph.draw === 'live' && this.remainingLive() <= 0,
-    });
+    const ctx = this.winContext(seat, p.drawn, true, null, this.drawFlags(ph.draw));
     const ev = this.variant.evaluate(this.state, ctx);
     return ev && ev.valid ? ev : null;
+  }
+
+  /**
+   * How a self-drawn winning tile arrived. With a dead wall, replacement tiles come from it and are
+   * never "the last tile of the wall"; without one, every draw is from the same wall, so a
+   * replacement that empties it is the last tile too.
+   */
+  private drawFlags(draw: 'live' | 'kan' | 'flower' | null): Pick<WinContext, 'rinshan' | 'flowerReplacement' | 'haitei'> {
+    const last = this.remainingLive() <= 0;
+    return {
+      rinshan: draw === 'kan',
+      flowerReplacement: draw === 'flower',
+      haitei: last && (draw === 'live' || (draw !== null && this.rules.deadWall === 0)),
+    };
   }
 
   private kuikaeForbidden(type: 'chi' | 'pon', called: Kind, tiles: TileId[]): Kind[] {
@@ -971,14 +981,7 @@ export class Game {
   private afterDiscardPassed(from: Seat): void {
     const h = this.hand;
     const s = this.state;
-    const p = h.players[from]!;
-    if (p.riichi && !p.riichi.accepted) {
-      p.riichi.accepted = true;
-      p.riichi.ippatsu = true;
-      s.points[from]! -= this.rules.riichiCost;
-      s.pot += this.rules.riichiCost;
-      this.emit({ type: 'riichi', seat: from, points: s.points.slice(), pot: s.pot });
-    }
+    this.acceptRiichi(from);
     if (this.rules.abortiveDraws) {
       const fw = h.firstWinds;
       if (!h.interrupted && h.discardCount === 4 && fw.length === 4 && fw[0]! >= 27 && fw[0]! <= 30 && fw.every((k) => k === fw[0])) {
@@ -989,6 +992,22 @@ export class Game {
     }
     if (this.remainingLive() <= 0) return this.exhaustiveDraw();
     this.beginTurn(this.nextActive(from), 'live');
+  }
+
+  /**
+   * A riichi declaration stands once nobody has won on the declaring discard: the deposit is paid
+   * and the hand is locked. A call on that discard does not undo it (it only costs the ippatsu
+   * chance, which `breakIppatsu` clears).
+   */
+  private acceptRiichi(seat: Seat): void {
+    const s = this.state;
+    const p = this.hand.players[seat]!;
+    if (!p.riichi || p.riichi.accepted) return;
+    p.riichi.accepted = true;
+    p.riichi.ippatsu = true;
+    s.points[seat]! -= this.rules.riichiCost;
+    s.pot += this.rules.riichiCost;
+    this.emit({ type: 'riichi', seat, points: s.points.slice(), pot: s.pot });
   }
 
   private breakIppatsu(): void {
@@ -1008,6 +1027,7 @@ export class Game {
     const meld: Meld = { type, tiles, called: tile, from };
     p.melds.push(meld);
     h.players[from]!.discards.at(-1)!.claimed = true;
+    this.acceptRiichi(from);
     h.interrupted = true;
     this.breakIppatsu();
     this.emit({ type: 'call', seat, meld });
@@ -1101,15 +1121,14 @@ export class Game {
     const s = this.state;
     const records: WinRecord[] = [];
     const ph = h.phase as Extract<Phase, { t: 'turn' } | { t: 'claim' }>;
+    // A win on the replacement tile of an exposed or added kan: that kan's dora indicator, due
+    // after the discard that never came, is turned over now and counts.
+    if (wins[0]!.tsumo) this.revealPendingDora();
     for (let i = 0; i < wins.length; i++) {
       const w = wins[i]!;
       const p = h.players[w.seat]!;
       const ctx = w.tsumo
-        ? this.winContext(w.seat, w.tile, true, null, {
-            rinshan: ph.t === 'turn' && ph.draw === 'kan',
-            flowerReplacement: ph.t === 'turn' && ph.draw === 'flower',
-            haitei: ph.t === 'turn' && ph.draw === 'live' && this.remainingLive() <= 0,
-          })
+        ? this.winContext(w.seat, w.tile, true, null, this.drawFlags(ph.t === 'turn' ? ph.draw : null))
         : this.winContext(w.seat, w.tile, false, w.from, {
             chankan: ron!.source !== 'discard',
             houtei: ron!.source === 'discard' && this.remainingLive() <= 0,

@@ -75,6 +75,8 @@ export interface Run {
   complete: boolean;
   win: WinRecord | null;
   strays: number;
+  /** Times the player could have won and the lesson did not offer it. */
+  hiddenWins: number;
   log: string[];
   beatsSeen: number;
   error?: string;
@@ -140,7 +142,7 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
   }
   await flush();
   m.close();
-  return { complete: m.complete.value, win: m.win, strays: m.strays, log, beatsSeen, ...(error ? { error } : {}) };
+  return { complete: m.complete.value, win: m.win, strays: m.strays, hiddenWins: m.hiddenWins, log, beatsSeen, ...(error ? { error } : {}) };
 }
 
 if (import.meta.main) {
@@ -148,7 +150,7 @@ if (import.meta.main) {
   const id = process.argv[2];
   for (const lesson of LESSONS.filter((l) => !id || l.id === id)) {
     const r = await playLesson(lesson);
-    console.log(`\n=== ${lesson.id}: ${r.complete ? 'complete' : 'INCOMPLETE'}  strays ${r.strays}  beats ${r.beatsSeen}/${lesson.beats.length}${r.error ? '  ' + r.error : ''}`);
-    if (id || !r.complete || r.strays) console.log(r.log.join('\n'));
+    console.log(`\n=== ${lesson.id}: ${r.complete ? 'complete' : 'INCOMPLETE'}  strays ${r.strays}  hidden wins ${r.hiddenWins}  beats ${r.beatsSeen}/${lesson.beats.length}${r.error ? '  ' + r.error : ''}`);
+    if (id || !r.complete || r.strays || r.hiddenWins) console.log(r.log.join('\n'));
   }
 }

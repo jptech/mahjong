@@ -155,7 +155,13 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
                 </li>
               );
             })}
-            {!w.evaluation.items.length && <li>Complete hand <b>0 faan</b></li>}
+            {!w.evaluation.items.length && (
+              <li>
+                <span>Plain hand <small>雞糊</small></span>
+                <b class="num">0 faan</b>
+                <p>A complete hand with no scoring pattern. It wins only where the minimum is set to 0 faan.</p>
+              </li>
+            )}
           </ul>
           {expanded && (
             <div class="score-math">
@@ -258,10 +264,10 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
                 {result.kind === 'abortive'
                   ? ABORT_TEXT[result.abortive ?? ''] ?? 'The hand ends without a winner.'
                   : view.variant === 'hk' || view.variant === 'shanghai'
-                    ? 'The wall ran out. No points change hands.'
+                    ? 'The wall ran out with no winner. No points change hands.'
                   : result.tenpai.length
-                    ? `Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
-                    : 'Nobody was ready.'}
+                    ? `The wall ran out with no winner. Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
+                    : 'The wall ran out with no winner, and nobody was ready.'}
               </p>
             </div>
           </div>

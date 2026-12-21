@@ -6,7 +6,7 @@ import type { GameSession } from '../../state/session.ts';
 import { seatName, variantOf } from '../../state/session.ts';
 import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
 import { callWord } from '../../state/words.ts';
-import { discardHint } from '../../state/hints.ts';
+import { discardHint, waysNote } from '../../state/hints.ts';
 import { settings } from '../../state/settings.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -57,7 +57,9 @@ function claimActions(s: GameSession, view: PlayerView, o: ClaimOptions): Action
     const tiles = [...pair, o.tile].sort((a, b) => kindOf(a) - kindOf(b) || a - b);
     out.push({ key: `chi-${i}`, glyph: '吃', label: callWord(v, 'chi'), tone: 'call', kbd: i === 0 ? 'C' : undefined, tiles, run: () => s.act({ type: 'chi', tiles: pair }) });
   });
-  out.push({ key: 'pass', glyph: '', label: 'Pass', tone: 'pass', kbd: 'Space', run: () => s.act({ type: 'pass' }) });
+  // With a win on offer, passing takes a deliberate click: the key that waves calls by must not
+  // wave a winning tile by as well.
+  out.push({ key: 'pass', glyph: '', label: 'Pass', tone: 'pass', ...(o.ron ? {} : { kbd: 'Space' }), run: () => s.act({ type: 'pass' }) });
   return out;
 }
 
@@ -74,6 +76,8 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
   const lessonPoints = s.tutorial?.guide.value.point === 'actions';
   const advised = s.advice.value?.action;
   const pulse = (a: ActionDef) => (lessonPoints && a.tone !== 'pass') || (advised !== undefined && typeOf(a) === advised && !(advised === 'riichi' && s.riichiMode.value));
+  const canWin = actions.some((a) => a.tone === 'win');
+  const kong = callWord(view.variant, 'kan').toLowerCase();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -84,7 +88,7 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
       if (a) {
         e.preventDefault();
         a.run();
-      } else if (key === 'Escape' && o?.kind === 'claim') {
+      } else if (key === 'Escape' && o?.kind === 'claim' && !canWin) {
         e.preventDefault();
         s.act({ type: 'pass' });
       }
@@ -97,11 +101,16 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
   return (
     <div class="actions" role="toolbar" aria-label="Your options">
       {o?.kind === 'claim' ? (
-        <div class="claim-context plaque">
+        <div class={`claim-context plaque${canWin ? ' win' : ''}`}>
           <span>
-            {o.source === 'discard' ? `${seatName(s, o.from)} discarded` : `${seatName(s, o.from)} declared a kan with`}
+            {o.source === 'discard' ? `${seatName(s, o.from)} discarded` : `${seatName(s, o.from)} declared a ${kong} with`}
           </span>
           <Tile id={o.tile} redFives={redFives} size={26} />
+          {canWin ? <strong>It completes your hand</strong> : null}
+        </div>
+      ) : canWin ? (
+        <div class="claim-context plaque win">
+          <strong>Your hand is complete</strong>
         </div>
       ) : null}
       {actions.map((a) => (
@@ -211,7 +220,8 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const turn = h.own && st.hints && o?.kind === 'turn';
   const allowed = turn ? (s.riichiMode.value ? o.riichi : o.discard) : [];
   const legal = turn && allowed.includes(h.tile);
-  const hint = legal ? discardHint(view, h.tile) : null;
+  const hint = legal ? discardHint(view, h.tile, { riichi: s.riichiMode.value }) : null;
+  const note = hint ? waysNote(hint) : null;
   const blocked = turn && !legal;
   if (!showName && !hint && !blocked) return null;
   const rules = variantOf(view).coreRules(view.config.opts);
@@ -246,25 +256,28 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
       {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
       {hint ? (
         <div class="tip-hint">
-          {hint.shanten === 0 ? (
+          {hint.waits.length ? (
             <>
-              <span>Discard it and you're ready, waiting on</span>
+              <span>{hint.ways === 'none' ? 'Discard it and the hand is one tile from complete, on' : 'Discard it and you’re ready, waiting on'}</span>
               <span class="tiles">
                 {hint.waits.map((w) => (
-                  <span key={w.kind} class="wait">
+                  <span key={w.kind} class={`wait${w.ron || w.tsumo ? '' : ' dead'}`}>
                     <Tile kind={w.kind} />
-                    <small class="muted num">{w.left} left</small>
+                    <small class="muted num">{!w.ron && !w.tsumo ? 'no win' : hint.ways === 'some' && !w.ron ? 'self-draw' : `${w.left} left`}</small>
                   </span>
                 ))}
               </span>
-              {hint.furiten ? <span class="warn">Furiten: you've discarded one of your waits, so you can't win on a discard.</span> : null}
+              {note ? <span class="warn">{note}</span> : null}
+              {hint.ways === 'none' && hint.improving > 0 ? (
+                <small class="muted num">
+                  {hint.shanten === 1 ? 'One tile' : `${hint.shanten} tiles`} from a hand that can win
+                </small>
+              ) : null}
             </>
-          ) : hint.shanten < 0 ? (
-            <span>Complete hand</span>
           ) : (
             <>
               <span>Discard it: {hint.shanten === 1 ? 'one tile from ready' : `${hint.shanten} tiles from ready`}</span>
-              <small class="muted num">{hint.improving} unseen tiles would improve the hand</small>
+              <small class="muted num">{hint.improving === 1 ? '1 unseen tile' : `${hint.improving} unseen tiles`} would improve the hand</small>
             </>
           )}
         </div>

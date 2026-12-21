@@ -66,12 +66,23 @@ Touch points, in order:
 
 The Setup and Online screens list `VARIANT_LIST` automatically.
 
+## What a hand could win on (`core/outlook.ts`)
+
+A hand one tile from complete is not always a hand that can win: Riichi needs a yaku, Hong Kong a minimum faan, Shanghai a qualifying pattern, Sichuan an empty missing suit. Anything that tells a player or a bot "you are ready" must ask the scorer, not count tiles.
+
+- `previewWin(view, { concealed, kind, tsumo, melds?, riichi? })` evaluates a hypothetical win for the viewer with the variant's own `evaluate`. It uses only the viewer's tiles and public facts.
+- `waitOutlook(view, concealed, { melds?, riichi? })` lists every tile that completes the shape, with the evaluation for a win by discard (`ron`) and by self-draw (`tsumo`), each null when that win would not be legal, and the scorer's `reason`.
+
+Neither considers furiten or situational bonuses (last tile, replacement draws, ippatsu, ura dora). The view carries furiten separately: `view.furiten` and `view.furitenWhy` (`discards`, `passed`, `riichi`).
+
 ## The bots (`packages/ai`)
 
 `decide(view, persona, rand)` returns an `Action` from a `PlayerView` alone. That is what lets the same bot run in the browser, on the server, and as the practice coach.
 
-- **Plans:** `bot.ts` enumerates target hands for the ruleset (free hand, flushes, all pungs, seven pairs, all simples, …), scores each by estimated win chance × value, and discards toward the best plan while keeping the most live tiles. `describePlan` exposes the chosen plan; the coach uses it to explain advice.
-- **Defence:** `danger.ts` assesses threats (riichi, big open hands) and rates tiles with genbutsu, suji and kabe logic. The bot weighs pushing against folding.
+- **Plans:** `bot.ts` enumerates target hands for the ruleset (free hand, flushes, all pungs, seven pairs, all simples, …), scores each by estimated win chance × value, and discards toward the best plan while keeping the most live tiles. Seven Pairs is discounted for its pace (`PAIRS_PACE`): it cannot call, and without that discount every bot in a ruleset that restricts winning hands sits on pairs until the wall runs out.
+- **Ready hands are judged by the engine.** A hand one tile from complete is scored with `waitOutlook` (below), so the bot knows which waits would really win (yaku, minimum faan, furiten) and what they pay. A shape that is complete but cannot win counts as not ready.
+- **Defence:** `danger.ts` assesses threats (riichi, big open hands) and rates tiles with genbutsu, suji and kabe logic. `foldWeight` weighs pushing against folding. It is the main dial for how many hands end in a draw: fold too readily and nobody wins.
+- **`explain(view, persona, rand)`** is `decide` plus what the decision rested on: the plan the move leads to, the plan before a call, how much safety weighed (`fold`), whether safety decided it (`defensive`), and the threats. The coach builds its sentence from this, so it explains the move actually made. `handProgress(view, tiles)` gives the distance to the nearest hand the ruleset can win with.
 - **Personas:** `personas.ts` defines eight characters with different aggression and style. `persona(id)` falls back to the first.
 
-When you change the bots, compare `bun run sim all 8` before and after (win rate, calls, riichi, deltas per seat). Check that the coach still reads well with `bun packages/client/test/advice-sample.ts 3`.
+When you change the bots, compare `bun run sim all 30` before and after (win rate, draws, calls, riichi, deltas per seat). With the default options about a quarter of Riichi and Hong Kong hands end in a draw, about 45% in Shanghai (only three kinds of hand may win) and about 5% in Sichuan. A change that pushes those up makes the game duller. Check that the coach still reads well with `bun packages/client/test/advice-sample.ts 3`.

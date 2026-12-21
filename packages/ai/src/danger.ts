@@ -21,8 +21,8 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
     let level = 0;
     const openMelds = p.melds.filter((m) => m.type !== 'ankan').length;
     if (p.riichi) level = 1;
-    else if (openMelds >= 3) level = 0.7;
-    else if (openMelds === 2) level = 0.35;
+    else if (openMelds >= 3) level = 0.6;
+    else if (openMelds === 2) level = 0.25;
     // a visible flush threat: every meld in one suit
     if (!p.riichi && openMelds >= 2) {
       const suits = new Set(p.melds.flatMap((m) => m.tiles.map((t) => kindOf(t))).filter((k) => k < 27).map((k) => Math.floor(k / 9)));

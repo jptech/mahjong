@@ -4,6 +4,8 @@ import type { DeadlineInfo } from '@mahjong/protocol';
 import type { GameSession } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { SUIT_NAMES } from '../../tiles/names.ts';
+import { settings } from '../../state/settings.ts';
+import { HandStatus } from './HandStatus.tsx';
 
 const SUIT_GLYPH = SUIT_NAMES.map((n) => n.glyph);
 const SUIT_WORD = SUIT_NAMES.map((n) => n.plural.toLowerCase());
@@ -72,6 +74,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
               </div>
             </div>
+            {isYou && settings.value.hints ? <HandStatus view={view} /> : null}
             <div class="chips">
               {p.riichi ? <span class="chip riichi">{p.riichi.double ? 'Double riichi' : 'Riichi'}</span> : null}
               {p.won ? <span class="chip won">Won</span> : null}

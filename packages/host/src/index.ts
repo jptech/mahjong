@@ -419,15 +419,17 @@ export class MatchHost {
   }
 }
 
-/** What happens when a human runs out of time (or a bot fails): always a legal, conservative choice. */
+/** What happens when a human runs out of time (or a bot fails): a win if one is on offer, otherwise a legal, conservative choice. */
 export function timeoutAction(view: PlayerView, ai: (() => Action) | null): Action {
   const o = view.options!;
   switch (o.kind) {
     case 'turn':
+      // a win on offer is never thrown away for want of a click
+      if (o.tsumo) return { type: 'tsumo' };
       if (view.drawn !== null && o.discard.includes(view.drawn)) return { type: 'discard', tile: view.drawn };
       return { type: 'discard', tile: o.discard[o.discard.length - 1]! };
     case 'claim':
-      return { type: 'pass' };
+      return o.ron ? { type: 'ron' } : { type: 'pass' };
     case 'exchange': {
       if (ai) {
         try {
