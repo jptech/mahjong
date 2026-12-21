@@ -256,7 +256,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
       ) : null}
       {showName && info.note ? <small class="tip-note">{info.note}</small> : null}
       {showName && unseen !== null && !hint ? (
-        <small class="muted num">{unseen === 0 ? 'No copies left unseen' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} not yet seen`}</small>
+        <small class="muted num">{unseen === 0 ? 'Every copy is in view' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} unseen`}</small>
       ) : null}
       {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
       {hint ? (
