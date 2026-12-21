@@ -5,7 +5,7 @@
  */
 import { explain, persona, seenCounts, type Explanation, type PlanInfo, type Threat } from '@mahjong/ai';
 import { countIds, getVariant, kindOf, type Action, type PlayerView, type Seat, type TileId } from '@mahjong/engine';
-import { discardField, discardHint, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
+import { discardField, discardHint, distanceWords, readyDrawWords, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
 import { kindNotation, SUIT_NAMES } from '../tiles/names.ts';
 import { callWord } from '../state/words.ts';
 
@@ -29,19 +29,21 @@ const unseenWords = (n: number) => (n === 0 ? 'none left' : `${n} unseen`);
 /** What a discard leaves when it does not leave the hand ready to win. */
 function distanceText(h: DiscardHint | null): string {
   if (!h) return '';
+  const progress = h.improving > 0
+    ? ` That leaves you ${distanceWords(h.shanten)}. ${readyDrawWords(h.improving)}.`
+    : '';
   if (h.waits.length && h.ways === 'none') {
     // complete in shape, but the rules would not accept the win
-    return ` That leaves the hand one tile from complete on ${waitsText(h.waits)}, but ${noWinWords(h.reason)}, so it still has to change.`;
+    return ` That leaves the hand one tile from complete on ${waitsText(h.waits)}, but ${noWinWords(h.reason)}, so it still has to change.${progress}`;
   }
-  if (!h.waits.length && h.shanten === 1) return ' That leaves you one tile from ready.';
-  return '';
+  if (h.waits.length && h.shanten > 0) return ` Every winning copy is already in view.${progress}`;
+  return progress;
 }
 
 /** "you are ready, waiting on ▢ ▢ (5 unseen)", with whatever limits the win. */
 function readyClause(h: DiscardHint, field: DiscardField | null): string {
   const left = winningLeft(h);
   const note = waysNote(h);
-  if (left === 0) return `you are ready on ${waitsText(h.waits)}, but every copy that wins is already in view, so plan to change your wait.`;
   // only worth saying when another discard would also be ready, and none of them does better
   const best = field && field.readyChoices > 1 && (field.winning ?? 0) <= left ? ' No other discard leaves more winning tiles.' : '';
   return `you are ready, waiting on ${waitsText(h.waits)} (${unseenWords(left)}).${note ? ` ${note}` : best}`;
@@ -119,7 +121,7 @@ function threatWords(view: PlayerView, threats: Threat[], nameOf: (s: Seat) => s
 /** Why safety outweighs the hand, by how far the hand is from ready. */
 function riskWords(x: Explanation): string {
   const s = x.plan?.shanten ?? 9;
-  if (s <= 0) return 'You stay ready without risking it.';
+  if (s <= 0) return 'You keep your hand together without risking it.';
   if (s === 1) return 'Your hand is not ready yet, so the safer tile is the better trade.';
   return 'Your own hand is too far from ready to be worth the risk.';
 }
@@ -134,7 +136,7 @@ function hardestSingle(c: number[], unseen: number[], k: number): 'only' | 'tied
 }
 
 /** Why discard this tile? The first fact that applies, said of "it". */
-function discardReason(view: PlayerView, tile: TileId, x: Explanation, h: DiscardHint | null, nameOf: (s: Seat) => string): string {
+function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (s: Seat) => string): string {
   const me = view.seat!;
   const k = kindOf(tile);
   const missing = view.players[me]!.missingSuit;
@@ -188,7 +190,6 @@ function discardReason(view: PlayerView, tile: TileId, x: Explanation, h: Discar
       if (n === 0 || n === 8) return `it is an end tile, which fits fewer runs than the tiles beside it.`;
     }
   }
-  if (h && !h.waits.length && h.improving > 0) return `it costs your hand the least: ${h.improving} unseen tiles would still improve it.`;
   return `it is the tile your hand needs least.`;
 }
 
@@ -236,9 +237,7 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const toward = committed(plan, x) && aims.includes(plan.label) ? planWords(plan.label, plan.allowed) : null;
       const closer = plan && x.before && plan.shanten < x.before.shanten;
       const aim = closer
-        ? plan!.shanten === 0
-          ? `the set makes your hand ready${toward ? `, as ${toward}` : ''}`
-          : `the set brings you a tile closer${toward ? ` to ${toward}` : ' to ready'}`
+        ? toward ? `the set helps you build ${toward}` : 'the set gives you another complete group'
         : toward
           ? `the set turns your hand toward ${toward}, which is worth more`
           : 'the set makes your hand worth more';
@@ -254,11 +253,11 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const rules = getVariant(v).coreRules(view.config.opts);
       let why: string;
       if (x.defensive && threats.length) why = `${threatWords(view, threats, nameOf)}, so keep your hand whole and your safe tiles rather than commit to a call`;
-      else if (!closer) why = 'taking it would not bring you closer to a win';
-      else if (rules.riichi && closed) why = 'it would bring you closer, but an open hand cannot declare riichi and scores less; this one is better kept closed';
-      else if (x.before && committed(x.before, x)) why = `it would bring you closer, but the hand you are building, ${planWords(x.before.label, x.before.allowed)}, is worth more without it`;
-      else if (closed) why = 'it would bring you a tile closer, but it would also show your hand, and this one is worth more kept concealed for now';
-      else why = 'it would bring you a tile closer, but on balance the hand does better without it';
+      else if (!closer) why = 'the hand has a better route without this call';
+      else if (rules.riichi && closed) why = 'keeping your hand closed lets you declare riichi later';
+      else if (x.before && committed(x.before, x)) why = `keep your options open for ${planWords(x.before.label, x.before.allowed)}`;
+      else if (closed) why = 'your hand is worth more kept concealed for now';
+      else why = 'keep your options open for other groups';
       return { say: `Let ${tn(o.tile)} go: ${why}.`, action: 'pass' };
     }
     case 'discard': {
@@ -272,7 +271,7 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
           : h?.furiten
             ? ''
             : ' Riichi adds a han, and a chance at ura dora.';
-        const ready = h && h.waits.length && h.ways !== 'none' ? ` Then ${readyClause(h, field)}` : '';
+        const ready = h?.shanten === 0 ? ` Then ${readyClause(h, field)}` : distanceText(h);
         return { say: `Declare riichi and discard ${tn(a.tile)}.${ready}${gives}`, tile: a.tile, action: 'riichi' };
       }
       // after riichi the hand is locked: there is nothing to choose
@@ -282,11 +281,11 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       // while folding, the shape of the hand is beside the point
       const h = x.defensive ? null : discardHint(view, a.tile);
       const missing = me.missingSuit !== null && kindOf(a.tile) < 27 && Math.floor(kindOf(a.tile) / 9) === me.missingSuit;
-      if (h && h.waits.length && h.ways !== 'none' && !missing) {
+      if (h?.shanten === 0 && !missing) {
         return { say: `Discard ${tn(a.tile)} and ${readyClause(h, discardField(view))}`, tile: a.tile };
       }
-      const reason = discardReason(view, a.tile, x, h, nameOf);
-      const after = h && h.waits.length && h.ways !== 'none' ? ` Then ${readyClause(h, discardField(view))}` : distanceText(h);
+      const reason = discardReason(view, a.tile, x, nameOf);
+      const after = h?.shanten === 0 ? ` Then ${readyClause(h, discardField(view))}` : distanceText(h);
       return { say: `Discard ${tn(a.tile)}: ${reason}${after}`, tile: a.tile };
     }
     case 'exchange': {

@@ -8,6 +8,7 @@
  * public facts are used.
  */
 import { waitsOf } from '../hand/waits.ts';
+import { shanten } from '../hand/shanten.ts';
 import { countIds, isRedId, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { Game, variantFor } from './game.ts';
 import type { GameState } from './state.ts';
@@ -129,4 +130,65 @@ export function waitOutlook(view: PlayerView, concealed: readonly TileId[], o: {
     out.push(w);
   }
   return out;
+}
+
+/**
+ * Count unseen copies that let a normal draw and discard leave a legal wait with an unseen
+ * winning tile. The wall order and other hands are unknown. As with waitOutlook, the win must
+ * work without situational bonuses.
+ */
+export function readyDrawCount(
+  view: PlayerView,
+  concealed: readonly TileId[],
+  unseen: readonly number[],
+  o: { melds: Meld[]; discarding: TileId },
+): number {
+  if (view.seat === null || view.wall.remaining === 0) return 0;
+  const me = view.players[view.seat]!;
+  // A player in riichi can only discard the tile just drawn, so cannot change the wait this way.
+  if (me.riichi) return 0;
+  const rules = stateFor(view.config).rules;
+  const { melds } = o;
+  const counts = countIds(concealed);
+  if (shanten(counts, melds.length, rules.forms) > 1) return 0;
+
+  const held = new Set([...concealed, ...melds.flatMap((m) => m.tiles)]);
+  const discards = new Map(concealed.map((t) => [kindOf(t), t]));
+  const own = new Set(me.discards.map((d) => kindOf(d.tile)));
+  own.add(kindOf(o.discarding));
+  let total = 0;
+  for (let kind = 0; kind < (rules.honors ? 34 : 27); kind++) {
+    const copies = unseen[kind] ?? 0;
+    if (!copies) continue;
+    // For win eligibility, all copies of a kind are equivalent. Give the draw an id distinct
+    // from the tiles in the hand, including melds.
+    const tile = [0, 1, 2, 3].map((i) => kind * 4 + i).find((t) => !held.has(t));
+    if (tile === undefined) continue;
+    counts[kind]!++;
+    const shapeReady = shanten(counts, melds.length, rules.forms) <= 0;
+    counts[kind]!--;
+    if (!shapeReady) continue;
+
+    for (const [discardKind, discard] of discards) {
+      if (discardKind === kind) continue; // the hand would keep the same shape and gain no waits
+      counts[kind]!++;
+      counts[discardKind]!--;
+      const shapeReady = shanten(counts, melds.length, rules.forms) === 0;
+      counts[discardKind]!++;
+      counts[kind]!--;
+      if (!shapeReady) continue;
+
+      // In a missing-suit game a discard that breaks the rule would leave a tile of that suit
+      // in the hand, and the scorer rejects every wait for that hand.
+      const rest = [...concealed.filter((t) => t !== discard), tile];
+      const waits = waitOutlook(view, rest, { melds });
+      const furiten = rules.furiten === 'full' && waits.some((w) => w.kind === discardKind || own.has(w.kind));
+      // The hypothetical draw is now known, whether it stays in the hand or goes to the table.
+      if (waits.some((w) => (unseen[w.kind] ?? 0) > Number(w.kind === kind) && (w.tsumo || (!furiten && w.ron)))) {
+        total += copies;
+        break;
+      }
+    }
+  }
+  return total;
 }

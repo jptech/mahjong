@@ -152,9 +152,13 @@ describe('advice does not change with tiles the player cannot see', () => {
         const wall = stackWall(c.config, { hands: [c.hand], draws: c.draw, ...(c.config.variant === 'riichi' ? { dora: '2z' } : {}) }, { seed });
         const g = Game.create(c.config, seed, { walls: [wall] });
         g.start();
+        if (c.config.variant === 'sichuan') {
+          for (const { seat } of g.decisions()) g.act(seat, { type: 'dingque', suit: 2 });
+        }
         const view = projectView(g, 0);
         const o = view.options!;
-        const tips = o.kind === 'turn' ? o.discard.map((t) => JSON.stringify(discardHint(view, t))).join('|') : '';
+        if (o.kind !== 'turn') throw new Error('expected discard options');
+        const tips = o.discard.map((t) => JSON.stringify(discardHint(view, t))).join('|');
         seen.push(`${advise(view, nameOf)?.say}#${tips}#${JSON.stringify(discardField(view))}`);
       }
       // six different arrangements of everything hidden, one answer

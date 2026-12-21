@@ -4,8 +4,8 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
-import { getVariant, kindOf, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
-import { handProgress, seenCounts } from '@mahjong/ai';
+import { countIds, getVariant, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { seenCounts } from '@mahjong/ai';
 
 export interface WaitHint {
   kind: number;
@@ -29,14 +29,11 @@ export type WinWays =
   | 'none';
 
 export interface DiscardHint {
-  /** Tiles from ready, toward a hand this ruleset lets you win with. */
+  /** Exact for zero or one draws to a live legal wait. A lower bound for longer distances. */
   shanten: number;
-  /**
-   * Every tile that would complete the shape. With `ways: 'none'` none of them is a legal win, and
-   * `shanten` is then the distance to a hand that could be.
-   */
+  /** Every tile that would complete the shape, including unavailable or illegal waits. */
   waits: WaitHint[];
-  /** When not ready: how many unseen tiles would move the hand forward. */
+  /** Unseen copies that can leave a live legal wait after the next draw and discard. */
   improving: number;
   /** One of the waits is among your own discards, so no discard can win (Riichi rules). */
   furiten: boolean;
@@ -56,18 +53,12 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const held = tiles.filter((t) => t < 136);
   const unseen = seenCounts(view).unseen;
   const outlook = waitOutlook(view, held, { melds, ...(o.riichi ? { riichi: true } : {}) });
-  if (!outlook.length) {
-    const p = handProgress(view, held, melds);
-    if (!p) return null;
-    // a shape that looks ready but has no tile to wait for is, in practice, one step back
-    return { shanten: Math.max(1, p.shanten), waits: [], improving: p.improving, furiten: false, ways: 'none', needsRiichi: false };
-  }
   const own = new Set(me.discards.map((d) => kindOf(d.tile)));
   if (o.discarding !== undefined) own.add(kindOf(o.discarding));
   // A passed win holds only until the next discard, so it matters for the hand as it stands but
   // not for what a discard would leave; one passed after riichi lasts the whole hand.
   const held13 = o.discarding === undefined && o.melds === undefined;
-  const furiten = (rules.furiten === 'full' && outlook.some((w) => own.has(w.kind))) || view.furitenWhy === 'riichi' || (held13 && view.furiten);
+  const furiten = outlook.length > 0 && ((rules.furiten === 'full' && outlook.some((w) => own.has(w.kind))) || view.furitenWhy === 'riichi' || (held13 && view.furiten));
   const waits: WaitHint[] = outlook.map((w) => ({ kind: w.kind, left: unseen[w.kind] ?? 0, ron: !furiten && !!w.ron, tsumo: !!w.tsumo }));
   const winning = waits.filter((w) => w.ron || w.tsumo);
   const ways: WinWays = !winning.length ? 'none' : winning.every((w) => !w.ron) ? 'selfDraw' : waits.every((w) => w.ron && w.tsumo) ? 'any' : 'some';
@@ -78,12 +69,12 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   if (o.canRiichi && rules.riichi && closed && !me.riichi && !o.riichi && !furiten && waits.some((w) => !w.ron)) {
     needsRiichi = waitOutlook(view, held, { melds, riichi: true }).every((w) => !!w.ron);
   }
-  if (ways === 'none') {
-    // complete in shape only: the real distance is to a hand the rules accept
-    const p = handProgress(view, held, melds);
-    return { shanten: Math.max(1, p?.shanten ?? 1), waits, improving: p?.improving ?? 0, furiten, ways, needsRiichi, ...(reason ? { reason } : {}) };
-  }
-  return { shanten: 0, waits, improving: 0, furiten, ways, needsRiichi, ...(reason && ways !== 'any' ? { reason } : {}) };
+  const ready = winning.some((w) => w.left > 0);
+  const improving = !ready && !o.riichi && o.discarding !== undefined
+    ? readyDrawCount(view, held, unseen, { melds, discarding: o.discarding })
+    : 0;
+  const distance = ready ? 0 : improving ? 1 : Math.max(2, shanten(countIds(held), melds.length, rules.forms));
+  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
 /** A view never changes once made, so what each discard leaves is worked out once per view. */
@@ -112,12 +103,18 @@ export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolea
  */
 export function waitLabel(h: DiscardHint, w: WaitHint): string {
   if (!w.ron && !w.tsumo) return 'no win';
+  if (w.left === 0) return 'none left';
   if (h.ways === 'some' && !w.ron) return 'self-draw';
-  return w.left === 0 ? 'none left' : `${w.left} unseen`;
+  return `${w.left} unseen`;
 }
 
-/** "one tile from ready", "3 tiles from ready". */
-export const distanceWords = (shanten: number): string => (shanten === 1 ? 'one tile from ready' : `${shanten} tiles from ready`);
+/** Exact one-draw distance or a lower bound for a longer route to a legal wait. */
+export const distanceWords = (shanten: number): string => (shanten === 1 ? 'one draw from ready' : `at least ${shanten} draws from ready`);
+
+/** Shared by the coach and tile tip once the unseen draws have been checked. */
+export function readyDrawWords(copies: number): string {
+  return `${copies === 1 ? '1 unseen tile' : `${copies} unseen tiles`} could get you ready with one draw and discard`;
+}
 
 /** Unseen copies of the waits that would really win. */
 export const winningLeft = (h: DiscardHint): number => h.waits.reduce((a, w) => a + (w.ron || w.tsumo ? w.left : 0), 0);
@@ -147,7 +144,7 @@ export function discardField(view: PlayerView, o: { riichi?: boolean } = {}): Di
     seenKinds.add(kindOf(t));
     const h = discardHint(view, t, o);
     if (!h) continue;
-    const ready = h.shanten === 0 && h.ways !== 'none';
+    const ready = h.shanten === 0;
     if (!field) field = { shanten: h.shanten, improving: h.improving, winning: ready ? winningLeft(h) : null, readyChoices: ready ? 1 : 0 };
     else {
       if (ready) field.readyChoices++;
@@ -169,6 +166,7 @@ const lower = (reason: string | undefined) => (reason ? reason.charAt(0).toLower
  * Shared by the tile tip and the coach so they never disagree.
  */
 export function waysNote(h: DiscardHint, why: PlayerView['furitenWhy'] = null): string | null {
+  if (h.waits.length && h.ways !== 'none' && winningLeft(h) === 0) return 'Every winning copy is already in view.';
   if (h.furiten && why === 'passed') return 'You let a winning tile pass, so you cannot win on a discard until you have discarded again.';
   if (h.furiten && why === 'riichi') return 'You let a winning tile pass after declaring riichi: for the rest of this hand only a tile you draw yourself wins.';
   if (h.furiten) {

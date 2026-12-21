@@ -3,7 +3,7 @@
  * checks what the tile tip, the ready card and the coach would say about it.
  */
 import { describe, expect, test } from 'bun:test';
-import { Game, kindOf, parseKinds, projectView, stackWall, type PlayerView, type RulesetConfig, type Seat, type TileId } from '@mahjong/engine';
+import { Game, kindOf, parseKinds, parseTiles, projectView, stackWall, type PlayerView, type RulesetConfig, type Seat, type TileId } from '@mahjong/engine';
 import { discardHint, handHint, handStatus, waysNote } from '../src/state/hints.ts';
 import { advise } from '../src/tutorial/coach.ts';
 
@@ -11,8 +11,9 @@ const kind = (n: string) => parseKinds(n)[0]!;
 const nameOf = (s: Seat) => ['You', 'Fox', 'Tiger', 'Crane'][s]!;
 
 /** A game where seat 0 (the dealer) holds `hand` and has just drawn `draw`. */
-function deal(config: RulesetConfig, hand: string, draw: string, more: { hands?: (string | null)[]; draws?: string } = {}): Game {
-  const wall = stackWall(config, { hands: [hand, ...(more.hands ?? [])], draws: draw + (more.draws ?? '') }, { seed: 'hints' });
+function deal(config: RulesetConfig, hand: string, draw: string, more: { hands?: (string | null)[]; draws?: string; dora?: string } = {}): Game {
+  const { hands = [], draws = '', dora } = more;
+  const wall = stackWall(config, { hands: [hand, ...hands], draws: draw + draws, ...(dora ? { dora } : {}) }, { seed: 'hints' });
   const g = Game.create(config, 'hints', { walls: [wall] });
   g.start();
   return g;
@@ -93,6 +94,50 @@ describe('riichi', () => {
     const h = discardHint(v, tileIn(v, '5z'))!;
     expect(h.waits).toEqual([]);
     expect(h.shanten).toBeGreaterThan(1);
+  });
+
+  test('chows in different suits can leave a hand one tile from a complete shape with no route to a legal wait in one draw', () => {
+    const g = deal(config, '1278m4555p34s247z', '5z', { draws: '11z3m11z6p', dora: '2z' });
+    const discard = (seat: Seat, notation: string) => g.act(seat, { type: 'discard', tile: tileIn(projectView(g, seat), notation) });
+    const otherTurn = (seat: Seat, notation: string) => {
+      passAll(g);
+      discard(seat, notation);
+    };
+    const chow = () => {
+      const o = projectView(g, 0).options;
+      if (o?.kind !== 'claim' || !o.chi[0]) throw new Error('expected a chow');
+      g.act(0, { type: 'chi', tiles: o.chi[0] });
+      passAll(g);
+    };
+    discard(0, '5z');
+    otherTurn(1, '1z');
+    otherTurn(2, '1z');
+    otherTurn(3, '3m');
+    chow();
+    discard(0, '7z');
+    otherTurn(1, '1z');
+    otherTurn(2, '1z');
+    otherTurn(3, '6p');
+    chow();
+    const v = projectView(g, 0);
+    // Completing 789 Characters or either Bamboo run leaves a wait with no yaku.
+    expect(discardHint(v, tileIn(v, '4z'))).toMatchObject({ shanten: 2, improving: 0, waits: [] });
+    expect(advise(v, nameOf)!.say).not.toContain('one draw from ready');
+  });
+
+  test('one draw from ready counts copies with a live legal wait, and the coach uses the same count', () => {
+    // Draw 1/4 Bamboo to wait on a dragon, or pair either dragon to wait on 1/4 Bamboo.
+    const v = projectView(deal(config, '123m456p789s23s57z', '4z', { dora: '2z' }), 0);
+    const tile = tileIn(v, '4z');
+    expect(discardHint(v, tile)).toMatchObject({ shanten: 1, improving: 14, waits: [] });
+    const advice = advise(v, nameOf)!;
+    expect(advice.tile).toBe(tile);
+    expect(advice.say).toContain('one draw from ready. 14 unseen tiles could get you ready with one draw and discard.');
+
+    // Expose all the copies of both Bamboo waits. Pairing a dragon now leaves a dead wait.
+    const discards = parseTiles('11114444s').map((tile, seq) => ({ tile, seq, tsumogiri: true, riichi: false, claimed: false }));
+    const exposed = { ...v, players: v.players.map((p) => p.seat === 1 ? { ...p, discards } : p) };
+    expect(discardHint(exposed, tile)).toMatchObject({ shanten: 2, improving: 0 });
   });
 });
 

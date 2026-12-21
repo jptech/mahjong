@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { screen, settingsOpen } from '../../state/app.ts';
 import { decide, persona, seenCounts } from '@mahjong/ai';
 import { getVariant, isRedId, kindOf, type Action, type ClaimOptions, type PlayerView, type TurnOptions } from '@mahjong/engine';
@@ -6,7 +6,7 @@ import type { GameSession } from '../../state/session.ts';
 import { seatName, variantOf } from '../../state/session.ts';
 import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
 import { callWord } from '../../state/words.ts';
-import { discardField, discardHint, distanceWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
+import { discardField, discardHint, distanceWords, readyDrawWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
 import { settings } from '../../state/settings.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -216,6 +216,15 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
 export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const h = s.hover.value;
   const st = settings.value;
+  const tip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = tip.current;
+    if (!el?.parentElement || !h) return;
+    // Keep the measured card inside the HUD when hovering a tile near the edge of the table.
+    const inset = el.offsetWidth / 2 + 8;
+    const x = Math.max(inset, Math.min(h.x, el.parentElement.clientWidth - inset));
+    el.style.left = `${x}px`;
+  });
   if (!h) return null;
   const o = s.options.value;
   const showName = st.tileNames;
@@ -239,7 +248,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   }
   const unseen = st.hints && info.kind < 34 ? seenCounts(view).unseen[info.kind] ?? 0 : null;
   return (
-    <div class="hint plaque tile-tip" style={{ left: `${h.x}px`, top: `${h.y}px` }} role="tooltip">
+    <div class="hint plaque tile-tip" ref={tip} style={{ top: `${h.y}px` }} role="tooltip">
       {showName ? (
         <div class="tip-name">
           <span class="tip-native" lang="zh-Hant">{info.native}</span>
@@ -263,7 +272,10 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
         <div class="tip-hint">
           {hint.waits.length ? (
             <>
-              <span>{hint.ways === 'none' ? 'Discard it and the hand is one tile from complete, on' : 'Discard it and you’re ready, waiting on'}</span>
+              <span>
+                {hint.ways === 'none' ? 'Discard it and the hand is one tile from complete, on' :
+                  hint.shanten === 0 ? 'Discard it and you’re ready, waiting on' : 'Discard it and the hand waits on'}
+              </span>
               <span class="tiles">
                 {hint.waits.map((w) => (
                   <span key={w.kind} class={`wait${w.ron || w.tsumo ? '' : ' dead'}`}>
@@ -273,32 +285,23 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
                 ))}
               </span>
               {note ? <span class="warn">{note}</span> : null}
-              {hint.ways === 'none' && hint.improving > 0 ? (
-                <small class="muted num">{capital(distanceWords(hint.shanten))} for a hand that can win</small>
-              ) : null}
-              {hint.ways !== 'none' && field && field.readyChoices > 1 && (field.winning ?? 0) > winningLeft(hint) ? (
-                <small class="muted num">Another discard would wait on more tiles ({field.winning} unseen)</small>
-              ) : null}
             </>
-          ) : field && field.winning !== null ? (
-            <>
-              <span>Discard it: {distanceWords(hint.shanten)}</span>
-              <small class="muted">Another discard would leave you ready</small>
-            </>
-          ) : field && hint.shanten > field.shanten ? (
-            <>
-              <span>Discard it: {distanceWords(hint.shanten)}, a step back</span>
-              <small class="muted num">Another discard keeps the hand {distanceWords(field.shanten)}</small>
-            </>
-          ) : (
-            <>
-              <span>Discard it: {distanceWords(hint.shanten)}</span>
-              <small class="muted num">
-                {hint.improving === 1 ? '1 unseen tile' : `${hint.improving} unseen tiles`} would then improve the hand
-                {field && field.improving > hint.improving ? ` (another discard keeps ${field.improving})` : field && choices > 1 ? ', the most any discard keeps' : ''}
-              </small>
-            </>
-          )}
+          ) : <span>Discard it and you’ll be {distanceWords(hint.shanten)}</span>}
+          {hint.improving > 0 ? (
+            <small class="muted num">
+              {hint.waits.length ? `${capital(distanceWords(hint.shanten))}. ` : ''}
+              {readyDrawWords(hint.improving)}.
+              {field?.shanten === 1 && choices > 1
+                ? field.improving > hint.improving ? ` With another discard, that count is ${field.improving}.` : ' This is the highest count among your discards.'
+                : ''}
+            </small>
+          ) : null}
+          {field && field.shanten < hint.shanten && field.shanten < 2 ? (
+            <small class="muted">Another discard leaves you {field.shanten === 0 ? 'ready' : distanceWords(field.shanten)}</small>
+          ) : null}
+          {hint.shanten === 0 && field && field.readyChoices > 1 && (field.winning ?? 0) > winningLeft(hint) ? (
+            <small class="muted num">Another discard would wait on more tiles ({field.winning} unseen)</small>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -76,6 +76,8 @@ A hand one tile from complete is not always a hand that can win: Riichi needs a 
 
 Neither considers furiten or situational bonuses (last tile, replacement draws, ippatsu, ura dora). The view carries furiten separately: `view.furiten` and `view.furitenWhy` (`discards`, `passed`, `riichi`).
 
+`readyDrawCount` uses the same scorer to check a hypothetical draw and discard. It applies Riichi's discard restrictions and furiten and requires an unseen winning copy after accounting for the hypothetical draw. It counts individual copies supplied by the caller's visible-tile tally.
+
 ## The bots (`packages/ai`)
 
 `decide(view, persona, rand)` returns an `Action` from a `PlayerView` alone. That is what lets the same bot run in the browser, on the server, and as the practice coach.
