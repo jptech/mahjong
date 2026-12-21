@@ -43,6 +43,8 @@ Choose **Play online with friends**, then **Create a room**, and share the code 
 
 ## Architecture
 
+Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md) and [lessons](docs/lessons.md).
+
 ```
 packages/
   engine/    rules: tiles, hand analysis, the deterministic game loop, four variant plugins

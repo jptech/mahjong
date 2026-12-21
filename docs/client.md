@@ -1,0 +1,116 @@
+# The client: screens, the 3D table, styles and assets
+
+`packages/client` is Preact with `@preact/signals` for state and three.js for the table. The dev server bundles it from `index.html` on the fly; `bun run build` writes a static copy to `dist/`. How updates reach the client is in [architecture.md](architecture.md).
+
+## Boot and screens
+
+`src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen (or the online screen for a `?room=` invite link).
+
+Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn'`). Switch with `go(screen)`. `returnTo` remembers where the rule book and settings were opened from. `ui/App.tsx` routes:
+
+| Screen | File | Notes |
+| --- | --- | --- |
+| title | `ui/Title.tsx` | Main menu; "Continue game" when a local save exists |
+| setup | `ui/Setup.tsx` | Ruleset, preset, options (built from `optionDefs`), opponents |
+| online | `ui/Online.tsx` | Create or join a room, seats, room settings, chat |
+| learn | `ui/Learn.tsx` | Lesson tracks; coached game |
+| rules | `ui/Rules.tsx` | The rule book, rendered from `rules/content.ts` |
+| game | `ui/game/Game.tsx` | The 3D table plus the HUD |
+| (overlay) | `ui/Settings.tsx` | Opened with the `settingsOpen` signal from anywhere |
+
+`ui/TileNames.tsx` is mounted once and names any DOM tile on hover or tap.
+
+## State
+
+- **`state/settings.ts`:** the `settings` signal, persisted under `KEYS.settings`. Change it with `updateSettings(patch)`. When you add a setting, give it a default in `DEFAULTS`; old saved settings are merged over the defaults.
+- **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `handWins`, `showResult`, `connection` and `advice`.
+- **`state/storage.ts`:** every storage key (`mahjong:*`). It migrates keys from older builds.
+- **`state/words.ts`** (`callWord`) and **`tiles/names.ts`** (`tileInfo`, `tileWords`) hold the words the UI uses for calls and tiles. Use them rather than writing names inline.
+- **`state/hints.ts`** (`discardHint`): what a discard leaves you waiting on. It powers the tile card and the coach.
+
+## The in-game HUD (`ui/game/`)
+
+- `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, and the layout of everything below.
+- `Plates.tsx`: the four player plates (portrait, points, seat wind, missing suit, turn timer).
+- `Actions.tsx`:
+  - `ActionBar`: call and win buttons.
+  - `Prompts`: exchange and missing-suit choices.
+  - `TileTip`: the card for a hovered table tile, with its name, unseen count and discard hint.
+- `Result.tsx`: the hand result sheet and game over screen.
+- `Coach.tsx`: the lesson coach card and the practice coach.
+
+`ui/Tile.tsx` draws tiles in the DOM from the atlas:
+- `Tile` draws one tile.
+- `TileString` draws notation such as `123m55z`.
+- `RichText` renders text with `[notation]` tiles inline.
+
+Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx` names it.
+
+## The 3D table (`scene/`)
+
+- **`stage.ts` (`Stage`):** owns the renderer, camera, table and tiles.
+  - `update(view, events, snapshot)` turns an update into tile motion and returns `{ duration, cues }`.
+  - `setInteraction` sets what is clickable, emphasised or dimmed.
+  - Picking is limited to your own tiles for clicks. Any face-up tile can be hovered.
+  - The camera fits the table to the viewport at any aspect ratio.
+- **`layout.ts`:** a pure function from `PlayerView` to keyed placements. Keys follow a physical tile across updates: `w:<ringPos>` for a wall slot, `id:<tileId>` for a known tile, and `h:<seat>:<i>` for another player's hidden tile. Events rename keys (wall → hand → pond), so tiles fly along believable paths. Seats are laid out relative to the viewer: 0 bottom, 1 right, 2 across, 3 left.
+- **`tiles.ts` (`TileField`):** every tile is one `InstancedMesh` with a custom physical material (two-tone body, atlas face, painted glyphs).
+  - `reconcile` moves tiles to new placements.
+  - `paint` sets per-tile tint and dim.
+  - `pick` raycasts.
+- **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles.
+- **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
+- **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it lowers the resolution and shadows (`full` → `balanced` → `saver`) for the rest of that table. The "low" quality setting starts in `saver`, which also simplifies tile bevels and lighting. `renderRatio` caps the canvas size. Tests are in `test/quality.test.ts`.
+- **Tile art** (`art/`): `faces.ts` draws every face as SVG from extracted glyph outlines (`glyphs.ts`, generated). `atlas.ts` renders them, plus the painted bird and bonus tiles, into one canvas atlas. The atlas is shared by WebGL and the DOM tiles, and is rebuilt when the "index marks" setting changes.
+
+## Styles
+
+All CSS is in `src/styles.css`.
+
+- **Tokens** (`:root`):
+  - colours (`--lacquer*`, `--ivory*`, `--jade*`, `--brass*`, `--cinnabar*`)
+  - fonts: `--display` (Kaisei Decol) and `--ui` (Alegreya Sans)
+  - the type scale: `--t-xs` … `--t-4xl`, a major third on 16 px
+  - `--shadow` and `--ease`
+
+  Use these rather than new literals.
+- **Layout:** the HUD floats over the full-screen canvas.
+  - Phone layouts use `max-width` / `max-height` / `orientation` media queries.
+  - Some responsive blocks sit next to their component and some are collected at the end of the file. Search both before you add another.
+  - The three sizes to check are 1440×900, 390×844 portrait and 844×390 landscape.
+- **Motion:** keep it purposeful. There is a `reducedMotion` setting as well as `prefers-reduced-motion`, and both must give a still alternative.
+- **The lesson coach** points at parts of the HUD through `body[data-coach-point]` (`plates`, `actions`, `dora`, `round`, `menu`), and the matching element breathes (`coach-breathe`).
+
+## Words on screen
+
+- Sentence case, plain English. Name things the way the player sees them.
+- Suits are Characters, Dots and Bamboo; use `tileInfo`. Call names depend on the ruleset; use `callWord`.
+- Native script appears beside English (五筒, 自摸), never alone. Give it `lang="zh-Hant"` when it stands in its own element, as the title seal and tile cards do.
+- The game is "Mahjong". Avoid stereotyped "oriental" naming and decoration in copy.
+
+## Fonts and art
+
+- **Fonts** are self-hosted in `assets/fonts` and fetched by `bun scripts/assets/fetch-fonts.ts`.
+  - Kaisei Decol is a subset: ASCII plus `TILE_CJK` and `UI_CJK`. A CJK character outside the subset falls back to Songti TC or a system serif, which looks different. Add display characters (seals, stamps, headings, buttons) to `UI_CJK` and refetch.
+  - The rule book's long native names currently fall back, which is accepted.
+- **Tile glyph outlines** come from `scripts/assets/glyphs.py` (`uv run --with fonttools --with brotli python scripts/assets/glyphs.py`), which writes `src/art/glyphs.ts`.
+- **Artwork** is generated with Codex image generation:
+  1. Write a prompt in `scripts/art/<name>.txt`.
+  2. Run `scripts/art/run.sh <name>`, which writes `assets/gen/<name>.png`.
+  3. Open the image and check it.
+  4. Run `uv run --with pillow python scripts/assets/process-images.py`, which writes the WebP the game loads, `assets/img/<name>.webp`.
+
+  Images are imported as modules so the bundler includes them. Portraits are imported in `ui/art.ts` and looked up by persona id; the bonus tiles and the bird are imported by `art/atlas.ts`.
+
+## Checking your work in a browser
+
+1. Start your own server on a free port in the background: `PORT=4600 bun run dev`.
+2. Open `http://localhost:4600/?debug`. Get to the state you need with `globalThis.__mj`:
+   - `__mj.screen.value = 'learn'` changes screen.
+   - `__mj.session.value` is the live `GameSession`. Its `options.value` holds what you may do; act with `clickTile(id)` or `act({ type: 'pon', tiles: [a, b] })`.
+   - `__mj.settings.value` holds the settings.
+   - `?autoplay` lets the house play your seat, which is a fast way to reach a hand result. `?autoplay=hold` stops there.
+3. Screenshot at 1440×900, 390×844 and 844×390. Hover tiles, open menus, and step through the flow you changed.
+4. Read the console. It should have no errors or warnings. A note about hot-update reloads is expected after you edit files.
+5. Saving a client file reloads the page back to the title screen. Re-enter your state after each edit.
+6. Stop the server when you are done.

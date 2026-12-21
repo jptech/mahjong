@@ -1,0 +1,124 @@
+# Working on this repo
+
+Browser mahjong: four rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. The notes in `docs/` go deeper: read the one for your area before you change it.
+
+| Changing | Read first |
+| --- | --- |
+| a ruleset, scoring, options, the engine or the bots | [docs/rulesets.md](docs/rulesets.md) |
+| how a match runs: host, transports, online play, saves | [docs/architecture.md](docs/architecture.md) |
+| screens, the 3D table, styles, art, fonts | [docs/client.md](docs/client.md) |
+| lessons or the practice coach | [docs/lessons.md](docs/lessons.md) |
+
+## The bar
+
+The owner wants a finished, polished game, not a demo. A change is done when it works in every ruleset it touches, has tests where logic changed, and has been looked at in the browser if anything visible changed. Finish one thing completely before starting the next. Report exactly what you verified and what you could not.
+
+Keep this file and `docs/` true. When a change moves a path, renames a command, or bends one of the rules below, update the docs in the same change.
+
+## Commands
+
+Use Bun 1.5+ for everything JS/TS (not npm, node or yarn). Use `uv run --with <pkg>` for Python.
+
+```sh
+bun install
+bun run dev                     # server + client with hot reload on :3000 (PORT=4600 bun run dev for another port)
+bun run typecheck               # ~0.2 s (TypeScript 7)
+bun test                        # ~2 s, every package; or bun test packages/engine
+bun run sim all 4               # bot-vs-bot games for each ruleset with stats; fails on any engine error (~2 s)
+bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
+bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice
+bun run build                   # static client in dist/ (offline play only)
+```
+
+Typecheck, tests and the simulation take seconds, so run all three after every meaningful change.
+
+## Map
+
+```
+packages/engine    rules only, no I/O
+  tiles.ts           tile ids, kinds, notation parser
+  hand/              agari (complete hands), shanten, waits
+  core/game.ts       the game loop: phases, decisions, claims, settlement
+  core/view.ts       projectView / redactEvent: what one seat may see
+  core/stack.ts      stackWall: prepared walls for lessons and tests
+  core/variant.ts    the Variant interface every ruleset implements
+  variants/          riichi.ts, hk.ts, sichuan.ts, shanghai.ts, shared.ts (hand readings, helpers)
+  testing.ts         scoreHand({...}): score a hand from notation without a game
+packages/ai        house players: bot.ts (decide, describePlan), analysis.ts, danger.ts, personas.ts
+packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
+packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in browser and server
+packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
+packages/client    Preact + @preact/signals + three.js
+  ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
+  state/             session.ts (match ↔ stage ↔ HUD), settings, storage keys, app routing, call words, hints
+  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, quality.ts
+  net/               transport.ts (interface), local.ts (single-player + save), online.ts
+  tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
+  rules/             content.ts (the rule book), scoring.ts (result-sheet explanations)
+  tiles/names.ts     tile names for people ("5 Dots", 五筒)
+  art/ audio/        procedural tile faces and atlas; synthesized sound
+  styles.css         all styles
+scripts            simulate.ts, build.ts, assets/ (fonts, glyphs, images), art/ (image prompts + run.sh)
+assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game loads)
+```
+
+## Rules that keep the design sound
+
+1. **The engine is pure and deterministic.** All randomness comes from the seeded `Rng`. Nothing in `packages/engine` uses `Math.random`, `Date`, the DOM or I/O. State is plain JSON-serializable data, and `Game.replay(config, seed, log)` reproduces any match exactly.
+2. **Hidden information stays in the engine.** Clients and bots receive only `projectView(game, seat)` and `redactEvent(event, seat)`. Bots decide from a `PlayerView`, never from `GameState`. Never put the wall order, other players' concealed tiles or RNG state into views, events or protocol messages.
+3. **The engine decides what is legal.** `Game.decisions()` lists who must act and their options, and `Game.act` rejects anything else with `IllegalActionError`. The UI and the bots choose from `view.options`. Don't re-derive legality in the client.
+4. **Rulesets plug in; the loop stays shared.** Behaviour specific to a ruleset lives in `variants/<id>.ts` behind the `Variant` interface. A new kind of game flow becomes a `CoreRules` flag that variants set. Don't branch on `variant === '…'` in `core/game.ts`, the host or the client.
+5. **A save is a seed plus an action log.** Browser saves (localStorage) and server persistence (`data/matches`) both replay through the current engine. A change to dealing, RNG use or legal options makes old saves replay differently, or fail (the save is then dropped). That is fine during development, but say so when you make such a change.
+6. **The rule book is the engine's spec.** `packages/client/src/rules/content.ts` states what the engine does, including option defaults. Change both together. Result-sheet explanations look up the engine's `ScoreItem` names in the rule book, so keep those names in step.
+7. **One transport interface.** The UI reaches a match only through `MatchTransport` (local, online, tutorial). Single-player features should work online without UI changes.
+
+## Conventions
+
+- TypeScript is strict, with `noUncheckedIndexedAccess`. Imports use explicit `.ts`/`.tsx` extensions. Across packages, import `@mahjong/<pkg>`, never a relative path. Fix types instead of casting, and don't use `any`.
+- Dependencies are deliberately few (preact, @preact/signals, three). Don't add one without a strong reason.
+- Each file opens with a short comment saying what it is for. Comments explain why, not what.
+- Tests use `bun:test` in `packages/<pkg>/test/`. Tile notation: `parseTiles('123m456p789s11z')`, `0p` is the red five, `1234f`/`1234y` are flowers/seasons. `scoreHand({ variant, hand, win, melds, tsumo, … })` scores a hand directly.
+- UI text: sentence case, plain English, short.
+  - Name tiles with `tileInfo`/`tileWords` from `tiles/names.ts`. The suits are Characters, Dots and Bamboo.
+  - Name calls with `callWord(variant, kind)` from `state/words.ts` (Pon in Riichi, Pung in Chinese rules).
+  - Native terms (立直, 自摸) appear beside the English, not instead of it.
+  - The game is just "Mahjong": no stereotyped "oriental" names or branding.
+- Styles live in `packages/client/src/styles.css`. Use the `:root` tokens for colour, fonts (`--display`, `--ui`), the `--t-*` type scale and `--ease`. Respect reduced motion: there is a setting as well as the media query.
+- Storage keys come only from `KEYS` in `state/storage.ts` (prefix `mahjong:`).
+
+## Verifying
+
+- Always run `bun run typecheck && bun test`.
+- For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
+- For lessons or the coach, `bun test packages/client` plays every lesson to its end. `drive.ts <id>` prints one lesson's log.
+- For anything visible, look at it in a browser:
+  1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.
+  2. Check desktop (1440×900), phone portrait (390×844) and phone landscape (844×390).
+  3. The console should show no errors or warnings.
+  4. Stop the server you started.
+- Debug handles:
+  - `?debug` exposes `globalThis.__mj = { session, atlas, settings, screen }`, all Preact signals. Examples: `__mj.screen.value = 'learn'`; `__mj.session.value.options.value`; `__mj.session.value.clickTile(id)`; `__mj.session.value.act({ type: 'tsumo' })`.
+  - `?autoplay` lets the house play your seat. `?autoplay=hold` also stops at each hand result.
+  - Saving client code reloads the page to the title screen. Online matches survive `--hot` reloads, except after edits to the lobby code (`rooms.ts`, …), which need a restart.
+
+## Gotchas
+
+- `view.hand` excludes the drawn tile, which is in `view.drawn`.
+- Decision ids are `${phaseId}:${seat}`. A stale id is ignored (online, the server answers with error `rejected`).
+- The HUD shows the view only after the 3D stage has animated it (`GameSession`), so prompts never appear before the tiles land. A snapshot update discards queued updates.
+- The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.
+- Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), and 136–143 are flowers and seasons. Hand-analysis count arrays have 34 entries and never include bonus tiles.
+- Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
+- Shanghai rules vary from table to table. This game plays one documented house ruleset (README, rule book).
+- The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`.
+
+## Art
+
+Artwork is generated with Codex image generation:
+
+1. Write a prompt in `scripts/art/<name>.txt`.
+2. Run `scripts/art/run.sh <name>`. It runs `codex exec … $imagegen` and writes `assets/gen/<name>.png`.
+3. Open the image and check it.
+4. Run `uv run --with pillow python scripts/assets/process-images.py` to write `assets/img/<name>.webp`, the file the game loads.
+
+`packages/client/src/art/glyphs.ts` is generated by `scripts/assets/glyphs.py`, so don't edit it by hand.
