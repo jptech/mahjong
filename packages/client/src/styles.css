@@ -352,6 +352,10 @@ button {
 .tiles .gap {
   width: 10px;
 }
+/* between the sets of one hand: enough to read the groups, less than between hand and calls */
+.tiles .gap.set {
+  width: clamp(3px, 1.1vw, 7px);
+}
 
 /* ───────────────────────────── title ───────────────────────────── */
 

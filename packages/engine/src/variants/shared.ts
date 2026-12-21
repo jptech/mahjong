@@ -4,7 +4,7 @@
  * Scorers evaluate every reading and keep the best, as all rulesets require.
  */
 import { decompose, isSevenPairs, isThirteenOrphans, type HandForms } from '../hand/agari.ts';
-import type { Meld, ScoreItem } from '../core/types.ts';
+import type { HandGroup, Meld, ScoreItem } from '../core/types.ts';
 import type { WinContext } from '../core/variant.ts';
 import { countIds, isBonusId, isHonor, isTerminal, isYaochu, kindOf, suitOf, type Kind, type TileId } from '../tiles.ts';
 
@@ -25,6 +25,8 @@ export interface StandardReading {
   sets: SetInfo[];
   pair: Kind;
   wait: WaitShape;
+  /** Index into `sets` of the set the winning tile completed, or -1 when it completed the pair. */
+  winAt: number;
 }
 
 export interface PairsReading {
@@ -80,7 +82,7 @@ export function readings(ctx: WinContext, forms: HandForms): Reading[] {
       const key = `${d.pair}|${pl.wait}|${sets.map((s) => `${s.type}${s.kind}${s.open ? 'o' : ''}`).sort().join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      res.push({ form: 'standard', sets: [...meldSets, ...sets], pair: d.pair, wait: pl.wait });
+      res.push({ form: 'standard', sets: [...meldSets, ...sets], pair: d.pair, wait: pl.wait, winAt: pl.idx < 0 ? -1 : meldSets.length + pl.idx });
     }
   }
   if (ctx.melds.length === 0) {
@@ -94,6 +96,28 @@ export function readings(ctx: WinContext, forms: HandForms): Reading[] {
     }
   }
   return res;
+}
+
+/** The concealed tiles of a reading as groups (see `WinEvaluation.groups`). */
+export function handGroups(ctx: WinContext, r: Reading): HandGroup[] | undefined {
+  if (r.form === 'thirteenOrphans') return undefined;
+  const group = (kinds: Kind[], win: boolean): HandGroup => (win ? { kinds, win: true } : { kinds });
+  if (r.form === 'sevenPairs') {
+    const at = r.pairs.indexOf(kindOf(ctx.tile));
+    return r.pairs.map((k, i) => group([k, k], i === at));
+  }
+  const sets = r.sets
+    .map((s, i) => ({ s, win: i === r.winAt }))
+    .filter(({ s }) => !s.meld)
+    .sort((a, b) => a.s.kind - b.s.kind)
+    .map(({ s, win }) => group(s.type === 'run' ? [s.kind, s.kind + 1, s.kind + 2] : [s.kind, s.kind, s.kind], win));
+  return [...sets, group([r.pair, r.pair], r.winAt < 0)];
+}
+
+/** `{ groups }` for a `WinEvaluation`, or nothing when the reading has none. */
+export function withGroups(ctx: WinContext, r: Reading): { groups?: HandGroup[] } {
+  const groups = handGroups(ctx, r);
+  return groups ? { groups } : {};
 }
 
 /** Every playing tile of the hand (concealed + melds), as ids. */

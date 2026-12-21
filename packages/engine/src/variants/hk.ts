@@ -9,7 +9,7 @@ import type { GameState } from '../core/state.ts';
 import type { CoreRules, HandResult, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { bonusNumber, isDragon, isFlowerKind, isSeasonKind, isWind, kindOf } from '../tiles.ts';
-import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, type Reading } from './shared.ts';
+import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface HkOpts {
   length: 'east' | 'full';
@@ -125,13 +125,13 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   const op = o(game);
   const rs = readings(ctx, game.rules.forms);
   if (!rs.length) return null;
-  let best: { items: ScoreItem[]; faan: number; limit: boolean } | null = null;
+  let best: { items: ScoreItem[]; faan: number; limit: boolean; r: Reading } | null = null;
   for (const r of rs) {
     const lim = limitItems(game, ctx, r);
     const items = lim.length ? lim : regularItems(game, ctx, r);
     const raw = items.reduce((a, b) => a + b.value, 0);
     const faan = Math.min(op.maxFaan, raw);
-    if (!best || faan > best.faan) best = { items, faan, limit: lim.length > 0 };
+    if (!best || faan > best.faan) best = { items, faan, limit: lim.length > 0, r };
   }
   const b = best!;
   const valid = b.faan >= op.minFaan;
@@ -140,6 +140,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     valid,
     ...(valid ? {} : { invalidReason: `Needs at least ${op.minFaan} faan` }),
     items: b.items,
+    ...withGroups(ctx, b.r),
     summary: { faan: b.faan },
     title: b.limit || b.faan >= op.maxFaan ? 'Limit Hand' : `${b.faan} Faan`,
     basePoints: points,

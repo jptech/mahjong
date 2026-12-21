@@ -198,10 +198,14 @@ export function redactEvent(e: GameEvent, seat: Seat | null): GameEvent {
         given: e.given.map((g, i) => (i === seat ? g : hide(g))),
         received: e.received.map((r, i) => (i === seat ? r : hide(r))),
       };
-    case 'win':
+    case 'win': {
       // A winner's concealed tiles stay hidden while the hand plays on (bloody battle). When the
       // hand ends, the result that follows reveals every hand to everyone.
-      return e.win.seat === seat ? e : { ...e, win: { ...e.win, hand: hide(e.win.hand) } };
+      if (e.win.seat === seat) return e;
+      // the scored split names the concealed tiles, so it goes with them
+      const { groups: _split, ...evaluation } = e.win.evaluation;
+      return { ...e, win: { ...e.win, hand: hide(e.win.hand), evaluation } };
+    }
     default:
       return e;
   }

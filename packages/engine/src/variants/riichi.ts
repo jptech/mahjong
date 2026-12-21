@@ -21,6 +21,7 @@ import {
   item,
   nineGates,
   readings,
+  withGroups,
   setHasTerminal,
   setHasYaochu,
   suitProfile,
@@ -309,14 +310,14 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   const op = o(game);
   const rs = readings(ctx, game.rules.forms);
   if (!rs.length) return null;
-  let best: { s: Scored; base: number; title: string } | null = null;
+  let best: { s: Scored; base: number; title: string; r: Reading } | null = null;
   for (const r of rs) {
     const s = scoreYakuman(game, ctx, r) ?? scoreRegular(game, ctx, r);
     const { base, title } = basePoints(op, s);
     // On equal payment prefer a true yakuman over a counted (kazoe) one, then more han, then more fu.
     const tie = (a: Scored, b: Scored) => a.yakuman - b.yakuman || a.han - b.han || a.fu - b.fu;
     if (!best || base > best.base || (base === best.base && tie(s, best.s) > 0)) {
-      best = { s, base, title };
+      best = { s, base, title, r };
     }
   }
   // Blessing of Man as a mangan is a limit of its own: it does not add to other yaku or dora. The
@@ -324,7 +325,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   // is shown.
   if (ctx.renhou && op.renhou === 'mangan' && (best!.base < 2000 || !hasYaku(best!.s))) {
     const s: Scored = { items: [item('renhou', 'Blessing of Man', '人和', 5, H, true)], han: 5, fu: 0, yakuman: 0, pao: null, fixedLimit: true };
-    best = { s, ...basePoints(op, s) };
+    best = { s, ...basePoints(op, s), r: best!.r };
   }
   const b = best!;
   const valid = hasYaku(b.s);
@@ -333,6 +334,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     valid,
     ...(valid ? {} : { invalidReason: 'No yaku' }),
     items: b.s.items,
+    ...withGroups(ctx, b.r),
     ...(b.s.fuDetails ? { fuDetails: b.s.fuDetails } : {}),
     summary: b.s.yakuman ? { yakuman: b.s.yakuman } : b.s.fixedLimit ? { han: b.s.han } : { han: b.s.han, fu: b.s.fu },
     title: b.title,

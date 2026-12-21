@@ -1201,6 +1201,7 @@ export const CONTROLS: RuleSection[] = [
       'On your own turn, buttons also appear when you can win by self-draw, declare a kong or declare riichi. The app only offers choices the rules allow.',
       'A win is never automatic: when a tile completes your hand, a red Win button appears with a note saying so, and you choose whether to take it. Declining is allowed, but in Riichi and Sichuan letting a winning tile pass has a cost: furiten, explained in those rules.',
       'When another player wins, their seat is stamped, a line across the top says who won, on whose tile, and what it cost you, and the result sheet follows. In Sichuan the same line appears for each win while the hand plays on, and for each kong payment.',
+      'The result sheet lays the winning hand out in the sets it was scored as, then the pair, with the winning tile outlined in the set it completed. Called sets and bonus tiles follow.',
       'In a timed game, if your time runs out while a win is on offer, the win is taken for you. Otherwise the house discards the tile you drew, or passes.',
     ],
   },

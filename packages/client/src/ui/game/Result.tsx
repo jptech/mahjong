@@ -45,16 +45,59 @@ function Indicator({ id, redFives }: { id: number; redFives: boolean }) {
   );
 }
 
+/**
+ * The concealed tiles in the groups the scorer read them as, the winning tile in the group it
+ * completed. Null when the hand has no such split (Thirteen Orphans) or the tiles do not match it.
+ */
+function scoredSplit(w: WinRecord): { id: number; win: boolean }[][] | null {
+  const groups = w.evaluation.groups;
+  if (!groups) return null;
+  const pool = w.hand.filter((t) => t !== w.tile).sort((a, b) => a - b);
+  const winKind = kindOf(w.tile);
+  const out: { id: number; win: boolean }[][] = [];
+  for (const g of groups) {
+    // in a set or a pair the winning tile goes last; in a run, where its number puts it
+    const winAt = g.win ? g.kinds.lastIndexOf(winKind) : -1;
+    if (g.win && winAt < 0) return null;
+    const row: { id: number; win: boolean }[] = [];
+    for (const [i, k] of g.kinds.entries()) {
+      if (i === winAt) {
+        row.push({ id: w.tile, win: true });
+        continue;
+      }
+      const at = pool.findIndex((t) => kindOf(t) === k);
+      if (at < 0) return null;
+      row.push({ id: pool.splice(at, 1)[0]!, win: false });
+    }
+    out.push(row);
+  }
+  return pool.length === 0 && out.some((g) => g.some((t) => t.win)) ? out : null;
+}
+
 function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
+  const split = scoredSplit(w);
   const concealed = w.hand.filter((t) => t !== w.tile).sort((a, b) => kindOf(a) - kindOf(b) || a - b);
   return (
     <div class="result-hand">
-      <span class="tiles">
-        {concealed.map((t) => (
-          <Tile key={t} id={t} redFives={redFives} />
-        ))}
-        <span class="gap" />
-        <Tile id={w.tile} redFives={redFives} hl />
+      <span class="tiles" aria-label={split ? 'The winning hand, in the sets it was scored as' : 'The winning hand'}>
+        {split ? (
+          split.map((g, i) => (
+            <>
+              {i > 0 ? <span class="gap set" /> : null}
+              {g.map((t) => (
+                <Tile key={t.id} id={t.id} redFives={redFives} hl={t.win} />
+              ))}
+            </>
+          ))
+        ) : (
+          <>
+            {concealed.map((t) => (
+              <Tile key={t} id={t} redFives={redFives} />
+            ))}
+            <span class="gap" />
+            <Tile id={w.tile} redFives={redFives} hl />
+          </>
+        )}
         {w.melds.map((m, i) => (
           <>
             <span class="gap" />

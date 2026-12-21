@@ -16,7 +16,7 @@ import type { CoreRules, OptionDef, OptionValue, ScoreItem, Transfer, WinEvaluat
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { isDragon, isFlowerKind, isHonor, isSeasonKind, isWind, kindOf } from '../tiles.ts';
 import { simpleStandings, windRoundAdvance } from './hk.ts';
-import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, type Reading } from './shared.ts';
+import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface ShanghaiOpts {
   length: 'east' | 'full';
@@ -133,7 +133,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     const lim = limitItem(ctx, r, op.fence);
     let ev: WinEvaluation;
     if (lim) {
-      ev = { valid: true, items: [lim], summary: { points: op.fence }, title: 'Limit Hand', basePoints: op.fence, value: 0 };
+      ev = { valid: true, items: [lim], ...withGroups(ctx, r), summary: { points: op.fence }, title: 'Limit Hand', basePoints: op.fence, value: 0 };
     } else {
       const t = tally(game, ctx, r);
       const raw = (op.base + t.flowers) * 2 ** t.fan;
@@ -143,6 +143,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
         valid,
         ...(valid ? {} : { invalidReason: 'Needs a flush, All Pungs or Seven Pairs' }),
         items: [item('base', 'Base', '底花', op.base, 'flowers'), ...t.flowerItems, ...t.fanItems],
+        ...withGroups(ctx, r),
         summary: { flowers: op.base + t.flowers, fan: t.fan, points: pts },
         title: pts >= op.fence ? 'Fence (Limit)' : `${pts} points`,
         basePoints: pts,

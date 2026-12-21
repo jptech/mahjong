@@ -119,6 +119,13 @@ export interface ScoreItem {
   limit?: boolean;
 }
 
+/** One group of a winning hand's concealed tiles, by tile kind: a run, a set or a pair. */
+export interface HandGroup {
+  kinds: number[];
+  /** The winning tile completed this group. */
+  win?: true;
+}
+
 export interface WinEvaluation {
   /** Whether the win is legal (has a yaku, meets minimum faan, no missing-suit tiles...). */
   valid: boolean;
@@ -126,6 +133,12 @@ export interface WinEvaluation {
   items: ScoreItem[];
   /** Headline numbers, variant-specific (e.g. { han: 3, fu: 40 }). */
   summary: Record<string, number>;
+  /**
+   * How the scorer read the concealed tiles (winning tile included): sets in tile order, then the
+   * pair. Absent for hands that are not sets or pairs (Thirteen Orphans). For display: the way
+   * a hand splits can change what it scores, so the sheet shows the split that was scored.
+   */
+  groups?: HandGroup[];
   /** Riichi minipoints for the selected reading, before rounding. */
   fuDetails?: { name: string; value: number }[];
   /** Short title such as "Mangan", "Limit", "3 faan". */

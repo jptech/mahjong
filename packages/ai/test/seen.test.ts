@@ -29,6 +29,11 @@ test('a win during a bloody battle shows the winning tile and nothing else of th
   expect(spectators.type === 'win' && spectators.win.hand.every((t) => t === HIDDEN)).toBe(true);
   const own = redactEvent(event, winner);
   expect(own.type === 'win' && own.win.hand).toEqual(event.win.hand);
+  // nor how those tiles split into sets, which would name them
+  expect(event.win.evaluation.groups?.length).toBeGreaterThan(0);
+  expect(theirs.type === 'win' && 'groups' in theirs.win.evaluation).toBe(false);
+  expect(spectators.type === 'win' && 'groups' in spectators.win.evaluation).toBe(false);
+  expect(own.type === 'win' && own.win.evaluation.groups).toEqual(event.win.evaluation.groups);
 
   // the view names the winning tile, which lies face up, and it is counted as seen exactly once
   const view = projectView(game, other);

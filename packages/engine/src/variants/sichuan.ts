@@ -13,7 +13,7 @@ import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, kindOf, suitOf, type TileId } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
-import { countAll, isSetLike, item, readings, suitProfile } from './shared.ts';
+import { countAll, isSetLike, item, readings, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface SichuanOpts {
   hands: number;
@@ -38,6 +38,7 @@ interface Fan {
   items: ScoreItem[];
   fan: number;
   limit: boolean;
+  reading: Reading;
 }
 
 /** Fan of a completed hand. `situational` controls draw/discard-dependent bonuses (off for 查大叫). */
@@ -85,7 +86,7 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
     }
     const raw = items.reduce((a, b) => a + b.value, 0);
     const fan = Math.min(op.cap, raw);
-    if (!best || fan > best.fan) best = { items, fan, limit };
+    if (!best || fan > best.fan) best = { items, fan, limit, reading: r };
   }
   return best;
 }
@@ -103,6 +104,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     valid: !missing,
     ...(missing ? { invalidReason: 'Still holding tiles of the missing suit' } : {}),
     items: f.items,
+    ...withGroups(ctx, f.reading),
     summary: { fan: f.fan },
     title,
     basePoints: v,

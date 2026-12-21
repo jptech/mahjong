@@ -37,7 +37,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
   - `ActionBar`: call and win buttons. A win on offer gets its own note, and takes Space and Esc away from Pass, so a winning tile is never waved by with the key that skips calls.
   - `Prompts`: exchange and missing-suit choices.
   - `TileTip`: the card for a hovered table tile, with its name, unseen count and discard hint.
-- `Result.tsx`: the hand result sheet and game over screen.
+- `Result.tsx`: the hand result sheet and game over screen. A winning hand is drawn in the sets it was scored as (`evaluation.groups`), with the winning tile outlined in the set it completed; without a split (Thirteen Orphans) the tiles are in a row with the winning tile apart.
 - `Coach.tsx`: the lesson coach card and the practice coach.
 
 `ui/Tile.tsx` draws tiles in the DOM from the atlas:
