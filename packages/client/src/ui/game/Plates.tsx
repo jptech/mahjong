@@ -46,6 +46,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
         const thinking = active && !isYou && view.phase === 'turn';
         const delta = result?.deltas[p.seat] ?? 0;
         const name = isYou ? (d?.name && d.name !== 'You' ? d.name : 'You') : (d?.name ?? `Seat ${p.seat + 1}`);
+        const prefix = d?.kind === 'bot' ? name.indexOf(' ') + 1 : 0;
         return (
           <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={`${name}, ${['East', 'South', 'West', 'North'][p.wind]} seat, ${p.points} points`}>
             <div class="face">
@@ -55,9 +56,9 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
               </span>
               {isYou && deadline && s.decisionId.value ? <TimerRing deadline={deadline} /> : null}
             </div>
-            <div>
+            <div class="player-info">
               <div class="who">
-                {name}
+                <span>{prefix > 0 && <span class="honorific">{name.slice(0, prefix)}</span>}{name.slice(prefix)}</span>
                 {thinking ? (
                   <span class="thinking" aria-label="thinking">
                     <i />

@@ -15,6 +15,7 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat } from '@mahjong/engine';
@@ -97,6 +98,7 @@ export class Stage {
   readonly scene = new Scene();
   private table: Table;
   private tiles: TileField;
+  private environment: WebGLRenderTarget;
   private atlasTex: CanvasTexture;
   private view: PlayerView | null = null;
   private placements: Placement[] = [];
@@ -107,7 +109,7 @@ export class Stage {
   private pointer = new Vector2();
   private pointerInside = false;
   private raf = 0;
-  private last = performance.now();
+  private last = 0;
   private settings: StageSettings;
   private resizeObs: ResizeObserver;
   private disposed = false;
@@ -122,18 +124,21 @@ export class Stage {
   ) {
     this.settings = settings;
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, settings.quality === 'high' ? 2 : 1.25));
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.domElement.className = 'stage-canvas';
     container.appendChild(this.renderer.domElement);
 
     const pmrem = new PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.5;
+    const room = new RoomEnvironment();
+    this.environment = pmrem.fromScene(room, 0.04);
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = 0.34;
+    room.dispose();
     pmrem.dispose();
 
     this.camera = new PerspectiveCamera(40, 1, 0.5, 200);
@@ -141,38 +146,43 @@ export class Stage {
     this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!);
     this.scene.add(this.table.group);
     this.tiles = new TileField(this.atlasTex, THEMES[settings.tiles] ?? THEMES['jade']!);
-    this.scene.add(this.tiles.mesh);
+    this.scene.add(this.tiles.mesh, this.tiles.contacts);
 
     const el = this.renderer.domElement;
+    el.addEventListener('webglcontextrestored', this.requestFrame);
     el.addEventListener('pointermove', this.onPointerMove);
     el.addEventListener('pointerleave', this.onPointerLeave);
     el.addEventListener('click', this.onClick);
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
     this.resize();
-    this.loop();
   }
 
   private makeAtlasTexture(atlas: Atlas): CanvasTexture {
     const t = new CanvasTexture(atlas.canvas);
     t.colorSpace = SRGBColorSpace;
-    t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     t.minFilter = LinearMipmapLinearFilter;
     t.generateMipmaps = true;
     return t;
   }
 
   setAtlas(atlas: Atlas): void {
+    if (atlas.canvas === this.atlasTex.image) return;
     const old = this.atlasTex;
     this.atlasTex = this.makeAtlasTexture(atlas);
     this.tiles.setAtlas(this.atlasTex);
     old.dispose();
+    this.requestFrame();
   }
 
   applySettings(s: StageSettings): void {
     if (s.felt !== this.settings.felt) this.table.setFelt(FELTS.find((f) => f.id === s.felt) ?? FELTS[0]!);
     if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
+    const qualityChanged = s.quality !== this.settings.quality;
     this.settings = s;
+    if (qualityChanged) this.resize();
+    this.requestFrame();
   }
 
   static felts(): FeltTheme[] {
@@ -198,9 +208,10 @@ export class Stage {
   }
 
   setInteraction(i: Partial<Interaction>): void {
+    this.requestFrame();
     const sel = i.selected && !sameSet(i.selected, this.interaction.selected);
     this.interaction = { ...this.interaction, ...i };
-    if (sel && this.view) this.relayout(null, false);
+    if (sel && this.view) this.relayout(null, this.settings.reducedMotion);
     if (this.hoverKey) {
       const clickable = this.isClickableKey(this.hoverKey);
       if (this.hoverOwn) this.tiles.setLift(this.hoverKey, clickable ? 0.5 : 0.18);
@@ -210,6 +221,7 @@ export class Stage {
 
   private relayout(plan: Plan | null, instant: boolean): void {
     if (!this.view) return;
+    this.requestFrame();
     this.placements = layout({ view: this.view, selected: this.interaction.selected, wins: this.wins });
     const now = performance.now();
     this.tiles.reconcile(this.placements, {
@@ -442,18 +454,13 @@ export class Stage {
         dealer: abs === v.dealer,
         points: p.points.toLocaleString('en-US'),
         active: v.turn === abs && (v.phase === 'turn' || v.phase === 'claim'),
-        riichi: !!p.riichi,
       };
     });
     this.table.console.draw({
       roundGlyph: WIND_KANJI[v.roundWind] ?? '東',
       label: v.handLabel,
       remaining: v.wall.remaining,
-      honba: v.honba,
-      pot: v.pot,
       seats,
-      variantNative: '',
-      showSticks: v.variant === 'riichi',
     });
   }
 
@@ -517,6 +524,7 @@ export class Stage {
 
   /** Lift, cursor and callback for the current hover (also after the table changes under it). */
   private applyHover(): void {
+    this.requestFrame();
     const key = this.hoverKey;
     const id = key ? this.tiles.idOf(key) : null;
     if (key && id === null) {
@@ -534,6 +542,7 @@ export class Stage {
     const p = this.tiles.worldPosition(key);
     if (!p) return null;
     p.y += 1.1;
+    if (OWN(this.placements.find((tile) => tile.key === key)?.region ?? null)) p.z -= 0.58;
     p.project(this.camera);
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
@@ -546,6 +555,8 @@ export class Stage {
 
   /** Keyboard focus: lift a tile as if hovered. */
   focusTile(id: number): void {
+    this.requestFrame();
+    this.pointerInside = false;
     const key = `id:${id}`;
     this.hoverKey = key;
     this.hoverOwn = true;
@@ -565,7 +576,16 @@ export class Stage {
   private resize(): void {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    this.renderer.setSize(w, h, false);
+    const high = this.settings.quality === 'high';
+    const ratio = Math.min(window.devicePixelRatio, high ? 2 : 1.25);
+    this.renderer.setDrawingBufferSize(w, h, ratio);
+    const shadowSize = high ? 2048 : 1024;
+    if (this.table.keyLight.shadow.mapSize.width !== shadowSize) {
+      this.table.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+      this.table.keyLight.shadow.map?.dispose();
+      this.table.keyLight.shadow.map = null;
+    }
+    this.requestFrame();
     this.camera.aspect = w / h;
     this.frame();
   }
@@ -618,29 +638,32 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  private loop = () => {
+  // All scene mutations wake the stage. A settled hand costs no WebGL
+  // frames while waiting for input. Only moving geometry needs fresh shadows.
+  private requestFrame = () => {
+    if (!this.disposed && !this.raf) this.raf = requestAnimationFrame(this.loop);
+  };
+
+  private loop = (now: number) => {
+    this.raf = 0;
     if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.loop);
-    const now = performance.now();
-    const dt = Math.min(64, now - this.last);
+    const dt = Math.min(64, Math.max(0, now - this.last));
     this.last = now;
     const moving = this.tiles.update(now, dt);
     if (moving && this.pointerInside) this.pickHover();
     this.paint(now);
-    // marker
     const m = this.table.marker;
     const tgt = this.lastDiscardKey ? this.tiles.target(this.lastDiscardKey) : null;
-    if (tgt && !this.tiles.busy) {
-      m.visible = true;
-      m.position.set(tgt.pos.x, tgt.pos.y + 0.95 + Math.sin(now / 320) * 0.08, tgt.pos.z);
-      m.rotation.y = now / 900;
-    } else m.visible = false;
+    m.visible = !!tgt && !this.tiles.busy;
+    if (tgt) m.position.set(tgt.pos.x, tgt.pos.y + 1.2, tgt.pos.z - 0.22);
+    if (moving || !this.table.keyLight.shadow.map) this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
+    if (moving || (this.interaction.emphasis.size && !this.settings.reducedMotion)) this.requestFrame();
   };
 
   private paint(now: number): void {
     const it = this.interaction;
-    const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+    const pulse = this.settings.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(now / 260);
     const hover = this.hoverKey;
     this.tiles.paint((key, region, id) => {
       if (id === null) return null;
@@ -658,10 +681,15 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     this.resizeObs.disconnect();
     const el = this.renderer.domElement;
+    clearTimeout(this.tapTimer);
+    el.removeEventListener('webglcontextrestored', this.requestFrame);
     el.removeEventListener('pointermove', this.onPointerMove);
     el.removeEventListener('pointerleave', this.onPointerLeave);
     el.removeEventListener('click', this.onClick);
+    this.table.dispose();
     this.tiles.dispose();
+    this.atlasTex.dispose();
+    this.environment.dispose();
     this.renderer.dispose();
     el.remove();
   }

@@ -13,12 +13,14 @@ import summerUrl from '../../../../assets/img/season-summer.webp';
 import autumnUrl from '../../../../assets/img/season-autumn.webp';
 import winterUrl from '../../../../assets/img/season-winter.webp';
 
+// The first spare cell stores the gilding mask shared by all back colours.
+export const BACK_CELL = 45;
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 6;
 export const CELL_W = 256;
 export const CELL_H = Math.round((CELL_W * FACE_H) / FACE_W); // 348
 export const ATLAS_W = ATLAS_COLS * CELL_W;
-const LABELLED_SCALE = 0.84;
+const LABELLED_SCALE = 0.81;
 export const ATLAS_H = ATLAS_ROWS * CELL_H;
 
 const PAINTINGS: Record<number, string> = {
@@ -134,7 +136,7 @@ export async function buildAtlas(options: AtlasOptions): Promise<Atlas> {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (options.labels) {
       const label = indexLabel(j.kind);
-      ctx.font = `800 ${Math.round(CELL_W * 0.13)}px "Alegreya Sans", system-ui, sans-serif`;
+      ctx.font = `800 ${Math.round(CELL_W * 0.17)}px "Alegreya Sans", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = j.red ? RED : j.kind >= 34 ? (j.kind >= 38 ? BLUE : RED) : INK;
@@ -142,6 +144,29 @@ export async function buildAtlas(options: AtlasOptions): Promise<Atlas> {
     }
     ctx.restore();
   }
+
+  ctx.save();
+  ctx.translate((BACK_CELL % ATLAS_COLS) * CELL_W, Math.floor(BACK_CELL / ATLAS_COLS) * CELL_H);
+  ctx.scale(sx, sy);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, FACE_W, FACE_H);
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#888';
+  ctx.beginPath();
+  ctx.roundRect(11, 11, 78, 114, 7);
+  ctx.stroke();
+  ctx.translate(50, 68);
+  ctx.fillStyle = '#eee';
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 6, 8.5, 0, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.rotate((2 * Math.PI) / 5);
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.restore();
 
   const urls = new Map<number, string>();
   return {

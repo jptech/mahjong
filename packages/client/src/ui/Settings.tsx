@@ -117,10 +117,11 @@ export function Settings() {
                 <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' })} />
                 <span class="text">
                   <b>Battery saver</b>
-                  <small>Renders at a lower resolution. Takes effect at the next table.</small>
+                  <small>Lowers the resolution of the table and shadows while you play.</small>
                 </span>
               </label>
             </section>
+            <small class="font-credit">Kaisei Decol and Alegreya Sans typefaces licensed under the SIL Open Font License.</small>
           </div>
         </div>
       </div>

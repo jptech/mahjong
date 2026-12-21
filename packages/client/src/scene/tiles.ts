@@ -20,7 +20,9 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { ATLAS_COLS, ATLAS_ROWS } from '../art/atlas.ts';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { contactShadows } from './contacts.ts';
+import { ATLAS_COLS, ATLAS_ROWS, BACK_CELL } from '../art/atlas.ts';
 import { TD, TH, TW, type Placement, type Region } from './layout.ts';
 import type { Seat } from '@mahjong/engine';
 
@@ -32,7 +34,7 @@ export interface TileTheme {
 }
 
 export const THEMES: Record<string, TileTheme> = {
-  jade: { face: '#f6efe0', back: '#1f7a5c' },
+  jade: { face: '#f6efe0', back: '#07604f' },
   indigo: { face: '#f6efe0', back: '#24467a' },
   amber: { face: '#f6efe0', back: '#b5651d' },
   rose: { face: '#f6efe0', back: '#9a2f45' },
@@ -93,6 +95,7 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export class TileField {
   readonly mesh: InstancedMesh;
+  readonly contacts: ReturnType<typeof contactShadows>;
   private slots: Slot[] = [];
   private byKey = new Map<string, number>();
   private cellAttr: InstancedBufferAttribute;
@@ -106,7 +109,11 @@ export class TileField {
   private dirty = true;
 
   constructor(atlas: Texture, theme: TileTheme) {
-    const geo = new RoundedBoxGeometry(TW, TH, TD, 3, 0.085);
+    // The shader projects the artwork in local space. Drop the box UV seams
+    // and share the bevel vertices across triangles, including the shadow pass.
+    const box = new RoundedBoxGeometry(TW, TH, TD, 2, 0.105);
+    box.deleteAttribute('uv');
+    const geo = mergeVertices(box);
     this.uniforms = {
       uAtlas: { value: atlas },
       uFaceColor: { value: new Color(theme.face) },
@@ -117,9 +124,9 @@ export class TileField {
     };
     const mat = new MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.34,
+      roughness: 0.36,
       metalness: 0,
-      clearcoat: 0.55,
+      clearcoat: 0.35,
       clearcoatRoughness: 0.22,
       sheen: 0.0,
     });
@@ -134,7 +141,7 @@ attribute vec3 aTint;
 attribute float aDim;
 varying vec3 vTilePos;
 varying vec3 vTileNormal;
-varying float vCell;
+flat varying float vCell;
 varying vec3 vTint;
 varying float vDim;`,
         )
@@ -155,7 +162,7 @@ uniform vec2 uGrid;
 uniform float uSplit;
 varying vec3 vTilePos;
 varying vec3 vTileNormal;
-varying float vCell;
+flat varying float vCell;
 varying vec3 vTint;
 varying float vDim;
 float gInk = 0.0;
@@ -164,32 +171,34 @@ float gBack = 0.0;`,
         .replace(
           '#include <map_fragment>',
           `
-float tFace = smoothstep(uSplit - 0.01, uSplit + 0.01, vTilePos.z);
-gBack = 1.0 - tFace;
-vec3 body = mix(uBackColor, uFaceColor, tFace);
-// fine seam where the two materials meet
-body *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.016, abs(vTilePos.z - uSplit)));
-// soft darkening toward the back edge of the ivory (bone depth)
-body *= mix(1.0, 0.93, smoothstep(uSize.z * 0.5, uSplit, vTilePos.z) * tFace);
-vec3 col = body;
-if (vTileNormal.z > 0.55 && vCell >= 0.0) {
-  vec2 fuv = vec2(vTilePos.x / uSize.x + 0.5, vTilePos.y / uSize.y + 0.5);
-  vec2 inset = vec2(0.045, 0.036);
-  vec2 q = (fuv - inset) / (1.0 - 2.0 * inset);
-  if (q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0) {
-    float c = mod(vCell, uGrid.x);
-    float r = floor(vCell / uGrid.x);
-    vec2 auv = vec2((c + q.x) / uGrid.x, 1.0 - (r + 1.0 - q.y) / uGrid.y);
-    vec3 tex = texture2D(uAtlas, auv).rgb;
-    // the atlas background is ivory; tint it to the body colour so faces and edges match
-    vec3 ivoryTex = vec3(0.9216, 0.8632, 0.7454);
-    vec3 ink = clamp(1.0 - tex / ivoryTex, 0.0, 1.0);
-    gInk = clamp(max(ink.r, max(ink.g, ink.b)) * 1.4, 0.0, 1.0);
-    col = tex / ivoryTex * uFaceColor;
-  }
+float seam = vTilePos.z - uSplit;
+float aa = max(fwidth(seam) * 0.5, 0.002);
+gBack = 1.0 - smoothstep(-aa, aa, seam);
+vec3 col = mix(uFaceColor, uBackColor, gBack);
+vec2 uv = vTilePos.xy / uSize.xy + 0.5;
+// Derivatives must be evaluated before the per-fragment face/back branch.
+vec2 dx = dFdx(uv) / uGrid;
+vec2 dy = dFdy(uv) / uGrid;
+vec2 edge = min(uv, 1.0 - uv);
+float rim = 1.0 - smoothstep(0.0, 0.1, min(edge.x, edge.y));
+// Subsurface colour along the edge of the ivory and a fine join in the resin.
+col *= mix(vec3(1.), vec3(0.73, 0.61, 0.49), (1. - gBack) * (1. - smoothstep(0., 0.45, seam)));
+col *= 1. - 0.27 * (1. - smoothstep(0., aa + 0.018, abs(seam)));
+col *= 1. - rim * 0.23;
+if (vTileNormal.z < -0.55) {
+  vec2 cell = vec2(${BACK_CELL % ATLAS_COLS}.0, ${ATLAS_ROWS - 1 - Math.floor(BACK_CELL / ATLAS_COLS)}.0);
+  float pattern = textureGrad(uAtlas, (cell + clamp(uv, 0.04, 0.96)) / uGrid, dx, dy).r;
+  col *= 0.7 + 0.48 * uv.y;
+  col = mix(col, vec3(0.84, 0.6, 0.24), pattern * 0.48 * (1. - rim));
+} else if (vTileNormal.z > 0.55 && vCell >= 0.0) {
+  vec2 cell = vec2(mod(vCell, uGrid.x), uGrid.y - 1. - floor(vCell / uGrid.x));
+  vec3 tex = textureGrad(uAtlas, (cell + clamp(uv, 0.035, 0.965)) / uGrid, dx, dy).rgb;
+  vec3 coverage = clamp(1. - tex / uFaceColor, 0., 1.);
+  gInk = max(coverage.r, max(coverage.g, coverage.b));
+  // Restore the density of small ink strokes after mip filtering.
+  col *= (1. - coverage) * (1. - coverage * 0.58);
 }
-// strong enough to survive tone mapping and the clearcoat sheen
-col *= 1.0 - 0.65 * vDim;
+col *= 1. - 0.76 * vDim;
 diffuseColor.rgb *= col;
 `,
         )
@@ -197,13 +206,21 @@ diffuseColor.rgb *= col;
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.62, gInk);
-roughnessFactor = mix(roughnessFactor, 0.24, gBack);`,
+roughnessFactor = mix(roughnessFactor, 0.33, gBack);`,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-totalEmissiveRadiance += vTint;`,
+// Keep dark engraved strokes legible even on a highlighted face.
+totalEmissiveRadiance += vTint * (1. - gInk) * (1. + 5. * rim);`,
         );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `outgoingLight *= 1. - 0.32 * gInk;
+float highlight = min(1., vTint.r * 6.) * (1. - gInk);
+outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 0.86 * rim));
+#include <opaque_fragment>`,
+      );
     };
     mat.customProgramCacheKey = () => 'mahjong-tile-v1';
     this.material = mat;
@@ -223,6 +240,7 @@ totalEmissiveRadiance += vTint;`,
     // tiles move every frame: use a fixed bound covering the whole table for raycasts
     this.mesh.boundingSphere = new Sphere(new Vector3(0, 0, 0), 40);
     this.mesh.count = CAPACITY;
+    this.contacts = contactShadows(this.mesh);
 
     for (let i = 0; i < CAPACITY; i++) {
       this.slots.push({
@@ -430,7 +448,8 @@ totalEmissiveRadiance += vTint;`,
 
   /** Per-frame update. Returns true if anything changed. */
   update(now: number, dt: number): boolean {
-    let changed = this.dirty;
+    const refresh = this.dirty;
+    let changed = refresh;
     this.dirty = false;
     const k = 1 - Math.exp(-dt / 70);
     for (let i = 0; i < this.slots.length; i++) {
@@ -463,7 +482,7 @@ totalEmissiveRadiance += vTint;`,
         if (Math.abs(s.lift - s.liftTarget) < 1e-3) s.lift = s.liftTarget;
         touch = true;
       }
-      if (touch || changed) {
+      if (touch || refresh) {
         this.writeSlot(i);
         changed = true;
       }
@@ -555,6 +574,10 @@ totalEmissiveRadiance += vTint;`,
   }
 
   dispose(_renderer?: WebGLRenderer): void {
+    this.contacts.geometry.dispose();
+    this.contacts.material.dispose();
+    this.contacts.dispose();
+    this.mesh.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();
   }

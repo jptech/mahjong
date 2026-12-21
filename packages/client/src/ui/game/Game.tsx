@@ -216,7 +216,7 @@ export function Game() {
       : undefined;
 
   return (
-    <div class="game-screen">
+    <div class="game-screen" style={{ '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back }}>
       <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
       <div class="stage-host" ref={host} />
       {view ? (

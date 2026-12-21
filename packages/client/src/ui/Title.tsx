@@ -8,6 +8,23 @@ import { settings } from '../state/settings.ts';
 import { sound } from '../audio/sfx.ts';
 import { persona } from '@mahjong/ai';
 
+const icons = {
+  resume: 'M7 4l13 8-13 8z',
+  house: 'M3 8q5-1 9-6 4 5 9 6M2 11q5-1 10-5 5 4 10 5H2M6 11v9m12-9v9M3 20h18m-11 0v-5h4v5',
+  friends: 'M16 20v-1a6 6 0 0 0-12 0v1M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a3.5 3.5 0 0 1 0 7m1 3q4 1 4 6',
+  learn: 'M2 9l10-5 10 5-10 5zM6 12v5q6 5 12 0v-5m4-3v7',
+  rules: 'M12 7v13Q8 17 2 18V5q6-1 10 2 4-3 10-2v13q-6-1-10 2',
+  settings: 'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+};
+
+function MenuIcon({ name }: { name: keyof typeof icons }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round">
+      <path d={icons[name]} />
+    </svg>
+  );
+}
+
 export function Title() {
   const save = useMemo(() => loadSave(), []);
   const resume = () => {
@@ -31,15 +48,18 @@ export function Title() {
     <div class="title-screen">
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <header class="title-lockup">
-        <span class="seal" aria-hidden="true" lang="zh-Hant">
-          麻將
-        </span>
+        <div class="title-ornament" aria-hidden="true">
+          <span class="seal" lang="zh-Hant">麻將</span>
+        </div>
         <h1>Mahjong</h1>
+        <div class="title-variants">
+          <span>Riichi</span><span>Hong Kong Old Style</span><span>Sichuan</span><span>Shanghai</span>
+        </div>
       </header>
       <nav class="title-menu" aria-label="Main menu">
         {save ? (
           <button class="btn primary" onClick={resume}>
-            Continue game <small>{getVariant(save.config.variant).name}</small>
+            <MenuIcon name="resume" /> Continue game <small>{getVariant(save.config.variant).name}</small>
           </button>
         ) : null}
         <button
@@ -49,7 +69,7 @@ export function Title() {
             go('setup');
           }}
         >
-          Play against the house
+          <MenuIcon name="house" /> Play against the house
         </button>
         <button
           class="btn"
@@ -58,7 +78,7 @@ export function Title() {
             go('online');
           }}
         >
-          Play online with friends
+          <MenuIcon name="friends" /> Play online with friends
         </button>
         <button
           class="btn"
@@ -67,7 +87,7 @@ export function Title() {
             go('learn');
           }}
         >
-          Learn to play
+          <MenuIcon name="learn" /> Learn to play
         </button>
         <button
           class="btn quiet"
@@ -77,16 +97,12 @@ export function Title() {
             go('rules');
           }}
         >
-          Rule book
+          <MenuIcon name="rules" /> Rule book
         </button>
         <button class="btn quiet" onClick={() => (settingsOpen.value = true)}>
-          Settings
+          <MenuIcon name="settings" /> Settings
         </button>
       </nav>
-      <footer class="title-foot">
-        <span>Riichi, Hong Kong Old Style, Sichuan and Shanghai rules</span>
-        <span>Fonts: Kaisei Decol and Alegreya Sans (SIL OFL)</span>
-      </footer>
     </div>
   );
 }

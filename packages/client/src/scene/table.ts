@@ -10,6 +10,7 @@ import {
   Group,
   HemisphereLight,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   OctahedronGeometry,
@@ -21,7 +22,6 @@ import {
   SpotLight,
   SRGBColorSpace,
   type Object3D,
-  type Texture,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CONSOLE_HALF, CONSOLE_TOP, TABLE_HALF } from './layout.ts';
@@ -35,10 +35,10 @@ export interface FeltTheme {
 }
 
 export const FELTS: FeltTheme[] = [
-  { id: 'jade', name: 'Jade', felt: '#1f5c4d', fiber: '#2c7563' },
-  { id: 'midnight', name: 'Midnight', felt: '#1e3150', fiber: '#2c4570' },
-  { id: 'wine', name: 'Plum wine', felt: '#55202d', fiber: '#6e2c3b' },
-  { id: 'slate', name: 'Slate', felt: '#33393d', fiber: '#454c51' },
+  { id: 'jade', name: 'Jade', felt: '#094435', fiber: '#13604e' },
+  { id: 'midnight', name: 'Midnight', felt: '#132441', fiber: '#294673' },
+  { id: 'wine', name: 'Plum wine', felt: '#431425', fiber: '#73283e' },
+  { id: 'slate', name: 'Slate', felt: '#252d32', fiber: '#485459' },
 ];
 
 function rng(seed: number) {
@@ -48,47 +48,97 @@ function rng(seed: number) {
   };
 }
 
-/** Felt: fibre noise, a faint vignette and an inset hairline. */
+/** Print the border, blossom branches and centre medallion into the felt once. */
+function printFelt(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.translate(512, 512);
+  ctx.strokeStyle = ctx.fillStyle = '#eac783';
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(-482, -482, 964, 964);
+  ctx.globalAlpha = 0.22;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-475, -475, 950, 950);
+
+  // A broken ring of petals, intentionally faint behind the discards.
+  ctx.save();
+  ctx.globalAlpha = 0.075;
+  ctx.lineWidth = 1.6;
+  for (const radius of [204, 211, 266, 270]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  const petal = new Path2D('M-26 -210 Q-25 -234 0 -262 Q25 -234 26 -210 Q0 -232 -26 -210 M0 -223 L0 -249');
+  for (let i = 0; i < 24; i++) {
+    ctx.stroke(petal);
+    ctx.rotate(Math.PI / 12);
+  }
+  ctx.restore();
+
+  const corner = new Path2D('M136 30H89V48H59V59H74V19H19V74H59V59H48V89H30V136 M30 67V30H67');
+  const branch = new Path2D('M22 288Q66 224 88 197L118 177L149 120L205 83L130 126L108 172L84 189L91 143L119 88L82 139L74 198L22 258Z M110 171L156 153L200 148L239 128L198 142L152 148Z M150 112L163 77L169 65L158 74Z');
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.translate(-512, -512);
+    ctx.lineWidth = 3.2;
+    ctx.globalAlpha = 0.52;
+    ctx.stroke(corner);
+    ctx.globalAlpha = 0.12;
+    ctx.fill(branch);
+    for (const [x, y, r] of [[85, 148, 17], [117, 90, 24], [138, 64, 8], [160, 112, 21],
+      [196, 85, 14], [143, 154, 14], [202, 145, 25], [228, 127, 12], [190, 186, 7],
+      [253, 103, 5], [72, 203, 24], [97, 222, 9], [123, 192, 5]] as const) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(x);
+      ctx.globalAlpha = r > 15 ? 0.18 : 0.13;
+      for (let j = 0; j < 5; j++) {
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.6, r * 0.32, r * 0.43, 0, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.rotate((2 * Math.PI) / 5);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.restore();
+}
+
 export function feltTexture(theme: FeltTheme): CanvasTexture {
   const N = 1024;
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = theme.felt;
-  ctx.fillRect(0, 0, N, N);
-  const r = rng(7);
-  // fibres
-  ctx.globalAlpha = 0.05;
-  ctx.strokeStyle = theme.fiber;
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 14000; i++) {
-    const x = r() * N;
-    const y = r() * N;
-    const a = r() * Math.PI * 2;
-    const l = 2 + r() * 6;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 0.06;
-  ctx.fillStyle = '#000';
-  for (let i = 0; i < 9000; i++) ctx.fillRect(r() * N, r() * N, 1.2, 1.2);
-  ctx.globalAlpha = 1;
-  // vignette
-  const g = ctx.createRadialGradient(N / 2, N / 2, N * 0.18, N / 2, N / 2, N * 0.72);
-  g.addColorStop(0, 'rgba(255,240,210,0.07)');
-  g.addColorStop(1, 'rgba(0,0,0,0.38)');
+  const g = ctx.createRadialGradient(510, 490, 45, 512, 512, 650);
+  g.addColorStop(0, theme.fiber);
+  g.addColorStop(0.62, theme.felt);
+  g.addColorStop(1, '#070f13');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, N, N);
-  // inset hairline
-  ctx.strokeStyle = 'rgba(214, 186, 120, 0.22)';
-  ctx.lineWidth = 2;
-  const inset = N * 0.035;
-  ctx.strokeRect(inset, inset, N - inset * 2, N - inset * 2);
+  printFelt(ctx);
+
+  // A tileable patch of short, irregular fibres. Mipmaps blend the weave at distance.
+  const patch = document.createElement('canvas');
+  patch.width = patch.height = 256;
+  const grain = patch.getContext('2d')!;
+  const data = grain.createImageData(256, 256);
+  const r = rng(7);
+  for (let i = 0; i < data.data.length; i += 4) {
+    const v = 127 + 128 * (r() - r());
+    data.data[i] = data.data[i + 1] = data.data[i + 2] = v;
+    data.data[i + 3] = 255;
+  }
+  grain.putImageData(data, 0, 0);
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.globalAlpha = 0.135;
+  ctx.fillStyle = ctx.createPattern(patch, 'repeat')!;
+  ctx.fillRect(0, 0, N, N);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -153,12 +203,8 @@ export interface ConsoleInfo {
   roundGlyph: string;
   label: string;
   remaining: number;
-  honba: number;
-  pot: number;
   /** Per relative seat (0 = viewer, 1 = right, 2 = across, 3 = left). */
-  seats: { wind: string; dealer: boolean; points: string; active: boolean; riichi: boolean }[];
-  variantNative: string;
-  showSticks: boolean;
+  seats: { wind: string; dealer: boolean; points: string; active: boolean }[];
 }
 
 export class ConsoleDisplay {
@@ -180,82 +226,59 @@ export class ConsoleDisplay {
     const N = 1024;
     const ctx = this.canvas.getContext('2d')!;
     ctx.save();
-    const bg = ctx.createRadialGradient(N / 2, N / 2, 40, N / 2, N / 2, N * 0.7);
-    bg.addColorStop(0, '#2d1a15');
-    bg.addColorStop(1, '#150c0a');
+    const bg = ctx.createRadialGradient(512, 480, 65, 512, 512, 690);
+    bg.addColorStop(0, '#1b3738');
+    bg.addColorStop(1, '#090f15');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, N, N);
-    // brass bezel
-    ctx.strokeStyle = 'rgba(205, 168, 96, 0.55)';
+    const brass = '#e9bd72';
+    const ivory = '#fff0cd';
+    ctx.strokeStyle = brass;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(12, 12, N - 24, N - 24);
     ctx.lineWidth = 3;
-    ctx.strokeRect(18, 18, N - 36, N - 36);
-    ctx.strokeStyle = 'rgba(205, 168, 96, 0.22)';
-    ctx.lineWidth = 1.5;
     ctx.strokeRect(30, 30, N - 60, N - 60);
-    if (!info) {
-      ctx.restore();
-      this.texture.needsUpdate = true;
-      return;
-    }
-    const brass = '#d8b56a';
-    const ivory = '#efe4cc';
-    const dim = 'rgba(239, 228, 204, 0.55)';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    // round wind
-    ctx.fillStyle = brass;
-    ctx.font = '700 230px "Kaisei Decol", serif';
-    ctx.fillText(info.roundGlyph, N / 2, N / 2 - 70);
-    ctx.fillStyle = ivory;
-    ctx.font = '700 56px "Kaisei Decol", serif';
-    ctx.fillText(info.label, N / 2, N / 2 + 92);
-    ctx.font = '500 44px "Alegreya Sans", sans-serif';
-    ctx.fillStyle = dim;
-    const parts = [`${info.remaining} tiles left`];
-    if (info.showSticks) parts.push(`${info.honba} bonus, ${info.pot} riichi`);
-    ctx.fillText(parts.join(', '), N / 2, N / 2 + 158);
-
-    // seat edges
-    for (let rel = 0; rel < 4; rel++) {
-      const s = info.seats[rel];
-      if (!s) continue;
-      ctx.save();
-      ctx.translate(N / 2, N / 2);
-      ctx.rotate((-rel * Math.PI) / 2);
-      ctx.translate(0, N / 2 - 118);
-      if (s.active) {
-        const g = ctx.createLinearGradient(-260, 0, 260, 0);
-        g.addColorStop(0, 'rgba(255, 196, 92, 0)');
-        g.addColorStop(0.5, 'rgba(255, 196, 92, 0.85)');
-        g.addColorStop(1, 'rgba(255, 196, 92, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(-260, 76, 520, 8);
-      }
-      // wind glyph in a seal when dealer
-      if (s.dealer) {
-        ctx.fillStyle = '#b3261e';
+    if (info) {
+      ctx.strokeStyle = '#806543';
+      for (const r of [293, 305]) {
         ctx.beginPath();
-        ctx.roundRect(-212 - 42, -42, 84, 84, 14);
-        ctx.fill();
-        ctx.fillStyle = '#f6efe0';
-      } else {
-        ctx.fillStyle = brass;
+        ctx.arc(512, 512, r, 0, Math.PI * 2);
+        ctx.stroke();
       }
-      ctx.font = '700 64px "Kaisei Decol", serif';
-      ctx.fillText(s.wind, -212, 2);
-      ctx.fillStyle = s.active ? '#ffe2a6' : ivory;
-      ctx.font = '700 76px "Alegreya Sans", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(s.points, -140, 4);
-      if (s.riichi) {
-        ctx.fillStyle = '#f2ede2';
-        ctx.fillRect(110, -10, 130, 20);
-        ctx.fillStyle = '#b3261e';
+      ctx.fillStyle = brass;
+      ctx.font = '700 218px "Kaisei Decol", serif';
+      ctx.fillText(info.roundGlyph, 512, 394);
+      ctx.fillStyle = ivory;
+      ctx.font = '700 84px "Kaisei Decol", serif';
+      ctx.fillText(info.label, 512, 558, 510);
+      ctx.fillStyle = brass;
+      ctx.font = '700 94px "Alegreya Sans", sans-serif';
+      ctx.fillText(`${info.remaining} left`, 512, 689);
+      for (const [rel, seat] of info.seats.entries()) {
+        ctx.save();
+        ctx.translate(512, 512);
+        ctx.rotate((-rel * Math.PI) / 2);
+        if (seat.active) {
+          ctx.fillStyle = '#ffcc66';
+          ctx.shadowColor = '#ffa634';
+          ctx.shadowBlur = 32;
+          ctx.fillRect(-232, 466, 464, 22);
+          ctx.shadowBlur = 0;
+        }
+        ctx.fillStyle = seat.dealer ? '#bb2e24' : '#443124';
         ctx.beginPath();
-        ctx.arc(175, 0, 7, 0, Math.PI * 2);
+        ctx.roundRect(-436, 303, 130, 130, 25);
         ctx.fill();
+        ctx.fillStyle = seat.dealer ? ivory : brass;
+        ctx.font = '700 97px "Kaisei Decol", serif';
+        ctx.fillText(seat.wind, -371, 366);
+        ctx.fillStyle = seat.active ? brass : ivory;
+        ctx.font = '700 114px "Alegreya Sans", sans-serif';
+        ctx.fillText(seat.points, 0, 394, 512);
+        ctx.restore();
       }
-      ctx.restore();
     }
     ctx.restore();
     this.texture.needsUpdate = true;
@@ -272,7 +295,7 @@ export class Table {
 
   constructor(theme: FeltTheme) {
     // felt
-    const feltMat = new MeshStandardMaterial({ map: feltTexture(theme), roughness: 0.96, metalness: 0 });
+    const feltMat = new MeshStandardMaterial({ map: feltTexture(theme), roughness: 1, metalness: 0, envMapIntensity: 0.12 });
     this.felt = new Mesh(new PlaneGeometry(TABLE_HALF * 2, TABLE_HALF * 2), feltMat);
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
@@ -280,8 +303,8 @@ export class Table {
 
     // rim
     const wood = woodTexture();
-    wood.repeat.set(0.06, 0.06);
-    const woodMat = new MeshPhysicalMaterial({ map: wood, roughness: 0.42, clearcoat: 0.9, clearcoatRoughness: 0.18, color: new Color('#ffffff') });
+    wood.repeat.set(0.04, 0.04);
+    const woodMat = new MeshPhysicalMaterial({ map: wood, roughness: 0.44, clearcoat: 0.64, clearcoatRoughness: 0.32, color: new Color('#ebba99') });
     const rim = new Mesh(frameGeometry(TABLE_HALF + 1.5, TABLE_HALF - 0.02, 0.55, 0.32, 1.1), woodMat);
     rim.position.y = -0.2;
     rim.castShadow = true;
@@ -307,7 +330,7 @@ export class Table {
     this.console = new ConsoleDisplay();
     const screen = new Mesh(
       new PlaneGeometry(CONSOLE_HALF * 2 - 0.36, CONSOLE_HALF * 2 - 0.36),
-      new MeshStandardMaterial({ map: this.console.texture, emissiveMap: this.console.texture, emissive: new Color('#ffffff'), emissiveIntensity: 0.55, roughness: 0.25, metalness: 0 }),
+      new MeshBasicMaterial({ map: this.console.texture, toneMapped: false }),
     );
     screen.rotation.x = -Math.PI / 2;
     screen.position.y = CONSOLE_TOP + 0.002;
@@ -341,10 +364,10 @@ export class Table {
     this.group.add(this.marker);
 
     // lights: a warm pool of light over the table, dim teahouse ambience around it
-    const hemi = new HemisphereLight('#ffe3c0', '#141c19', 0.5);
+    const hemi = new HemisphereLight('#ffeacb', '#23150c', 0.32);
     this.group.add(hemi);
-    this.keyLight = new SpotLight('#ffe1b8', 2600, 0, 0.66, 0.8, 2);
-    this.keyLight.position.set(-5, 31, 9);
+    this.keyLight = new SpotLight('#fff1d8', 2450, 0, 0.72, 0.62, 2);
+    this.keyLight.position.set(-8, 31, 5);
     this.keyLight.target.position.set(0, 0, 1);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
@@ -357,9 +380,9 @@ export class Table {
     this.group.add(this.keyLight.target);
     // warm light from the room
     for (const [x, z, c, i] of [
-      [-18, -15, '#ff9a4f', 70],
-      [19, -13, '#ffae66', 55],
-      [0, 20, '#ffd29a', 30],
+      [-18, -15, '#ff9a4f', 54],
+      [19, -13, '#ffdcc1', 48],
+      [0, 20, '#ffe1b9', 36],
     ] as [number, number, string, number][]) {
       const p = new PointLight(c, i, 70, 1.6);
       p.position.set(x, 10, z);
@@ -379,5 +402,14 @@ export class Table {
     if (s) s.visible = on;
   }
 
-  setEnvironment(_env: Texture | null): void {}
+  dispose(): void {
+    this.group.traverse((item) => {
+      if (item instanceof Mesh) {
+        item.geometry.dispose();
+        item.material.map?.dispose();
+        item.material.dispose();
+      }
+    });
+    this.keyLight.shadow.dispose();
+  }
 }

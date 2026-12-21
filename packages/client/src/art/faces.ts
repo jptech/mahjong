@@ -10,10 +10,10 @@ import { GLYPHS } from './glyphs.ts';
 export const FACE_W = 100;
 export const FACE_H = 136;
 
-export const INK = '#1b2440';
-export const RED = '#b3261e';
-export const GREEN = '#11684a';
-export const BLUE = '#1d4f91';
+export const INK = '#111a32';
+export const RED = '#be1a15';
+export const GREEN = '#047958';
+export const BLUE = '#1554a5';
 export const IVORY = '#f6efe0';
 
 const NUMERALS = '一二三四五六七八九';
@@ -29,7 +29,7 @@ function glyph(ch: string, cx: number, cy: number, em: number, fill: string, squ
   const [x0, y0, x1, y1] = g.box;
   const tx = cx - ((x0 + x1) / 2) * s;
   const ty = cy - ((y0 + y1) / 2) * s * squash;
-  return `<path d="${g.d}" fill="${fill}" transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${s.toFixed(4)} ${(s * squash).toFixed(4)})"/>`;
+  return `<path d="${g.d}" fill="${fill}" stroke="${fill}" stroke-width="8" stroke-linejoin="round" transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${s.toFixed(4)} ${(s * squash).toFixed(4)})"/>`;
 }
 
 // ───────────────────────────── circles ─────────────────────────────
@@ -44,17 +44,16 @@ function dot(cx: number, cy: number, r: number, color: string): string {
   return [
     `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`,
     ...notches,
-    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.74).toFixed(2)}" fill="${IVORY}"/>`,
-    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.6).toFixed(2)}" fill="${color}"/>`,
-    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.33).toFixed(2)}" fill="${IVORY}"/>`,
-    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.17).toFixed(2)}" fill="${color}"/>`,
+    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.64).toFixed(2)}" fill="${IVORY}"/>`,
+    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.48).toFixed(2)}" fill="${color}"/>`,
+    `<circle cx="${cx}" cy="${cy}" r="${(r * 0.18).toFixed(2)}" fill="${IVORY}"/>`,
   ].join('');
 }
 
 /** The one-circle medallion. */
 function bigDot(cx: number, cy: number): string {
   const parts: string[] = [];
-  const R = 37;
+  const R = 40;
   parts.push(`<circle cx="${cx}" cy="${cy}" r="${R}" fill="${GREEN}"/>`);
   // scalloped ivory ring
   for (let i = 0; i < 24; i++) {
@@ -95,7 +94,7 @@ const PIN_LAYOUT: Record<number, DotSpec[]> = {
 
 function pinFace(n: number, red: boolean): string {
   if (n === 1) return bigDot(50, 68);
-  return PIN_LAYOUT[n]!.map(([x, y, r, c]) => dot(x, y, r, red ? RED : c)).join('');
+  return PIN_LAYOUT[n]!.map(([x, y, r, c]) => dot(x, y, r * 1.07, red ? RED : c)).join('');
 }
 
 // ───────────────────────────── bamboo ─────────────────────────────
@@ -106,13 +105,13 @@ function shade(hex: string, k: number): string {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
-function stick(cx: number, cy: number, len: number, color: string, angle = 0, w = 10): string {
+function stick(cx: number, cy: number, len: number, color: string, angle = 0, w = 13): string {
   const top = cy - len / 2;
   const dark = shade(color, 0.72);
   const hw = w / 2;
   const seg = (y0: number, y1: number) =>
     `<rect x="${cx - hw}" y="${y0}" width="${w}" height="${y1 - y0}" rx="${hw * 0.9}" fill="${color}"/>` +
-    `<rect x="${cx - 0.8}" y="${y0 + 3}" width="1.6" height="${Math.max(0, y1 - y0 - 6)}" rx="0.8" fill="${IVORY}" opacity="0.9"/>`;
+    `<rect x="${cx - 0.8}" y="${y0 + 3}" width="1.6" height="${Math.max(0, y1 - y0 - 6)}" rx="0.8" fill="${IVORY}" opacity="0.54"/>`;
   const mid = cy;
   const node = (y: number) => `<rect x="${cx - hw - 1.2}" y="${y - 1.6}" width="${w + 2.4}" height="3.2" rx="1.6" fill="${dark}"/>`;
   return `<g transform="rotate(${angle} ${cx} ${cy})">${seg(top, mid - 0.6)}${seg(mid + 0.6, top + len)}${node(top + 0.9)}${node(mid)}${node(top + len - 0.9)}</g>`;
@@ -146,13 +145,13 @@ function souFace(n: number, red: boolean): string {
 function manFace(n: number, red: boolean): string {
   const ch = NUMERALS[n - 1]!;
   // flat numerals (一二三) read better slightly larger
-  const em = n <= 3 ? 60 : 54;
+  const em = n <= 3 ? 65 : 57;
   return glyph(ch, 50, 36, em, red ? RED : INK) + glyph('萬', 50, 94, 62, RED);
 }
 
 function whiteDragon(): string {
   return (
-    `<rect x="17" y="20" width="66" height="96" rx="5" fill="none" stroke="${BLUE}" stroke-width="4.5"/>` +
+    `<rect x="17" y="20" width="66" height="96" rx="5" fill="none" stroke="${BLUE}" stroke-width="6"/>` +
     `<rect x="25" y="28" width="50" height="80" rx="2.5" fill="none" stroke="${BLUE}" stroke-width="1.6"/>`
   );
 }
