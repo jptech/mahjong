@@ -1,0 +1,75 @@
+import { effect, signal } from '@preact/signals';
+import { KEYS } from './storage.ts';
+
+export interface Settings {
+  name: string;
+  avatar: string;
+  felt: string;
+  tiles: string;
+  /** Animation and bot pacing speed: 0.75 relaxed, 1 normal, 1.5 brisk, 2.5 fast. */
+  speed: number;
+  labels: boolean;
+  confirmDiscard: boolean;
+  hints: boolean;
+  /** Hovering (or tapping) a tile names it: number and suit, characters, category. */
+  tileNames: boolean;
+  /** In games against the house, suggest a move for each decision and say why. */
+  coach: boolean;
+  volume: number;
+  muted: boolean;
+  reducedMotion: boolean;
+  quality: 'high' | 'low';
+  /** Last used setup per variant (preset id + options). */
+  lastVariant: string;
+  lastOpts: Record<string, Record<string, boolean | number | string>>;
+  lastOpponents: string[];
+}
+
+const KEY = KEYS.settings;
+
+const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const DEFAULTS: Settings = {
+  name: '',
+  avatar: 'cat',
+  felt: 'jade',
+  tiles: 'jade',
+  speed: 1,
+  labels: false,
+  confirmDiscard: false,
+  hints: true,
+  tileNames: true,
+  coach: false,
+  volume: 0.7,
+  muted: false,
+  reducedMotion: prefersReduced,
+  quality: 'high',
+  lastVariant: 'riichi',
+  lastOpts: {},
+  lastOpponents: ['fox', 'tiger', 'crane'],
+};
+
+function load(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+  } catch {
+    /* ignore */
+  }
+  return { ...DEFAULTS };
+}
+
+export const settings = signal<Settings>(load());
+
+effect(() => {
+  const s = settings.value;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
+});
+
+export function updateSettings(patch: Partial<Settings>): void {
+  settings.value = { ...settings.value, ...patch };
+}

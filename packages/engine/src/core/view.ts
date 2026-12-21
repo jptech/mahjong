@@ -1,0 +1,190 @@
+/**
+ * Per-seat projection of the authoritative state. This is the information boundary for multiplayer:
+ * a client only ever receives `projectView(game, seat)` and `redactEvent(event, seat)`, never the
+ * raw state, so it cannot learn other players' tiles or the wall.
+ *
+ * Hidden tiles are represented by `HIDDEN` (-1).
+ */
+import type { Suit, TileId } from '../tiles.ts';
+import { sortTiles } from '../tiles.ts';
+import type { Game } from './game.ts';
+import type {
+  DiscardRecord,
+  GameEvent,
+  HandResult,
+  Meld,
+  Options,
+  RulesetConfig,
+  Seat,
+  Standing,
+  VariantId,
+} from './types.ts';
+
+export const HIDDEN = -1;
+
+export interface PublicPlayer {
+  seat: Seat;
+  /** Seat wind this hand: 0 = East. */
+  wind: number;
+  points: number;
+  /** Number of concealed tiles (including a drawn tile). */
+  handCount: number;
+  /** Holding a freshly drawn tile. */
+  hasDrawn: boolean;
+  melds: Meld[];
+  flowers: TileId[];
+  discards: DiscardRecord[];
+  riichi: { discardIndex: number; double: boolean; accepted: boolean } | null;
+  missingSuit: Suit | null;
+  won: boolean;
+  /** Has submitted the current simultaneous choice (exchange / missing suit / continue). */
+  ready: boolean;
+}
+
+export interface WallView {
+  size: number;
+  dice: [number, number];
+  dealer: Seat;
+  /** Ring positions below `head` have been drawn. */
+  head: number;
+  /** Ring positions taken from the tail. */
+  tailTaken: number[];
+  /** Live tiles left to draw. */
+  remaining: number;
+  /** Ring positions of revealed dora indicators. */
+  doraPositions: number[];
+  deadWall: number;
+}
+
+export type PhaseName = 'exchange' | 'dingque' | 'turn' | 'claim' | 'handEnd' | 'gameEnd';
+
+export interface PlayerView {
+  /** Viewer's seat, or null for a spectator. */
+  seat: Seat | null;
+  variant: VariantId;
+  config: RulesetConfig;
+  handLabel: string;
+  roundWind: number;
+  handNumber: number;
+  handsPlayed: number;
+  dealer: Seat;
+  honba: number;
+  pot: number;
+  wall: WallView;
+  doraIndicators: TileId[];
+  players: PublicPlayer[];
+  /** Viewer's concealed tiles, sorted, excluding the drawn tile. */
+  hand: TileId[];
+  /** Viewer's drawn tile, shown apart from the hand. */
+  drawn: TileId | null;
+  phase: PhaseName;
+  /** The seat to act in a turn, or the discarder during a claim window. */
+  turn: Seat | null;
+  /** The tile up for claiming. */
+  claimTile: TileId | null;
+  claimSource: 'discard' | 'kakan' | 'ankan' | null;
+  /** Seats that still owe a decision (visible so clients can show "waiting for…"). */
+  waitingOn: Seat[];
+  /** The viewer's pending decision. */
+  options: Options | null;
+  /** Viewer is furiten (riichi rules). */
+  furiten: boolean;
+  lastResult: HandResult | null;
+  standings: Standing[] | null;
+  over: boolean;
+}
+
+export function projectView(game: Game, seat: Seat | null): PlayerView {
+  const s = game.state;
+  const h = s.hand;
+  if (!h) throw new Error('game not started');
+  const ph = h.phase;
+  const decisions = game.decisions();
+  const players: PublicPlayer[] = h.players.map((p, i) => ({
+    seat: i,
+    wind: (i - h.dealer + 4) % 4,
+    points: s.points[i]!,
+    handCount: p.hand.length,
+    hasDrawn: p.drawn !== null,
+    melds: structuredClone(p.melds),
+    flowers: p.flowers.slice(),
+    discards: p.discards.map((d) => ({ ...d })),
+    riichi: p.riichi ? { discardIndex: p.riichi.discardIndex, double: p.riichi.double, accepted: p.riichi.accepted } : null,
+    missingSuit: ph.t === 'dingque' ? null : p.missingSuit,
+    won: p.won,
+    ready:
+      (ph.t === 'exchange' && ph.picks[i] !== null) ||
+      (ph.t === 'dingque' && ph.picks[i] !== null) ||
+      (ph.t === 'handEnd' && ph.acks[i] === true),
+  }));
+  const me = seat === null ? null : h.players[seat]!;
+  const hand = me ? sortTiles(me.hand.filter((t) => t !== me.drawn)) : [];
+  let furiten = false;
+  if (me && seat !== null && s.rules.furiten !== 'none' && ph.t !== 'handEnd' && ph.t !== 'gameEnd') {
+    furiten = me.furitenTemp || me.furitenRiichi;
+    if (!furiten && s.rules.furiten === 'full') {
+      const waits = game.waitsFor(seat, hand);
+      const discarded = new Set(me.discards.map((d) => d.tile >> 2));
+      furiten = waits.some((k) => discarded.has(k));
+    }
+  }
+  const doraPositions: number[] = [];
+  for (let i = 0; i < h.doraRevealed; i++) doraPositions.push(h.wall.length - 6 - 2 * i);
+  return {
+    seat,
+    variant: s.config.variant,
+    config: s.config,
+    handLabel: game.variant.handLabel({ roundWind: h.roundWind, handNumber: h.handNumber, handsPlayed: s.handsPlayed }),
+    roundWind: h.roundWind,
+    handNumber: h.handNumber,
+    handsPlayed: s.handsPlayed,
+    dealer: h.dealer,
+    honba: h.honba,
+    pot: s.pot,
+    wall: {
+      size: h.wall.length,
+      dice: h.dice,
+      dealer: h.dealer,
+      head: h.head,
+      tailTaken: h.tailTaken.slice(),
+      remaining: Math.max(0, game.remainingLive()),
+      doraPositions,
+      deadWall: s.rules.deadWall,
+    },
+    doraIndicators: game.doraIndicators(),
+    players,
+    hand,
+    drawn: me?.drawn ?? null,
+    phase: ph.t,
+    turn: ph.t === 'turn' ? ph.seat : ph.t === 'claim' ? ph.from : null,
+    claimTile: ph.t === 'claim' ? ph.tile : null,
+    claimSource: ph.t === 'claim' ? ph.source : null,
+    // Never reveal who holds a claim option: during a claim window only the viewer's own status shows.
+    waitingOn: ph.t === 'claim' ? decisions.filter((d) => d.seat === seat).map((d) => d.seat) : decisions.map((d) => d.seat),
+    options: seat === null ? null : (decisions.find((d) => d.seat === seat)?.options ?? null),
+    furiten,
+    lastResult: ph.t === 'handEnd' || ph.t === 'gameEnd' ? s.lastResult : null,
+    standings: s.standings,
+    over: s.over,
+  };
+}
+
+const hide = (tiles: TileId[]): TileId[] => tiles.map(() => HIDDEN);
+
+/** Remove information the viewer must not see from an event. */
+export function redactEvent(e: GameEvent, seat: Seat | null): GameEvent {
+  switch (e.type) {
+    case 'handStart':
+      return { ...e, hands: e.hands.map((h, i) => (i === seat ? h.slice() : hide(h))) };
+    case 'draw':
+      return e.seat === seat ? e : { ...e, tile: HIDDEN };
+    case 'exchangeDone':
+      return {
+        ...e,
+        given: e.given.map((g, i) => (i === seat ? g : hide(g))),
+        received: e.received.map((r, i) => (i === seat ? r : hide(r))),
+      };
+    default:
+      return e;
+  }
+}

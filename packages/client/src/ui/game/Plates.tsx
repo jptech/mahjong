@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'preact/hooks';
+import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
+import type { DeadlineInfo } from '@mahjong/protocol';
+import type { GameSession } from '../../state/session.ts';
+import { portrait } from '../art.ts';
+import { SUIT_NAMES } from '../../tiles/names.ts';
+
+const SUIT_GLYPH = SUIT_NAMES.map((n) => n.glyph);
+const SUIT_WORD = SUIT_NAMES.map((n) => n.plural.toLowerCase());
+
+function TimerRing({ deadline }: { deadline: DeadlineInfo }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(id);
+  }, [deadline]);
+  // the server clock may differ slightly; measure from when we received it
+  const [t0] = useState(Date.now());
+  const used = now - t0;
+  const base = deadline.base;
+  const total = base + deadline.bank;
+  const inBank = used > base;
+  const left = Math.max(0, total - used);
+  const frac = inBank ? Math.max(0, (total - used) / Math.max(1, deadline.bank)) : Math.max(0, (base - used) / base);
+  const C = 2 * Math.PI * 29;
+  return (
+    <svg class="ring" viewBox="0 0 64 64" aria-label={`${Math.ceil(left / 1000)} seconds left`}>
+      <circle class="track" cx="32" cy="32" r="29" />
+      <circle class={`fill${inBank ? ' bank' : ''}`} cx="32" cy="32" r="29" stroke-dasharray={`${C * frac} ${C}`} />
+    </svg>
+  );
+}
+
+export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
+  const seats = s.seats.value;
+  const me = view.seat ?? 0;
+  const deadline = s.deadline.value;
+  const result = view.phase === 'handEnd' || view.phase === 'gameEnd' ? view.lastResult : null;
+  return (
+    <>
+      {view.players.map((p) => {
+        const rel = (p.seat - me + 4) % 4;
+        const d = seats[p.seat];
+        const isYou = view.seat === p.seat;
+        const active = (view.phase === 'turn' || view.phase === 'claim') && view.turn === p.seat;
+        const thinking = active && !isYou && view.phase === 'turn';
+        const delta = result?.deltas[p.seat] ?? 0;
+        const name = isYou ? (d?.name && d.name !== 'You' ? d.name : 'You') : (d?.name ?? `Seat ${p.seat + 1}`);
+        return (
+          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={`${name}, ${['East', 'South', 'West', 'North'][p.wind]} seat, ${p.points} points`}>
+            <div class="face">
+              <img src={portrait(d?.avatar)} alt="" />
+              <span class={`wind${p.seat === view.dealer ? ' dealer' : ''}`} title={p.seat === view.dealer ? 'Dealer' : undefined}>
+                {WIND_KANJI[p.wind]}
+              </span>
+              {isYou && deadline && s.decisionId.value ? <TimerRing deadline={deadline} /> : null}
+            </div>
+            <div>
+              <div class="who">
+                {name}
+                {thinking ? (
+                  <span class="thinking" aria-label="thinking">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : null}
+              </div>
+              <div class="score num">
+                {p.points.toLocaleString('en-US')}
+                {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
+              </div>
+            </div>
+            <div class="chips">
+              {p.riichi ? <span class="chip riichi">{p.riichi.double ? 'Double riichi' : 'Riichi'}</span> : null}
+              {p.won ? <span class="chip won">Won</span> : null}
+              {p.missingSuit !== null ? (
+                <span class="chip que" title={`Missing suit: ${SUIT_WORD[p.missingSuit]}`}>
+                  缺 {SUIT_GLYPH[p.missingSuit]}
+                </span>
+              ) : null}
+              {d && d.kind === 'human' && !d.connected ? <span class="chip away">Reconnecting</span> : null}
+              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' ? <span class="chip">Ready</span> : null}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}

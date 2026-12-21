@@ -1,0 +1,544 @@
+/**
+ * Runs a lesson: a MatchHost dealing a prepared wall, three scripted opponents, and a sequence of
+ * beats. It is a MatchTransport, so the game screen plays it like any other match; between the two
+ * it narrows each decision to what the current beat asks for, passes claims the lesson is not
+ * about, and holds the table still while the player reads.
+ *
+ * Nothing here touches the DOM, so lessons are tested headlessly (test/tutorial.test.ts).
+ */
+import { signal } from '@preact/signals';
+import { MatchHost, realScheduler, type Pacing, type Scheduler, type SeatSetup } from '@mahjong/host';
+import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
+import {
+  kindOf,
+  parseKinds,
+  stackWall,
+  type Action,
+  type ClaimOptions,
+  type Options,
+  type PlayerView,
+  type Seat,
+  type Suit,
+  type TileId,
+  type TurnOptions,
+} from '@mahjong/engine';
+import type { MatchTransport } from '../net/transport.ts';
+import { pacingFor } from '../net/local.ts';
+import type { Beat, Expect, Lesson, Point } from './types.ts';
+
+/** Opponents in lessons: patient, and the same faces every time. */
+export const TUTOR_BOTS = ['crane', 'tortoise', 'owl'] as const;
+
+// ───────────────────────────── a clock that can stop ─────────────────────────────
+
+interface Held {
+  fn: () => void;
+  cancelled: boolean;
+  inner: unknown;
+}
+
+/** Wraps a scheduler so timers that come due while paused wait until resume(). */
+export class PausableScheduler implements Scheduler {
+  private paused = false;
+  private held: Held[] = [];
+  constructor(private base: Scheduler) {}
+  now(): number {
+    return this.base.now();
+  }
+  setTimeout(fn: () => void, ms: number): unknown {
+    const h: Held = { fn, cancelled: false, inner: null };
+    h.inner = this.base.setTimeout(() => this.fire(h), ms);
+    return h;
+  }
+  clearTimeout(handle: unknown): void {
+    const h = handle as Held | null;
+    if (!h) return;
+    h.cancelled = true;
+    this.base.clearTimeout(h.inner);
+  }
+  get isPaused(): boolean {
+    return this.paused;
+  }
+  pause(): void {
+    this.paused = true;
+  }
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    const q = this.held;
+    this.held = [];
+    for (const h of q) h.inner = this.base.setTimeout(() => this.fire(h), 0);
+  }
+  private fire(h: Held): void {
+    if (h.cancelled) return;
+    if (this.paused) this.held.push(h);
+    else h.fn();
+  }
+}
+
+// ───────────────────────────── guidance for the UI ─────────────────────────────
+
+export interface Guide {
+  /** Buttons to offer during a claim (by action type); null for all. */
+  actions: string[] | null;
+  /** Tiles in your hand to pulse. */
+  pulse: TileId[];
+  /** Exchange: the only tiles you may pick. */
+  exchange: TileId[] | null;
+  /** Missing suit: the only suit offered. */
+  dingque: Suit | null;
+  point: Point | null;
+}
+
+export const NO_GUIDE: Guide = { actions: null, pulse: [], exchange: null, dingque: null, point: null };
+
+const CLAIMS = new Set(['pon', 'chi', 'ron', 'pass', 'kan']);
+
+const kindsOf = (s: string | undefined): number[] => (s ? parseKinds(s) : []);
+
+function mine(view: PlayerView): TileId[] {
+  return [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+}
+
+/** Pick concrete tiles from `pool` matching kinds, in order (one tile per kind listed). */
+function pickKinds(pool: readonly TileId[], kinds: number[]): TileId[] | null {
+  const left = pool.slice();
+  const out: TileId[] = [];
+  for (const k of kinds) {
+    const i = left.findIndex((t) => kindOf(t) === k);
+    if (i < 0) return null;
+    out.push(left.splice(i, 1)[0]!);
+  }
+  return out;
+}
+
+const sameKinds = (a: readonly TileId[], kinds: number[]) =>
+  a.map(kindOf).sort((x, y) => x - y).join() === kinds.slice().sort((x, y) => x - y).join();
+
+/** Does `a` do what the beat asks? */
+export function accepts(e: Expect, a: Action): boolean {
+  switch (e.do) {
+    case 'next':
+      return false;
+    case 'free':
+      return true;
+    case 'discard':
+      return a.type === 'discard' && !a.riichi && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
+    case 'riichi':
+      return a.type === 'discard' && !!a.riichi && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
+    case 'chi':
+      return a.type === 'chi' && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
+    case 'kan':
+      return a.type === 'minkan' || a.type === 'ankan' || a.type === 'kakan';
+    case 'exchange':
+      return a.type === 'exchange' && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
+    case 'dingque':
+      return a.type === 'dingque' && (e.suit === undefined || a.suit === e.suit);
+    default:
+      return a.type === e.do;
+  }
+}
+
+/** Narrow a decision to the beat's ask. Null if the decision is not the kind the beat expects. */
+export function restrict(o: Options, e: Expect): Options | null {
+  if (e.do === 'free') return o;
+  if (o.kind === 'turn') {
+    const none: TurnOptions = { ...o, discard: [], riichi: [], tsumo: false, ankan: [], kakan: [], kyuushu: false };
+    switch (e.do) {
+      case 'discard': {
+        const ks = kindsOf(e.tile);
+        return { ...none, discard: o.discard.filter((t) => !ks.length || ks.includes(kindOf(t))) };
+      }
+      case 'riichi': {
+        const ks = kindsOf(e.tile);
+        return { ...none, riichi: o.riichi.filter((t) => !ks.length || ks.includes(kindOf(t))) };
+      }
+      case 'tsumo':
+        return o.tsumo ? { ...none, tsumo: true } : null;
+      case 'kan':
+        return o.ankan.length || o.kakan.length ? { ...none, ankan: o.ankan, kakan: o.kakan } : null;
+      default:
+        return null;
+    }
+  }
+  if (o.kind === 'claim') {
+    const none: ClaimOptions = { ...o, ron: false, pon: [], minkan: false, chi: [] };
+    switch (e.do) {
+      case 'pon':
+        return o.pon.length ? { ...none, pon: o.pon } : null;
+      case 'chi': {
+        const ks = kindsOf(e.tiles);
+        const chi = o.chi.filter((p) => !ks.length || sameKinds(p, ks));
+        return chi.length ? { ...none, chi } : null;
+      }
+      case 'ron':
+        return o.ron ? { ...none, ron: true } : null;
+      case 'kan':
+        return o.minkan ? { ...none, minkan: true } : null;
+      case 'pass':
+        return none;
+      default:
+        return null;
+    }
+  }
+  if (o.kind === 'exchange') return e.do === 'exchange' ? o : null;
+  if (o.kind === 'dingque') return e.do === 'dingque' ? o : null;
+  return null;
+}
+
+function nudgeFor(e: Expect): string {
+  switch (e.do) {
+    case 'discard':
+      return e.tile ? 'Not that one: discard the tile the coach points to.' : 'Pick a tile to discard.';
+    case 'riichi':
+      return 'Press Riichi first, then choose the tile to discard.';
+    case 'pon':
+      return 'Claim the tile with the Pung button.';
+    case 'chi':
+      return 'Claim the tile with the Chow button.';
+    case 'kan':
+      return 'Use the Kong button.';
+    case 'ron':
+    case 'tsumo':
+      return 'This is the winning tile: press the win button.';
+    case 'pass':
+      return 'Let this one go: press Pass.';
+    case 'exchange':
+      return e.tiles ? 'Choose the three tiles the coach points to.' : 'Choose three tiles of one suit.';
+    case 'dingque':
+      return 'Choose the suit the coach suggests.';
+    default:
+      return 'Follow the coach for now.';
+  }
+}
+
+function waitingText(b: Beat): string {
+  if (b.wait) return b.wait;
+  switch (b.when) {
+    case 'turn':
+      return 'The others take their turns…';
+    case 'claim':
+      return 'Watch what the others discard…';
+    case 'setup':
+      return 'Dealing…';
+    default:
+      return '';
+  }
+}
+
+const strip = (u: GameUpdate): GameUpdate => ({ ...u, decisionId: null, view: { ...u.view, options: null } });
+
+// ───────────────────────────── the match ─────────────────────────────
+
+export interface TutorialOptions {
+  lesson: Lesson;
+  speed?: number;
+  me?: { name: string; avatar: string };
+  /** For tests: a virtual clock and instant pacing. */
+  scheduler?: Scheduler;
+  pacing?: Pacing;
+}
+
+export class TutorialMatch implements MatchTransport {
+  readonly kind = 'tutorial' as const;
+  readonly lesson: Lesson;
+  /** Index of the current beat; equal to beats.length once they are all done. */
+  readonly step = signal(0);
+  /** The current beat's moment has come (its text is the live instruction). */
+  readonly active = signal(false);
+  /** Shown while the current beat waits for its moment. */
+  readonly waiting = signal('');
+  /** A gentle correction after a wrong move. */
+  readonly nudge = signal<string | null>(null);
+  readonly complete = signal(false);
+  readonly guide = signal<Guide>(NO_GUIDE);
+  /** Decisions that reached the player with no beat expecting them (lesson authoring slips). */
+  strays = 0;
+
+  private host: MatchHost;
+  private sched: PausableScheduler;
+  private listeners = new Set<(u: GameUpdate) => void>();
+  private outbox: GameUpdate[] = [];
+  private flushing = false;
+  /** Newest update from the host; null right after the player acts, until the host answers. */
+  private raw: GameUpdate | null = null;
+  private buffer: GameUpdate[] | null = null;
+  private closed = false;
+
+  constructor(o: TutorialOptions) {
+    const L = o.lesson;
+    this.lesson = L;
+    this.sched = new PausableScheduler(o.scheduler ?? realScheduler);
+    const dealer = L.dealer ?? 0;
+    const wall = stackWall(
+      L.config,
+      { hands: L.wall.hands, draws: (L.wall.draws ?? []).join(''), tail: L.wall.tail, dora: L.wall.dora, ura: L.wall.ura },
+      { dealer, seed: L.seed },
+    );
+    const seats: SeatSetup[] = [
+      { kind: 'human', name: o.me?.name ?? 'You', avatar: o.me?.avatar ?? 'cat' },
+      ...TUTOR_BOTS.map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
+    ];
+    this.host = new MatchHost({
+      config: L.config,
+      seats,
+      seed: L.seed,
+      timing: UNTIMED,
+      pacing: o.pacing ?? pacingFor(o.speed ?? 1),
+      scheduler: this.sched,
+      create: { walls: [wall], firstDealer: dealer },
+      botPolicy: (seat, view) => this.botMove(seat, view),
+      send: (to, u) => {
+        if (to === 0) this.fromHost(u);
+      },
+    });
+  }
+
+  get seats(): SeatSetup[] {
+    return [0, 1, 2, 3].map((s) => this.host.seatSetup(s as Seat));
+  }
+
+  get beat(): Beat | undefined {
+    return this.lesson.beats[this.step.value];
+  }
+
+  private started = false;
+
+  start(): this {
+    this.started = true;
+    this.enter(0);
+    this.host.setConnected(0, true);
+    this.host.start();
+    return this;
+  }
+
+  /** The player read a 'next' beat. */
+  next(): void {
+    const b = this.beat;
+    if (b && this.active.value && b.expect.do === 'next') this.enter(this.step.value + 1);
+  }
+
+  // ───────────────────────────── MatchTransport ─────────────────────────────
+
+  subscribe(fn: (u: GameUpdate) => void): () => void {
+    this.listeners.add(fn);
+    if (this.started) fn(this.present(this.host.snapshot(0)));
+    return () => this.listeners.delete(fn);
+  }
+
+  submit(decisionId: string, action: Action): void {
+    if (this.closed) return;
+    const b = this.beat;
+    const guided = !!b && this.active.value && b.expect.do !== 'free';
+    if (guided && !accepts(b.expect, action)) {
+      this.nudge.value = nudgeFor(b.expect);
+      this.represent();
+      return;
+    }
+    this.buffer = [];
+    const r = this.host.submit(0, decisionId, action);
+    const answered = this.buffer;
+    this.buffer = null;
+    if (!r.ok) {
+      console.warn('lesson action rejected:', r.error);
+      this.represent();
+      for (const u of answered) this.fromHost(u);
+      return;
+    }
+    this.raw = null;
+    this.nudge.value = null;
+    if (guided) this.enter(this.step.value + 1);
+    for (const u of answered) this.fromHost(u);
+  }
+
+  resync(): void {
+    this.deliver(this.present(this.host.snapshot(0)));
+  }
+
+  close(): void {
+    this.closed = true;
+    this.host.dispose();
+    this.listeners.clear();
+  }
+
+  // ───────────────────────────── beats ─────────────────────────────
+
+  private enter(i: number): void {
+    this.step.value = i;
+    this.active.value = false;
+    this.nudge.value = null;
+    const b = this.beat;
+    if (!b) {
+      this.waiting.value = '';
+      this.sched.resume();
+      if (this.raw) this.checkComplete(this.raw);
+      this.updateGuide();
+      return;
+    }
+    this.waiting.value = waitingText(b);
+    if ((b.when ?? 'now') === 'now' || (this.raw && this.matches(b, this.raw))) {
+      this.activate();
+      this.represent();
+    } else {
+      this.sched.resume();
+      this.updateGuide();
+    }
+  }
+
+  private activate(): void {
+    this.active.value = true;
+    this.waiting.value = '';
+    const b = this.beat!;
+    if (b.expect.do === 'next') this.sched.pause();
+    else this.sched.resume();
+    this.updateGuide();
+  }
+
+  private matches(b: Beat, u: GameUpdate): boolean {
+    const o = u.decisionId ? u.view.options : null;
+    switch (b.when ?? 'now') {
+      case 'now':
+        return true;
+      case 'turn':
+        return o?.kind === 'turn';
+      case 'claim':
+        return o?.kind === 'claim' && (!b.on || kindsOf(b.on).includes(kindOf(o.tile)));
+      case 'setup':
+        return o?.kind === 'exchange' || o?.kind === 'dingque';
+      case 'end':
+        return this.ended(u);
+    }
+  }
+
+  private ended(u: GameUpdate): boolean {
+    const v = u.view;
+    return v.phase === 'handEnd' || v.phase === 'gameEnd' || (v.seat !== null && v.players[v.seat]!.won);
+  }
+
+  private checkComplete(u: GameUpdate): void {
+    if (this.complete.value || !this.ended(u)) return;
+    const b = this.beat;
+    if (b && !(b.when === 'end' && !this.active.value)) return;
+    if (b) this.step.value = this.lesson.beats.length;
+    this.complete.value = true;
+    this.waiting.value = '';
+    // Freeze the table on the finished hand (bloody battle would otherwise play on).
+    this.sched.pause();
+    this.updateGuide();
+  }
+
+  // ───────────────────────────── updates ─────────────────────────────
+
+  private fromHost(u: GameUpdate): void {
+    if (this.buffer) {
+      this.buffer.push(u);
+      return;
+    }
+    if (this.closed) return;
+    this.raw = u;
+    const b = this.beat;
+    const o = u.decisionId ? u.view.options : null;
+    if (o?.kind === 'claim') {
+      const wanted = b && (this.active.value ? CLAIMS.has(b.expect.do) || b.expect.do === 'free' : this.matches(b, u));
+      if (!wanted && !this.complete.value && !(this.step.value >= this.lesson.beats.length)) {
+        // Not this lesson's moment: pass for the player, out of sight.
+        const id = u.decisionId!;
+        queueMicrotask(() => {
+          if (!this.closed) this.host.submit(0, id, { type: 'pass' });
+        });
+        this.raw = strip(u);
+        this.deliver(strip(u));
+        return;
+      }
+    }
+    if (b && !this.active.value && this.matches(b, u)) {
+      if (b.when === 'end') this.checkComplete(u);
+      if (!this.complete.value) this.activate();
+    } else this.checkComplete(u);
+    this.updateGuide();
+    this.deliver(this.present(u));
+  }
+
+  /** Show the current decision again under the current beat (no events, so nothing re-animates). */
+  private represent(): void {
+    if (this.raw) this.deliver(this.present({ ...this.raw, events: [], snapshot: false }));
+  }
+
+  private present(u: GameUpdate): GameUpdate {
+    const o = u.decisionId ? u.view.options : null;
+    if (!o) return u;
+    if (o.kind === 'continue') return this.complete.value ? strip(u) : u;
+    const b = this.beat;
+    if (this.complete.value) return strip(u);
+    if (!b) return u; // all beats done: play the hand out
+    if (!this.active.value) {
+      this.strays++;
+      return u;
+    }
+    if (b.expect.do === 'next') return strip(u);
+    const narrowed = restrict(o, b.expect);
+    if (!narrowed) {
+      this.strays++;
+      return u;
+    }
+    return { ...u, view: { ...u.view, options: narrowed } };
+  }
+
+  private deliver(u: GameUpdate): void {
+    this.outbox.push(u);
+    if (this.flushing) return;
+    this.flushing = true;
+    queueMicrotask(() => {
+      this.flushing = false;
+      const q = this.outbox;
+      this.outbox = [];
+      for (const x of q) for (const l of this.listeners) l(x);
+    });
+  }
+
+  private updateGuide(): void {
+    const b = this.beat;
+    if (!b || !this.active.value || this.complete.value) {
+      this.guide.value = NO_GUIDE;
+      return;
+    }
+    const e = b.expect;
+    const view = this.raw?.view;
+    const hand = view ? mine(view) : [];
+    const show = kindsOf(b.show ?? ('tile' in e ? e.tile : 'tiles' in e ? e.tiles : undefined));
+    this.guide.value = {
+      actions: CLAIMS.has(e.do) ? [e.do === 'kan' ? 'minkan' : e.do] : null,
+      pulse: hand.filter((t) => show.includes(kindOf(t))),
+      exchange: e.do === 'exchange' && e.tiles ? pickKinds(hand, kindsOf(e.tiles)) : null,
+      dingque: e.do === 'dingque' && e.suit !== undefined ? e.suit : null,
+      point: b.point ?? null,
+    };
+  }
+
+  // ───────────────────────────── the other players ─────────────────────────────
+
+  private botMove(seat: Seat, view: PlayerView): Action | null {
+    const o = view.options;
+    if (!o) return null;
+    const script = this.lesson.bots?.[seat as 1 | 2 | 3];
+    switch (o.kind) {
+      case 'turn': {
+        // Throw away the tile just drawn, so every discard is the draw the lesson planned.
+        const d = view.drawn;
+        if (d !== null && o.discard.includes(d)) return { type: 'discard', tile: d };
+        // The rules may insist on another tile first (a missing-suit tile in Sichuan).
+        return { type: 'discard', tile: o.discard[0]! };
+      }
+      case 'claim':
+        return { type: 'pass' };
+      case 'exchange': {
+        const picks = script?.exchange ? pickKinds(view.hand, kindsOf(script.exchange)) : null;
+        return picks && picks.length === 3 ? { type: 'exchange', tiles: picks as [TileId, TileId, TileId] } : null;
+      }
+      case 'dingque':
+        return script?.dingque !== undefined ? { type: 'dingque', suit: script.dingque } : null;
+      case 'continue':
+        return null;
+    }
+  }
+}

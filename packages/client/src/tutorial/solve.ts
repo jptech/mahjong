@@ -1,0 +1,51 @@
+/** The move a lesson's current beat asks for, given the decision the player was shown. */
+import { decide, persona } from '@mahjong/ai';
+import { kindOf, parseKinds, type Action, type PlayerView, type Suit, type TileId } from '@mahjong/engine';
+import type { Expect } from './types.ts';
+
+export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): Action | null {
+  const o = view.options;
+  if (!o) return null;
+  const ks = (s?: string) => (s ? parseKinds(s) : []);
+  switch (e.do) {
+    case 'next':
+      return null;
+    case 'free':
+      return decide(view, persona('owl'), () => 0.5);
+    case 'discard':
+    case 'riichi': {
+      if (o.kind !== 'turn') return null;
+      const pool = e.do === 'riichi' ? o.riichi : o.discard;
+      const want = ks(e.tile);
+      // prefer the drawn tile when it is the one asked for (keeps the hand display steady)
+      const t = (view.drawn !== null && pool.includes(view.drawn) && (!want.length || want.includes(kindOf(view.drawn))) ? view.drawn : null) ??
+        pool.find((x) => !want.length || want.includes(kindOf(x)));
+      return t === undefined ? null : { type: 'discard', tile: t, ...(e.do === 'riichi' ? { riichi: true } : {}) };
+    }
+    case 'tsumo':
+      return o.kind === 'turn' && o.tsumo ? { type: 'tsumo' } : null;
+    case 'ron':
+      return o.kind === 'claim' && o.ron ? { type: 'ron' } : null;
+    case 'pass':
+      return o.kind === 'claim' ? { type: 'pass' } : null;
+    case 'pon':
+      return o.kind === 'claim' && o.pon[0] ? { type: 'pon', tiles: o.pon[0] } : null;
+    case 'chi':
+      return o.kind === 'claim' && o.chi[0] ? { type: 'chi', tiles: o.chi[0] } : null;
+    case 'kan':
+      if (o.kind === 'claim') return o.minkan ? { type: 'minkan' } : null;
+      if (o.kind === 'turn') {
+        if (o.ankan[0] !== undefined) return { type: 'ankan', kind: o.ankan[0] };
+        if (o.kakan[0] !== undefined) return { type: 'kakan', tile: o.kakan[0] };
+      }
+      return null;
+    case 'exchange': {
+      if (o.kind !== 'exchange') return null;
+      if (exchange && exchange.length === 3) return { type: 'exchange', tiles: exchange as [TileId, TileId, TileId] };
+      return decide(view, persona('owl'), () => 0.5);
+    }
+    case 'dingque':
+      if (o.kind !== 'dingque') return null;
+      return { type: 'dingque', suit: (e.suit ?? o.suggested) as Suit };
+  }
+}

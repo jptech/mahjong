@@ -1,0 +1,124 @@
+/** Small helpers for the lobby: rate limiting, codes/tokens, input cleaning, safe timers. */
+import { PERSONA_BY_ID, PERSONAS } from '@mahjong/ai';
+import { defaultsOf, VARIANTS, type OptionValue, type RulesetConfig, type VariantId } from '@mahjong/engine';
+import type { Scheduler } from '@mahjong/host';
+
+/** Classic token bucket: `rate` tokens per second, holding at most `burst`. */
+export class TokenBucket {
+  private tokens: number;
+  private last: number;
+  constructor(
+    private readonly rate: number,
+    private readonly burst: number,
+    private readonly now: () => number,
+  ) {
+    this.tokens = burst;
+    this.last = now();
+  }
+
+  take(n = 1): boolean {
+    const t = this.now();
+    this.tokens = Math.min(this.burst, this.tokens + (Math.max(0, t - this.last) / 1000) * this.rate);
+    this.last = t;
+    if (this.tokens < n) return false;
+    this.tokens -= n;
+    return true;
+  }
+}
+
+/** Room-code alphabet: uppercase, without look-alikes (no I, L, O, 0, 1). */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const CODE_LENGTH = 5;
+const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+
+/** Uniformly random code (rejection sampling avoids modulo bias). */
+export function randomCode(len = CODE_LENGTH): string {
+  const n = CODE_ALPHABET.length;
+  const limit = 256 - (256 % n);
+  let out = '';
+  while (out.length < len) {
+    const bytes = crypto.getRandomValues(new Uint8Array(len * 2));
+    for (const b of bytes) {
+      if (b >= limit) continue;
+      out += CODE_ALPHABET[b % n];
+      if (out.length === len) break;
+    }
+  }
+  return out;
+}
+
+/** Normalise user input for a room code: case-insensitive, ignores spaces and dashes. */
+export function normalizeCode(input: string): string {
+  return input.replace(/[\s-]/g, '').toUpperCase();
+}
+
+export function isValidCode(code: string): boolean {
+  return CODE_RE.test(code);
+}
+
+/** Unguessable session token (192 bits, base64url). */
+export function newToken(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
+}
+
+// Control characters, zero-width and bidi-override characters (used for spoofing).
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** Clean chat text: strip control/bidi characters, collapse whitespace, cap length (in code points). */
+export function cleanChat(text: string, max = 200): string {
+  const t = text.replace(UNSAFE_CHARS, ' ').replace(/\s+/g, ' ').trim();
+  const cps = Array.from(t);
+  return cps.length > max ? cps.slice(0, max).join('') : t;
+}
+
+/** Avatars are portrait ids; anything else falls back to a default. */
+export function cleanAvatar(avatar: string): string {
+  return /^[a-z0-9_-]{1,32}$/i.test(avatar) ? avatar.toLowerCase() : 'cat';
+}
+
+/**
+ * Validate a ruleset against the variant's option definitions. Unknown keys and out-of-range
+ * values are dropped; defaults fill the rest. Returns null for an unknown variant.
+ */
+export function sanitizeConfig(config: RulesetConfig): RulesetConfig | null {
+  const variant = Object.hasOwn(VARIANTS, config.variant) ? VARIANTS[config.variant as VariantId] : undefined;
+  if (!variant) return null;
+  const opts: Record<string, OptionValue> = defaultsOf(variant);
+  for (const def of variant.optionDefs) {
+    if (!Object.hasOwn(config.opts, def.key)) continue;
+    const v = config.opts[def.key];
+    const ok = def.type === 'bool' ? typeof v === 'boolean' : (def.choices ?? []).some((c) => c.value === v);
+    if (ok && v !== undefined) opts[def.key] = v;
+  }
+  return { variant: variant.id, opts };
+}
+
+export function isPersona(id: string): boolean {
+  return Object.hasOwn(PERSONA_BY_ID, id);
+}
+
+/** First persona not already in use (falls back to the first persona). */
+export function pickPersona(used: Iterable<string>): string {
+  const taken = new Set(used);
+  return (PERSONAS.find((p) => !taken.has(p.id)) ?? PERSONAS[0]!).id;
+}
+
+/** A scheduler whose callbacks can never throw into the event loop. */
+export function safeScheduler(base: Scheduler, log: (msg: string) => void): Scheduler {
+  return {
+    now: () => base.now(),
+    setTimeout: (fn, ms) =>
+      base.setTimeout(() => {
+        try {
+          fn();
+        } catch (e) {
+          log(`timer error: ${errText(e)}`);
+        }
+      }, ms),
+    clearTimeout: (h) => base.clearTimeout(h),
+  };
+}
+
+export function errText(e: unknown): string {
+  return e instanceof Error ? (e.stack ?? e.message) : String(e);
+}

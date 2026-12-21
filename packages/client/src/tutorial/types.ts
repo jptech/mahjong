@@ -1,0 +1,89 @@
+/**
+ * Lessons are real hands on the real engine. Each one deals a prepared wall (so every tile is
+ * known in advance), scripts the other three players, and walks the player through a sequence of
+ * beats: a line of coaching plus the one thing to do next.
+ */
+import type { RulesetConfig, Seat, Suit } from '@mahjong/engine';
+
+export type Track = 'basics' | 'riichi' | 'hk' | 'sichuan' | 'shanghai';
+
+/** What the player does to finish a beat. Tiles are given as kinds in notation ("5p", "46p"). */
+export type Expect =
+  /** Read, then press Next. The table waits. */
+  | { do: 'next' }
+  | { do: 'discard'; tile?: string }
+  | { do: 'riichi'; tile?: string }
+  | { do: 'tsumo' }
+  | { do: 'ron' }
+  | { do: 'pon' }
+  /** `tiles`: the two tiles from your hand, when more than one chow is possible. */
+  | { do: 'chi'; tiles?: string }
+  /** A kong: from a discard, concealed, or added to a pung. */
+  | { do: 'kan' }
+  | { do: 'pass' }
+  | { do: 'exchange'; tiles?: string }
+  | { do: 'dingque'; suit?: Suit }
+  /** No restrictions until the lesson ends. */
+  | { do: 'free' };
+
+/**
+ * When a beat starts. 'now': straight after the previous one. 'turn': your next turn. 'claim':
+ * the next time you can claim a discard (of kind `on`, if given; other offers are passed for you).
+ * 'setup': the exchange or missing-suit choice. 'end': the hand is over for you.
+ */
+export type When = 'now' | 'turn' | 'claim' | 'setup' | 'end';
+
+/** Parts of the screen a beat can point at. */
+export type Point = 'dora' | 'round' | 'plates' | 'actions' | 'menu';
+
+export interface Beat {
+  when?: When;
+  /** For when: 'claim', the kind being discarded. */
+  on?: string;
+  /** Coaching text. [notation] renders tiles inline. */
+  say: string;
+  expect: Expect;
+  /** Shown while this beat waits for its moment (defaults depend on `when`). */
+  wait?: string;
+  point?: Point;
+  /** Tiles in your hand to pulse, as kinds (defaults to the tile the beat asks for). */
+  show?: string;
+}
+
+export interface BotScript {
+  /** Exchange-three picks (Sichuan), as kinds; the bot must hold them. */
+  exchange?: string;
+  dingque?: Suit;
+}
+
+export interface WallPlan {
+  /** Starting tiles per seat (up to 13 each; the rest is filler). Seat 0 is you. */
+  hands: (string | null)[];
+  /**
+   * Live draws in order, one entry per draw: the dealer's 14th tile first, then each turn in
+   * order. The other players discard what they draw unless the rules make them do otherwise.
+   */
+  draws?: string[];
+  /** Replacement draws from the tail (kongs, flowers). */
+  tail?: string;
+  dora?: string;
+  ura?: string;
+}
+
+export interface Lesson {
+  id: string;
+  track: Track;
+  title: string;
+  /** One line for the lesson list. */
+  blurb: string;
+  config: RulesetConfig;
+  /** Defaults to you (seat 0). */
+  dealer?: Seat;
+  /** Fixes everything random that the wall does not (dice, exchange direction, filler). */
+  seed: string;
+  wall: WallPlan;
+  bots?: Partial<Record<1 | 2 | 3, BotScript>>;
+  beats: Beat[];
+  /** Shown when the lesson is complete. */
+  done: string;
+}

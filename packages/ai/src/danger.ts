@@ -1,0 +1,84 @@
+/**
+ * Deal-in danger estimation from public information: genbutsu (safe tiles), suji, kabe (walls of
+ * visible tiles), honor counting and dora. Values are relative scores where 0 is perfectly safe.
+ */
+import { doraFromIndicator, kindOf, type Kind, type PlayerView, type Seat } from '@mahjong/engine';
+import type { Seen } from './analysis.ts';
+
+export interface Threat {
+  seat: Seat;
+  /** 0..1 weight of how dangerous this player is right now. */
+  level: number;
+  /** Kinds certainly safe against this player. */
+  safe: Set<Kind>;
+}
+
+export function assessThreats(view: PlayerView, me: Seat): Threat[] {
+  const threats: Threat[] = [];
+  const furiten = view.config.variant === 'riichi';
+  for (const p of view.players) {
+    if (p.seat === me || p.won) continue;
+    let level = 0;
+    const openMelds = p.melds.filter((m) => m.type !== 'ankan').length;
+    if (p.riichi) level = 1;
+    else if (openMelds >= 3) level = 0.7;
+    else if (openMelds === 2) level = 0.35;
+    // a visible flush threat: every meld in one suit
+    if (!p.riichi && openMelds >= 2) {
+      const suits = new Set(p.melds.flatMap((m) => m.tiles.map((t) => kindOf(t))).filter((k) => k < 27).map((k) => Math.floor(k / 9)));
+      if (suits.size <= 1) level = Math.max(level, 0.6);
+    }
+    if (p.wind === 0) level *= 1.15;
+    if (level <= 0) continue;
+    const safe = new Set<Kind>();
+    if (furiten) {
+      for (const d of p.discards) safe.add(kindOf(d.tile));
+      // tiles passed by everyone after the riichi declaration
+      if (p.riichi) {
+        const declaredSeq = p.discards[p.riichi.discardIndex]?.seq ?? Infinity;
+        for (const q of view.players) {
+          if (q.seat === p.seat) continue;
+          for (const d of q.discards) if (d.seq > declaredSeq) safe.add(kindOf(d.tile));
+        }
+      }
+    }
+    threats.push({ seat: p.seat, level: Math.min(1.2, level), safe });
+  }
+  return threats;
+}
+
+/** Danger of discarding kind `k` against one threat. */
+export function tileDanger(view: PlayerView, k: Kind, threat: Threat, seen: Seen): number {
+  if (threat.safe.has(k)) return 0;
+  const unseen = seen.unseen[k]!;
+  let d: number;
+  if (k >= 27) {
+    // honors: only tanki / shanpon waits
+    d = unseen === 0 ? 0 : unseen === 1 ? 0.6 : unseen === 2 ? 1.6 : 2.4;
+  } else {
+    const n = k % 9; // 0..8
+    const base = k - n;
+    const safe = (x: number) => x < 0 || x > 8 || threat.safe.has(base + x);
+    const gone = (x: number) => x < 0 || x > 8 || seen.unseen[base + x] === 0;
+    // ryanmen shapes that could be waiting on k: (n-2,n-1) also waits n-3 ; (n+1,n+2) also waits n+3
+    let ryanmen = 0;
+    if (n >= 2 && !(n - 3 >= 0 && safe(n - 3)) && !gone(n - 1) && !gone(n - 2)) ryanmen += n - 3 >= 0 ? 1 : 0.9;
+    if (n <= 6 && !(n + 3 <= 8 && safe(n + 3)) && !gone(n + 1) && !gone(n + 2)) ryanmen += n + 3 <= 8 ? 1 : 0.9;
+    // penchan shapes: 1-2 waiting 3, 8-9 waiting 7
+    if (n === 2 && !gone(0) && !gone(1)) ryanmen += 0.35;
+    if (n === 6 && !gone(7) && !gone(8)) ryanmen += 0.35;
+    const kanchan = n >= 1 && n <= 7 && !gone(n - 1) && !gone(n + 1) ? 0.5 : 0;
+    const pairWait = unseen >= 2 ? 0.6 : unseen === 1 ? 0.25 : 0;
+    d = 3.2 * ryanmen + 1.2 * kanchan + pairWait;
+    if (n >= 3 && n <= 5) d *= 1.08;
+  }
+  // dora are expensive to deal in with
+  if (view.doraIndicators.some((ind) => doraFromIndicator(kindOf(ind)) === k)) d *= 1.35;
+  return d;
+}
+
+export function totalDanger(view: PlayerView, k: Kind, threats: Threat[], seen: Seen): number {
+  let sum = 0;
+  for (const t of threats) sum += t.level * tileDanger(view, k, t, seen);
+  return sum;
+}

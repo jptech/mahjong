@@ -1,0 +1,274 @@
+import { useEffect } from 'preact/hooks';
+import { decide, persona, seenCounts } from '@mahjong/ai';
+import { getVariant, isRedId, kindOf, type Action, type ClaimOptions, type PlayerView, type TurnOptions } from '@mahjong/engine';
+import type { GameSession } from '../../state/session.ts';
+import { seatName, variantOf } from '../../state/session.ts';
+import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
+import { callWord } from '../../state/words.ts';
+import { discardHint } from '../../state/hints.ts';
+import { settings } from '../../state/settings.ts';
+import { Tile } from '../Tile.tsx';
+
+interface ActionDef {
+  key: string;
+  glyph: string;
+  label: string;
+  tone: 'call' | 'win' | 'riichi' | 'pass';
+  kbd?: string;
+  tiles?: number[];
+  pressed?: boolean;
+  run: () => void;
+}
+
+function useRedFives(view: PlayerView): boolean {
+  return getVariant(view.variant).coreRules(view.config.opts).redFives;
+}
+
+function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDef[] {
+  const v = view.variant;
+  const out: ActionDef[] = [];
+  if (o.tsumo) out.push({ key: 'tsumo', glyph: v === 'riichi' ? '自摸' : '自摸', label: callWord(v, 'tsumo'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'tsumo' }) });
+  if (o.riichi.length) {
+    const on = s.riichiMode.value;
+    out.push({ key: 'riichi', glyph: '立直', label: on ? 'Cancel riichi' : callWord(v, 'riichi'), tone: 'riichi', kbd: 'R', pressed: on, run: () => s.setRiichiMode(!on) });
+  }
+  const mine = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+  for (const k of o.ankan) {
+    const tiles = mine.filter((t) => kindOf(t) === k).slice(0, 4);
+    out.push({ key: `ankan-${k}`, glyph: '槓', label: `${callWord(v, 'kan')} (concealed)`, tone: 'call', kbd: 'K', tiles, run: () => s.act({ type: 'ankan', kind: k }) });
+  }
+  for (const t of o.kakan) {
+    out.push({ key: `kakan-${t}`, glyph: '槓', label: `${callWord(v, 'kan')} (added)`, tone: 'call', kbd: 'K', tiles: [t], run: () => s.act({ type: 'kakan', tile: t }) });
+  }
+  if (o.kyuushu) out.push({ key: 'kyuushu', glyph: '流', label: 'Nine terminals', tone: 'pass', run: () => s.act({ type: 'kyuushu' }) });
+  return out;
+}
+
+function claimActions(s: GameSession, view: PlayerView, o: ClaimOptions): ActionDef[] {
+  const v = view.variant;
+  const out: ActionDef[] = [];
+  if (o.ron) out.push({ key: 'ron', glyph: v === 'riichi' ? '和' : '胡', label: callWord(v, 'ron'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'ron' }) });
+  if (o.minkan) out.push({ key: 'minkan', glyph: '槓', label: callWord(v, 'kan'), tone: 'call', kbd: 'K', run: () => s.act({ type: 'minkan' }) });
+  o.pon.forEach((pair, i) =>
+    out.push({ key: `pon-${i}`, glyph: '碰', label: callWord(v, 'pon'), tone: 'call', kbd: i === 0 ? 'P' : undefined, tiles: o.pon.length > 1 ? pair : undefined, run: () => s.act({ type: 'pon', tiles: pair }) }),
+  );
+  o.chi.forEach((pair, i) => {
+    const tiles = [...pair, o.tile].sort((a, b) => kindOf(a) - kindOf(b) || a - b);
+    out.push({ key: `chi-${i}`, glyph: '吃', label: callWord(v, 'chi'), tone: 'call', kbd: i === 0 ? 'C' : undefined, tiles, run: () => s.act({ type: 'chi', tiles: pair }) });
+  });
+  out.push({ key: 'pass', glyph: '', label: 'Pass', tone: 'pass', kbd: 'Space', run: () => s.act({ type: 'pass' }) });
+  return out;
+}
+
+export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
+  const o = s.options.value;
+  const redFives = useRedFives(view);
+  let actions: ActionDef[] = [];
+  if (o?.kind === 'turn') actions = turnActions(s, view, o);
+  else if (o?.kind === 'claim') actions = claimActions(s, view, o);
+  // a lesson offers only the move it teaches; the lesson or the coach points at the suggested one
+  const typeOf = (a: ActionDef) => a.key.split('-')[0]!;
+  const only = s.tutorial?.guide.value.actions;
+  if (only) actions = actions.filter((a) => only.includes(typeOf(a)));
+  const lessonPoints = s.tutorial?.guide.value.point === 'actions';
+  const advised = s.advice.value?.action;
+  const pulse = (a: ActionDef) => (lessonPoints && a.tone !== 'pass') || (advised !== undefined && typeOf(a) === advised && !(advised === 'riichi' && s.riichiMode.value));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      const a = actions.find((x) => x.kbd === key);
+      if (a) {
+        e.preventDefault();
+        a.run();
+      } else if (key === 'Escape' && o?.kind === 'claim') {
+        e.preventDefault();
+        s.act({ type: 'pass' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (!actions.length) return null;
+  return (
+    <div class="actions" role="toolbar" aria-label="Your options">
+      {o?.kind === 'claim' ? (
+        <div class="claim-context plaque">
+          <span>
+            {o.source === 'discard' ? `${seatName(s, o.from)} discarded` : `${seatName(s, o.from)} declared a kan with`}
+          </span>
+          <Tile id={o.tile} redFives={redFives} size={26} />
+        </div>
+      ) : null}
+      {actions.map((a) => (
+        <button key={a.key} class={`action ${a.tone}${pulse(a) ? ' suggested' : ''}`} aria-pressed={a.pressed} onClick={a.run} aria-keyshortcuts={a.kbd}>
+          {a.glyph ? <span class="g" aria-hidden="true">{a.glyph}</span> : null}
+          <span class="l">{a.label}</span>
+          {a.tiles ? (
+            <span class="tiles">
+              {a.tiles.map((t) => (
+                <Tile key={t} id={t} redFives={redFives} />
+              ))}
+            </span>
+          ) : null}
+          {a.kbd ? <kbd>{a.kbd}</kbd> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const SUITS = SUIT_NAMES.map((n, i) => ({ glyph: n.glyph, word: n.plural, kind: i * 9 + 4 }));
+
+export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
+  const o = s.options.value;
+  if (!o) {
+    const me = view.seat;
+    if (me !== null && (view.phase === 'exchange' || view.phase === 'dingque') && view.players[me]!.ready) {
+      return (
+        <div class="prompt plaque" role="status">
+          <p>Waiting for the others to choose…</p>
+        </div>
+      );
+    }
+    return null;
+  }
+  if (o.kind === 'exchange') {
+    const sel = [...s.selected.value];
+    const suggest = () => {
+      const lesson = s.tutorial?.guide.value.exchange;
+      if (lesson) {
+        s.selected.value = new Set(lesson);
+        s.syncInteraction();
+        return;
+      }
+      const a = decide(view, persona('owl'), Math.random);
+      if (a.type === 'exchange') {
+        s.selected.value = new Set(a.tiles);
+        s.syncInteraction();
+      }
+    };
+    return (
+      <div class="prompt plaque" role="dialog" aria-label="Exchange three tiles">
+        <h3>Pass three tiles</h3>
+        <p>Choose three tiles of one suit to pass to another player. The direction is decided by dice once everyone has chosen.</p>
+        <div class="row">
+          <button class="btn small quiet" onClick={suggest}>
+            Suggest
+          </button>
+          <button class="btn small primary" disabled={sel.length !== 3} onClick={() => s.act({ type: 'exchange', tiles: sel as [number, number, number] })}>
+            Pass {sel.length}/3 tiles
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (o.kind === 'dingque') {
+    const lesson = s.tutorial?.guide.value.dingque ?? null;
+    const suggested = lesson ?? o.suggested;
+    return (
+      <div class="prompt plaque" role="dialog" aria-label="Choose your missing suit">
+        <h3>Choose a suit to give up</h3>
+        <p>You must discard every tile of this suit before you can win.</p>
+        <div class="row">
+          {SUITS.map((x, i) => (
+            <button
+              key={i}
+              class={`suit-btn${suggested === i ? ' suggested' : ''}`}
+              disabled={lesson !== null && lesson !== i}
+              onClick={() => s.act({ type: 'dingque', suit: i as 0 | 1 | 2 })}
+            >
+              <Tile kind={x.kind} />
+              <span>{x.word}</span>
+              {suggested === i ? <small style={{ color: 'var(--brass-hi)' }}>Suggested</small> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (o.kind === 'turn' && s.riichiMode.value) {
+    return (
+      <div class="prompt plaque" role="status">
+        <p>Choose the tile to discard with your riichi declaration.</p>
+      </div>
+    );
+  }
+  return null;
+}
+
+/** Hover card for a tile: what it is (the decoder) and, for your own tiles on your turn, what discarding it does. */
+export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
+  const h = s.hover.value;
+  const st = settings.value;
+  if (!h) return null;
+  const o = s.options.value;
+  const showName = st.tileNames;
+  const turn = h.own && st.hints && o?.kind === 'turn';
+  const allowed = turn ? (s.riichiMode.value ? o.riichi : o.discard) : [];
+  const legal = turn && allowed.includes(h.tile);
+  const hint = legal ? discardHint(view, h.tile) : null;
+  const blocked = turn && !legal;
+  if (!showName && !hint && !blocked) return null;
+  const rules = variantOf(view).coreRules(view.config.opts);
+  const info = tileInfo(kindOf(h.tile), isRedId(h.tile, rules.redFives));
+  const context: string[] = [];
+  if (info.category === 'Wind') {
+    const w = info.kind - 27;
+    if (view.variant !== 'sichuan' && w === view.roundWind) context.push('Round wind');
+    if (view.seat !== null && w === view.players[view.seat]!.wind) context.push('Your seat wind');
+  }
+  const unseen = st.hints && info.kind < 34 ? seenCounts(view).unseen[info.kind] ?? 0 : null;
+  return (
+    <div class="hint plaque tile-tip" style={{ left: `${h.x}px`, top: `${h.y}px` }} role="tooltip">
+      {showName ? (
+        <div class="tip-name">
+          <span class="tip-native" lang="zh-Hant">{info.native}</span>
+          <span class="tip-words">
+            <strong>{info.name}</strong>
+            <small>
+              {info.category}
+              {context.map((c) => (
+                <span key={c} class="tip-tag">{c}</span>
+              ))}
+            </small>
+          </span>
+        </div>
+      ) : null}
+      {showName && info.note ? <small class="tip-note">{info.note}</small> : null}
+      {showName && unseen !== null && !hint ? (
+        <small class="muted num">{unseen === 0 ? 'No copies left unseen' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} not yet seen`}</small>
+      ) : null}
+      {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
+      {hint ? (
+        <div class="tip-hint">
+          {hint.shanten === 0 ? (
+            <>
+              <span>Discard it and you're ready, waiting on</span>
+              <span class="tiles">
+                {hint.waits.map((w) => (
+                  <span key={w.kind} class="wait">
+                    <Tile kind={w.kind} />
+                    <small class="muted num">{w.left} left</small>
+                  </span>
+                ))}
+              </span>
+              {hint.furiten ? <span class="warn">Furiten: you've discarded one of your waits, so you can't win on a discard.</span> : null}
+            </>
+          ) : hint.shanten < 0 ? (
+            <span>Complete hand</span>
+          ) : (
+            <>
+              <span>Discard it: {hint.shanten === 1 ? 'one tile from ready' : `${hint.shanten} tiles from ready`}</span>
+              <small class="muted num">{hint.improving} unseen tiles would improve the hand</small>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export type { Action };

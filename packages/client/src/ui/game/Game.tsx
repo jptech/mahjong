@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { getVariant, type PlayerView } from '@mahjong/engine';
+import { persona } from '@mahjong/ai';
+import { Stage } from '../../scene/stage.ts';
+import { atlas, go, online, returnTo, rulesPage, session, settingsOpen } from '../../state/app.ts';
+import { settings, updateSettings } from '../../state/settings.ts';
+import { GameSession, tileWords } from '../../state/session.ts';
+import { LocalMatch, clearSave } from '../../net/local.ts';
+import { BACKDROP } from '../art.ts';
+import { Tile } from '../Tile.tsx';
+import { Plates } from './Plates.tsx';
+import { ActionBar, Prompts, TileTip } from './Actions.tsx';
+import { GameOver, ResultOverlay } from './Result.tsx';
+import { Coach } from './Coach.tsx';
+import { leaveLesson } from '../../tutorial/play.ts';
+
+const stageRef = signal<Stage | null>(null);
+
+function MenuIcon() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    </svg>
+  );
+}
+
+function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
+  const stage = stageRef.value;
+  if (!stage) return null;
+  const me = view.seat ?? 0;
+  return (
+    <>
+      {s.stamps.value.map((st) => {
+        const rel = (st.seat - me + 4) % 4;
+        const a = stage.seatAnchor(rel);
+        return (
+          <div key={st.id} class={`stamp ${st.tone}`} style={{ left: `${a.x}px`, top: `${a.y}px` }} aria-hidden="true">
+            <div class="ink">{st.glyph}</div>
+            <div class="label">{st.label}</div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
+  const riichi = view.variant === 'riichi';
+  return (
+    <div class="topbar">
+      <button class="icon-btn" aria-label="Menu" onClick={onMenu}>
+        <MenuIcon />
+      </button>
+      <div class="round-card plaque">
+        <b>{view.handLabel}</b>
+        <span class="num">
+          {riichi ? `${view.honba} bonus, ${view.pot / 1000} riichi sticks` : `${view.wall.remaining} tiles left`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function DoraCard({ view }: { view: PlayerView }) {
+  if (view.variant !== 'riichi' || !view.doraIndicators.length) return null;
+  const red = getVariant(view.variant).coreRules(view.config.opts).redFives;
+  return (
+    <div class="dora-card plaque" aria-label="Dora indicators">
+      <small>Dora indicators</small>
+      <span class="tiles">
+        {view.doraIndicators.map((t) => (
+          <Tile key={t} id={t} redFives={red} size={28} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
+  const leave = () => {
+    if (s.tutorial) {
+      leaveLesson();
+      return;
+    }
+    const isOnline = s.transport.kind === 'online';
+    // leave the room first, so the lobby does not route us straight back to this table
+    if (isOnline) online.value?.leaveRoom();
+    s.close();
+    session.value = null;
+    go(isOnline ? 'online' : 'title');
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const view = s.view.value;
+  return (
+    <div class="drawer plaque" role="menu">
+      <button class="btn quiet" role="menuitem" onClick={() => { onClose(); settingsOpen.value = true; }}>
+        Settings
+      </button>
+      <button
+        class="btn quiet"
+        role="menuitem"
+        onClick={() => {
+          onClose();
+          rulesPage.value = view?.variant ?? 'basics';
+          returnTo.value = 'game';
+          go('rules');
+        }}
+      >
+        Rules of {view ? getVariant(view.variant).name : 'this game'}
+      </button>
+      <button class="btn quiet" role="menuitem" onClick={leave}>
+        {s.tutorial ? 'Leave the lesson' : s.transport.kind === 'online' ? 'Leave the table' : 'Save and leave'}
+      </button>
+      {s.transport.kind === 'local' ? (
+        <button class="btn quiet" role="menuitem" aria-pressed={settings.value.coach} onClick={() => updateSettings({ coach: !settings.value.coach })}>
+          {settings.value.coach ? 'Turn the coach off' : 'Turn the coach on'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function Game() {
+  const s = session.value;
+  const host = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState(false);
+  const [focus, setFocus] = useState(-1);
+
+  // stage lifecycle
+  useEffect(() => {
+    const a = atlas.value;
+    if (!host.current || !a || !s) return;
+    const st = settings.value;
+    const stage = new Stage(host.current, a, { felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality }, {
+      onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
+      onClick: (tile) => s.clickTile(tile),
+    });
+    stageRef.value = stage;
+    s.attach(stage);
+    return () => {
+      s.detach();
+      stage.dispose();
+      stageRef.value = null;
+    };
+  }, [s]);
+
+  // settings → stage
+  useEffect(() => {
+    const st = settings.value;
+    stageRef.value?.applySettings({ felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality });
+  }, [settings.value]);
+  useEffect(() => {
+    if (atlas.value) stageRef.value?.setAtlas(atlas.value);
+  }, [atlas.value]);
+
+  const view = s?.view.value ?? null;
+  const o = s?.options.value ?? null;
+
+  // keyboard: move through your tiles with ←/→, discard with Enter
+  useEffect(() => {
+    if (!s) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      const v = s.view.value;
+      const opt = s.options.value;
+      if (!v || !opt || (opt.kind !== 'turn' && opt.kind !== 'exchange')) return;
+      const tiles = [...v.hand, ...(v.drawn !== null ? [v.drawn] : [])];
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const next = focus < 0 ? (e.key === 'ArrowLeft' ? tiles.length - 1 : 0) : (focus + (e.key === 'ArrowLeft' ? -1 : 1) + tiles.length) % tiles.length;
+        setFocus(next);
+        const t = tiles[next]!;
+        const stage = stageRef.value;
+        const anchor = stage?.anchorOfTile(t);
+        s.setHover(anchor ? { tile: t, x: anchor.x, y: anchor.y, own: true } : null);
+        stage?.focusTile(t);
+      } else if (e.key === 'Enter' && focus >= 0 && tiles[focus] !== undefined) {
+        e.preventDefault();
+        s.clickTile(tiles[focus]!);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [s, focus]);
+  useEffect(() => setFocus(-1), [o]);
+
+  if (!s) return null;
+  const leaveToTitle = () => {
+    if (s.tutorial) {
+      leaveLesson();
+      return;
+    }
+    const isOnline = s.transport.kind === 'online';
+    s.close();
+    session.value = null;
+    if (s.transport.kind === 'local') clearSave();
+    go(isOnline ? 'online' : 'title');
+  };
+  const rematch =
+    s.transport.kind === 'local' && view
+      ? () => {
+          const seats = s.seats.value;
+          const opponents = seats.slice(1).map((x) => x.persona ?? 'owl');
+          s.close();
+          const m = LocalMatch.start({ config: view.config, me: { name: settings.value.name || 'You', avatar: settings.value.avatar }, opponents, speed: settings.value.speed });
+          session.value = new GameSession(m, [
+            { name: 'You', avatar: settings.value.avatar, kind: 'human', connected: true, you: true },
+            ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
+          ]);
+        }
+      : undefined;
+
+  return (
+    <div class="game-screen">
+      <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
+      <div class="stage-host" ref={host} />
+      {view ? (
+        <div class="hud">
+          <TopBar view={view} onMenu={() => setMenu(!menu)} />
+          <p class="rotate-hint">Turn your phone sideways for larger tiles.</p>
+          <DoraCard view={view} />
+          <Plates s={s} view={view} />
+          <Prompts s={s} view={view} />
+          <ActionBar s={s} view={view} />
+          <Coach s={s} />
+          <TileTip s={s} view={view} />
+          <Stamps s={s} view={view} />
+          <ResultOverlay s={s} view={view} />
+          <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
+          {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
+          {s.connection.value !== 'ok' ? <div class="banner plaque">Reconnecting to the table…</div> : null}
+        </div>
+      ) : (
+        <div class="loading">Setting the table…</div>
+      )}
+      <div class="sr-only" aria-live="polite">
+        {s.announcement.value}
+      </div>
+      {view && o?.kind === 'turn' ? (
+        <div class="sr-only" aria-live="polite">
+          Your turn. Use the left and right arrow keys to choose a tile and Enter to discard it.
+          {view.drawn !== null ? ` You drew ${tileWords(view.drawn, view)}.` : ''}
+        </div>
+      ) : null}
+    </div>
+  );
+}

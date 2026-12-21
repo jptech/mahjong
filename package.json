@@ -1,0 +1,21 @@
+{
+  "name": "mahjong",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "scripts"
+  ],
+  "scripts": {
+    "dev": "bun --hot packages/server/src/main.ts",
+    "start": "NODE_ENV=production bun packages/server/src/main.ts",
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "sim": "bun scripts/simulate.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2"
+  }
+}

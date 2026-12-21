@@ -1,0 +1,57 @@
+import { KEYS } from './state/storage.ts';
+import { render } from 'preact';
+import { effect } from '@preact/signals';
+import { App } from './ui/App.tsx';
+import { buildAtlas } from './art/atlas.ts';
+import { atlas, screen, session } from './state/app.ts';
+import { settings } from './state/settings.ts';
+import { sound } from './audio/sfx.ts';
+import { resumeOnline } from './ui/Online.tsx';
+
+render(<App />, document.getElementById('app')!);
+
+effect(() => {
+  sound.volume = settings.value.volume;
+  sound.muted = settings.value.muted;
+});
+
+async function boot() {
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load('700 40px "Kaisei Decol"'), document.fonts.load('800 20px "Alegreya Sans"'), document.fonts.load('500 20px "Alegreya Sans"')]),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+  } catch {
+    /* fonts are optional */
+  }
+  let labels = settings.value.labels;
+  atlas.value = await buildAtlas({ labels });
+  // rebuild faces when index marks are toggled
+  effect(() => {
+    const want = settings.value.labels;
+    if (want !== labels) {
+      labels = want;
+      void buildAtlas({ labels: want }).then((a) => (atlas.value = a));
+    }
+  });
+  const params = new URLSearchParams(location.search);
+  if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, atlas, settings, screen } });
+  if (params.has('autoplay')) (globalThis as { __autoplay?: boolean }).__autoplay = true;
+  if (params.get('autoplay') === 'hold') (globalThis as { __autoplayHold?: boolean }).__autoplayHold = true;
+  const room = params.get('room');
+  if (room) {
+    sessionStorage.setItem(KEYS.join, room.toUpperCase());
+    history.replaceState(null, '', location.pathname);
+    screen.value = 'online';
+  } else {
+    screen.value = 'title';
+    resumeOnline();
+  }
+}
+
+void boot();
+
+// keep the table in sync after the tab sleeps
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') session.value?.transport.resync();
+});

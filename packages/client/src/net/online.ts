@@ -1,0 +1,242 @@
+/**
+ * Online play: one WebSocket to the server, with automatic reconnection (exponential backoff,
+ * session token kept in localStorage). Exposes lobby state as signals and the running match as a
+ * MatchTransport.
+ */
+import { signal } from '@preact/signals';
+import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
+import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type RoomInfo, type ServerMessage, type TimingConfig } from '@mahjong/protocol';
+import type { MatchTransport } from './transport.ts';
+import { KEYS } from '../state/storage.ts';
+
+const TOKEN_KEY = KEYS.token;
+const ROOM_KEY = KEYS.room;
+/** How long after the last sign of a room we still try to return to it on load. */
+const ROOM_MEMORY_MS = 6 * 60 * 60 * 1000;
+
+function rememberRoom(code: string): void {
+  try {
+    localStorage.setItem(ROOM_KEY, JSON.stringify({ code, at: Date.now() }));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+function forgetRoom(): void {
+  try {
+    localStorage.removeItem(ROOM_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+/** The room this browser was last seated in, if recent: worth reconnecting to on load. */
+export function rememberedRoom(): string | null {
+  try {
+    const raw = localStorage.getItem(ROOM_KEY);
+    if (!raw) return null;
+    const { code, at } = JSON.parse(raw) as { code: string; at: number };
+    if (typeof code !== 'string' || !(Date.now() - at < ROOM_MEMORY_MS)) {
+      forgetRoom();
+      return null;
+    }
+    return code;
+  } catch {
+    forgetRoom();
+    return null;
+  }
+}
+
+export interface ChatLine {
+  from: string;
+  seat: Seat | null;
+  text: string;
+  at: number;
+}
+
+export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'replaced' | 'outdated';
+
+const ERROR_TEXT: Record<string, string> = {
+  room_not_found: 'No room has that code. Check it with the host.',
+  room_full: 'That room is full.',
+  seat_taken: 'Someone else took that seat.',
+  not_ready: 'Everyone seated needs to be ready first.',
+  not_host: 'Only the host can do that.',
+  rate_limited: 'Slow down a little — too many messages.',
+  chat_rate_limited: 'You are sending messages too quickly.',
+  server_full: 'The server is full right now. Try again in a minute.',
+  bad_config: 'The server did not accept those rules.',
+  rejected: 'That move is not allowed right now.',
+};
+
+export class OnlineClient {
+  readonly state = signal<ConnState>('connecting');
+  readonly room = signal<RoomInfo | null>(null);
+  readonly chat = signal<ChatLine[]>([]);
+  readonly error = signal<string | null>(null);
+  readonly name = signal('');
+  private ws: WebSocket | null = null;
+  private retry = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private gameListeners = new Set<(u: GameUpdate) => void>();
+  private lastGame: GameUpdate | null = null;
+  private outbox: ClientMessage[] = [];
+  private greeted = false;
+  private closedByUser = false;
+  readonly latency = signal<number | null>(null);
+
+  constructor(
+    private profile: { name: string; avatar: string },
+    private url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+  ) {
+    this.connect();
+    document.addEventListener('visibilitychange', this.onVisible);
+  }
+
+  private onVisible = () => {
+    if (document.visibilityState === 'visible') {
+      if (this.state.value === 'reconnecting' && this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+        this.connect();
+      } else if (this.state.value === 'open' && this.room.value?.phase === 'playing') this.send({ t: 'resync' });
+    }
+  };
+
+  private connect(): void {
+    this.greeted = false;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => {
+      const token = localStorage.getItem(TOKEN_KEY) ?? undefined;
+      ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) } satisfies ClientMessage));
+    };
+    ws.onmessage = (ev) => {
+      let m: ServerMessage;
+      try {
+        m = JSON.parse(String(ev.data)) as ServerMessage;
+      } catch {
+        return;
+      }
+      this.handle(m);
+    };
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.pingTimer) clearInterval(this.pingTimer);
+      if (this.closedByUser) return;
+      if (ev.code === 4000) {
+        this.state.value = 'outdated';
+        return;
+      }
+      if (ev.code === 4001) {
+        this.state.value = 'replaced';
+        return;
+      }
+      this.scheduleReconnect();
+    };
+  }
+
+  private scheduleReconnect(): void {
+    this.state.value = 'reconnecting';
+    const delay = Math.min(15000, 500 * 2 ** this.retry) * (0.75 + Math.random() * 0.5);
+    this.retry++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.connect();
+    }, delay);
+  }
+
+  private handle(m: ServerMessage): void {
+    switch (m.t) {
+      case 'welcome':
+        localStorage.setItem(TOKEN_KEY, m.token);
+        this.name.value = m.name;
+        this.greeted = true;
+        this.retry = 0;
+        this.state.value = 'open';
+        for (const q of this.outbox.splice(0)) this.send(q);
+        if (this.pingTimer) clearInterval(this.pingTimer);
+        this.pingTimer = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 15000);
+        break;
+      case 'room':
+        this.room.value = m.room;
+        if (!m.room) this.lastGame = null;
+        if (m.room) rememberRoom(m.room.code);
+        else forgetRoom();
+        break;
+      case 'game':
+        this.lastGame = m.update;
+        for (const l of this.gameListeners) l(m.update);
+        break;
+      case 'chat':
+        this.chat.value = [...this.chat.value.slice(-99), { from: m.from, seat: m.seat, text: m.text, at: m.at }];
+        break;
+      case 'pong':
+        this.latency.value = Math.round(performance.now() - m.at);
+        break;
+      case 'error':
+        if (m.code === 'session_replaced') this.state.value = 'replaced';
+        this.error.value = ERROR_TEXT[m.code] ?? m.message;
+        setTimeout(() => {
+          if (this.error.value === (ERROR_TEXT[m.code] ?? m.message)) this.error.value = null;
+        }, 5000);
+        break;
+    }
+  }
+
+  send(m: ClientMessage): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && (this.greeted || m.t === 'hello' || m.t === 'ping')) this.ws.send(JSON.stringify(m));
+    else if (m.t !== 'ping') this.outbox.push(m);
+  }
+
+  createRoom(config: RulesetConfig, timing?: TimingConfig): void {
+    this.send({ t: 'createRoom', config, ...(timing ? { timing } : {}) });
+  }
+  joinRoom(code: string): void {
+    this.send({ t: 'joinRoom', code: code.trim() });
+  }
+  leaveRoom(): void {
+    this.send({ t: 'leaveRoom' });
+    // drop the room locally at once, so nothing routes back to a table we are leaving
+    this.room.value = null;
+    this.lastGame = null;
+    forgetRoom();
+  }
+
+  /** The running match as a transport (valid while the room is playing). */
+  match(): MatchTransport {
+    const self = this;
+    return {
+      kind: 'online',
+      subscribe(fn) {
+        self.gameListeners.add(fn);
+        if (self.lastGame) fn({ ...self.lastGame, snapshot: true, events: [] });
+        return () => self.gameListeners.delete(fn);
+      },
+      submit(decisionId: string, action: Action) {
+        self.send({ t: 'action', decisionId, action });
+      },
+      resync() {
+        self.send({ t: 'resync' });
+      },
+      close() {
+        /* the connection outlives a single match */
+      },
+    };
+  }
+
+  close(): void {
+    this.closedByUser = true;
+    document.removeEventListener('visibilitychange', this.onVisible);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.ws?.close(1000);
+    this.state.value = 'closed';
+  }
+}

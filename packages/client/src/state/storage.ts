@@ -1,0 +1,38 @@
+/**
+ * Browser storage keys, in one place. Earlier builds used a "jade-lantern:" prefix; the first
+ * import carries any of those values over (settings, a saved game, an online seat) and drops them.
+ */
+export const KEYS = {
+  settings: 'mahjong:settings:v1',
+  save: 'mahjong:save:v1',
+  token: 'mahjong:token',
+  room: 'mahjong:room',
+  /** sessionStorage: a room code from an invite link, waiting for the online screen. */
+  join: 'mahjong:join',
+  /** Lessons finished. */
+  lessons: 'mahjong:lessons:v1',
+} as const;
+
+const OLD = 'jade-lantern:';
+
+function migrate(store: Storage | undefined): void {
+  if (!store) return;
+  try {
+    const old: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (k?.startsWith(OLD)) old.push(k);
+    }
+    for (const k of old) {
+      const next = `mahjong:${k.slice(OLD.length)}`;
+      const v = store.getItem(k);
+      if (v !== null && store.getItem(next) === null) store.setItem(next, v);
+      store.removeItem(k);
+    }
+  } catch {
+    /* storage unavailable (private mode): nothing to carry over */
+  }
+}
+
+migrate(typeof localStorage === 'undefined' ? undefined : localStorage);
+migrate(typeof sessionStorage === 'undefined' ? undefined : sessionStorage);

@@ -1,0 +1,115 @@
+import type { Suit, TileId } from '../tiles.ts';
+import type { GameState } from './state.ts';
+import type {
+  CoreRules,
+  HandResult,
+  Meld,
+  OptionDef,
+  OptionValue,
+  Seat,
+  Standing,
+  Transfer,
+  VariantId,
+  WinEvaluation,
+} from './types.ts';
+
+/** Everything a variant needs to judge and score a winning hand. */
+export interface WinContext {
+  seat: Seat;
+  /** The winning tile. */
+  tile: TileId;
+  tsumo: boolean;
+  from: Seat | null;
+  /** Concealed tiles including the winning tile. */
+  concealed: TileId[];
+  melds: Meld[];
+  flowers: TileId[];
+  seatWind: number;
+  roundWind: number;
+  isDealer: boolean;
+  riichi: boolean;
+  doubleRiichi: boolean;
+  ippatsu: boolean;
+  /** Won on a replacement tile after a kan. */
+  rinshan: boolean;
+  /** Won on a flower replacement tile. */
+  flowerReplacement: boolean;
+  /** Robbed a kan. */
+  chankan: boolean;
+  /** Self-drawn on the last live tile. */
+  haitei: boolean;
+  /** Won on the very last discard. */
+  houtei: boolean;
+  /** Won on a discard made right after the discarder's kan. */
+  afterKanDiscard: boolean;
+  /** The discarder's kan payments transfer on such a win (Sichuan). */
+  tenhou: boolean;
+  chiihou: boolean;
+  /** Ron before the winner's own first draw with no calls. */
+  renhou: boolean;
+  doraIndicators: TileId[];
+  uraIndicators: TileId[];
+  missingSuit: Suit | null;
+  /** Number of wins already scored this hand (bloody battle). */
+  priorWins: number;
+}
+
+export interface WinSettlement {
+  seat: Seat;
+  from: Seat | null;
+  tsumo: boolean;
+  evaluation: WinEvaluation;
+}
+
+export interface DrawSettlement {
+  transfers: Transfer[];
+  notes: { seat: Seat | null; text: string }[];
+  tenpai: Seat[];
+  /** Seats whose hands are shown. */
+  reveal: Seat[];
+  dealerRepeats: boolean;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  description: string;
+  opts: Record<string, OptionValue>;
+}
+
+export interface Variant {
+  id: VariantId;
+  name: string;
+  /** Native-script name, e.g. 立直麻雀. */
+  native: string;
+  tagline: string;
+  description: string;
+  optionDefs: OptionDef[];
+  presets: Preset[];
+  /** Unit label for headline scores ("pts"). */
+  pointsLabel: string;
+  coreRules(opts: Record<string, OptionValue>): CoreRules;
+
+  /** Score a hand. Returns null when the tiles are not a complete hand. */
+  evaluate(game: GameState, ctx: WinContext): WinEvaluation | null;
+
+  /** Payments for each win. `index`/`count` locate this win among simultaneous wins on one discard. */
+  winTransfers(game: GameState, win: WinSettlement, index: number, count: number): Transfer[];
+
+  /** Exhaustive draw settlement. */
+  exhaustiveDraw(game: GameState): DrawSettlement;
+
+  /** Immediate kan payments (Sichuan "wind and rain"). */
+  kanTransfers?(game: GameState, seat: Seat, meld: Meld): Transfer[];
+
+  /**
+   * Advance round/dealer/honba after a hand and decide whether the game is over.
+   * Mutates game.dealer/roundWind/handNumber/honba/pot.
+   */
+  advance(game: GameState, result: HandResult): { over: boolean };
+
+  standings(game: GameState): Standing[];
+
+  /** Human-readable hand label, e.g. "East 1", "Hand 5". */
+  handLabel(game: { roundWind: number; handNumber: number; handsPlayed: number }): string;
+}

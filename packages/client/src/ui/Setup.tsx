@@ -1,0 +1,253 @@
+import { useState } from 'preact/hooks';
+import { defaultsOf, VARIANT_LIST, type OptionDef, type VariantId } from '@mahjong/engine';
+import { PERSONAS, persona } from '@mahjong/ai';
+import { BACKDROP, portrait } from './art.ts';
+import { go, returnTo, rulesPage, session } from '../state/app.ts';
+import { settings, updateSettings } from '../state/settings.ts';
+import { LocalMatch, clearSave } from '../net/local.ts';
+import { GameSession } from '../state/session.ts';
+
+type Opts = Record<string, boolean | number | string>;
+
+const SEAT_NAMES = ['Right', 'Across', 'Left'];
+
+export function presetOf(variantId: VariantId, opts: Opts): string | null {
+  const v = VARIANT_LIST.find((x) => x.id === variantId)!;
+  const defaults = defaultsOf(v);
+  for (const p of v.presets) {
+    const want = { ...defaults, ...p.opts };
+    if (Object.keys(want).every((k) => want[k] === (opts[k] ?? defaults[k]))) return p.id;
+  }
+  return null;
+}
+
+export function OptionControl({ def, value, onChange, disabled }: { def: OptionDef; value: boolean | number | string; onChange: (v: boolean | number | string) => void; disabled?: boolean }) {
+  if (def.type === 'bool') {
+    return (
+      <label class="switch">
+        <input type="checkbox" checked={!!value} disabled={disabled} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
+        <span class="text">
+          <b>{def.label}</b>
+          {def.description ? <small>{def.description}</small> : null}
+        </span>
+      </label>
+    );
+  }
+  const choices = def.choices ?? [];
+  return (
+    <label class="option-select">
+      <span>{def.label}</span>
+      <select
+        class="input"
+        disabled={disabled}
+        value={String(value)}
+        onChange={(e) => {
+          const raw = (e.target as HTMLSelectElement).value;
+          const c = choices.find((x) => String(x.value) === raw);
+          if (c) onChange(c.value);
+        }}
+      >
+        {choices.map((c) => (
+          <option key={String(c.value)} value={String(c.value)}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      {def.description ? <small>{def.description}</small> : null}
+    </label>
+  );
+}
+
+export function RulesetEditor({
+  variant,
+  opts,
+  onVariant,
+  onOpts,
+  disabled,
+}: {
+  variant: VariantId;
+  opts: Opts;
+  onVariant: (v: VariantId) => void;
+  onOpts: (o: Opts) => void;
+  disabled?: boolean;
+}) {
+  const v = VARIANT_LIST.find((x) => x.id === variant)!;
+  const defaults = defaultsOf(v);
+  const full = { ...defaults, ...opts };
+  const preset = presetOf(variant, opts);
+  const presetInfo = v.presets.find((p) => p.id === preset);
+  const primary = v.optionDefs.filter((d) => d.key === 'length' || d.key === 'hands');
+  const rest = v.optionDefs.filter((d) => !primary.includes(d));
+  return (
+    <>
+      <section>
+        <h3>
+          {v.name} <span style={{ fontFamily: 'var(--display)', color: 'var(--ivory-3)', fontWeight: 500 }}>{v.native}</span>
+        </h3>
+        <p class="lede">{v.description}</p>
+        <p class="preset-note">
+          <button
+            class="link"
+            onClick={() => {
+              rulesPage.value = variant;
+              returnTo.value = 'setup';
+              go('rules');
+            }}
+          >
+            Read the {v.name} rules
+          </button>
+        </p>
+      </section>
+      <section>
+        <h3>Table rules</h3>
+        <div class="segmented" role="group" aria-label="Presets">
+          {v.presets.map((p) => (
+            <button key={p.id} aria-pressed={preset === p.id} disabled={disabled} onClick={() => onOpts({ ...p.opts })}>
+              {p.name}
+            </button>
+          ))}
+          {preset === null ? <button aria-pressed="true">Custom</button> : null}
+        </div>
+        <p class="preset-note">{presetInfo ? presetInfo.description : 'Your own combination of rules.'}</p>
+      </section>
+      {primary.length ? (
+        <div class="options-grid">
+          {primary.map((d) => (
+            <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
+          ))}
+        </div>
+      ) : null}
+      <details class="more">
+        <summary>All {rest.length} rule options</summary>
+        <div class="options-grid">
+          {rest.map((d) => (
+            <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
+          ))}
+        </div>
+      </details>
+    </>
+  );
+  void onVariant;
+}
+
+export function VariantList({ variant, onPick, disabled }: { variant: VariantId; onPick: (v: VariantId) => void; disabled?: boolean }) {
+  return (
+    <div class="ruleset-list" role="group" aria-label="Rulesets">
+      {VARIANT_LIST.map((v) => (
+        <button key={v.id} aria-pressed={variant === v.id} disabled={disabled} onClick={() => onPick(v.id)}>
+          <span class="glyph" aria-hidden="true">
+            {v.native.slice(0, 4)}
+          </span>
+          <b>{v.name}</b>
+          <small>{v.tagline}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Skill({ value }: { value: number }) {
+  const n = Math.round(value * 5);
+  return (
+    <span class="skill-dots" aria-label={`Skill ${n} of 5`}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <i key={i} class={i < n ? 'on' : ''} />
+      ))}
+    </span>
+  );
+}
+
+export function Setup() {
+  const s = settings.value;
+  const [variant, setVariant] = useState<VariantId>((s.lastVariant as VariantId) || 'riichi');
+  const [allOpts, setAllOpts] = useState<Record<string, Opts>>(s.lastOpts ?? {});
+  const [opponents, setOpponents] = useState<string[]>(s.lastOpponents?.length === 3 ? s.lastOpponents : ['fox', 'tiger', 'crane']);
+  const [editing, setEditing] = useState<number | null>(null);
+  const opts = allOpts[variant] ?? {};
+
+  const start = () => {
+    updateSettings({ lastVariant: variant, lastOpts: allOpts, lastOpponents: opponents });
+    clearSave();
+    const m = LocalMatch.start({
+      config: { variant, opts },
+      me: { name: s.name || 'You', avatar: s.avatar },
+      opponents,
+      speed: s.speed,
+    });
+    session.value = new GameSession(m, [
+      { name: 'You', avatar: s.avatar, kind: 'human', connected: true, you: true },
+      ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
+    ]);
+    go('game');
+  };
+
+  return (
+    <div class="sheet-screen">
+      <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
+      <div class="sheet plaque" role="dialog" aria-labelledby="setup-title">
+        <div class="sheet-head">
+          <h2 id="setup-title">New game</h2>
+          <span class="spacer" />
+          <button class="btn quiet small" onClick={() => go('title')}>
+            Back
+          </button>
+        </div>
+        <div class="sheet-body">
+          <div class="setup-grid">
+            <VariantList variant={variant} onPick={setVariant} />
+            <div class="setup-detail">
+              <RulesetEditor variant={variant} opts={opts} onVariant={setVariant} onOpts={(o) => setAllOpts({ ...allOpts, [variant]: o })} />
+              <section>
+                <h3>Opponents</h3>
+                <div class="opponents">
+                  {opponents.map((p, i) => {
+                    const per = persona(p);
+                    return (
+                      <button key={i} class="opponent" aria-expanded={editing === i} onClick={() => setEditing(editing === i ? null : i)}>
+                        <img src={portrait(p)} alt="" />
+                        <span class="seat-label">{SEAT_NAMES[i]}</span>
+                        <b>{per.name}</b>
+                        <small>
+                          {per.title} <Skill value={per.skill} />
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+                {editing !== null ? (
+                  <div class="persona-strip" role="group" aria-label={`Choose the ${SEAT_NAMES[editing]!.toLowerCase()} opponent`}>
+                    {PERSONAS.map((p) => (
+                      <button
+                        key={p.id}
+                        class="persona-chip"
+                        aria-pressed={opponents[editing] === p.id}
+                        disabled={opponents.includes(p.id) && opponents[editing] !== p.id}
+                        title={p.blurb}
+                        onClick={() => {
+                          const next = opponents.slice();
+                          next[editing] = p.id;
+                          setOpponents(next);
+                          setEditing(null);
+                        }}
+                      >
+                        <img src={portrait(p.id)} alt="" />
+                        {p.name.split(' ').slice(-1)[0]}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {editing !== null ? <p class="preset-note">{persona(opponents[editing]!).blurb}</p> : null}
+              </section>
+            </div>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <span class="note">Your game saves as you play. You can leave and continue later.</span>
+          <button class="btn primary" onClick={start}>
+            Start game
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

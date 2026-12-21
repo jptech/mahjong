@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/
+.playwright-mcp/
+scripts/art/logs/
+*.log
+.DS_Store

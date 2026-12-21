@@ -1,0 +1,910 @@
+/**
+ * Online lobby: sessions, rooms, seats and one MatchHost per running room. Transport-independent:
+ * main.ts/server.ts adapt Bun WebSockets to `Transport`; tests drive it directly with a fake clock.
+ *
+ * ── Message flow (client → server ⇒ server → client) ──────────────────────────────────────────
+ * Every frame is one JSON object (types in @mahjong/protocol). Failures are answered with
+ * `{t:'error', code, message}` (`ErrorCode` in protocol) and leave state unchanged.
+ *
+ * 1. Open ws(s)://<host>/ws and send `hello {protocol: PROTOCOL_VERSION, name, avatar, token?}`
+ *    ⇒ `welcome {protocol, token, name, serverTime}`. Keep the token (e.g. localStorage) and send
+ *      it in every later hello. An unknown/expired token yields a NEW token — always store the one
+ *      from welcome. `name` is the cleaned display name.
+ *    ⇒ `room {room}`: the room this session is in, or `room: null`.
+ *    ⇒ if that room has a match: one `game {update}` with `update.snapshot === true` (your seat's
+ *      view while you hold a seat in the running match; the spectator view otherwise, and after
+ *      the match has finished).
+ *    Wrong protocol ⇒ error bad_protocol, then the socket is closed (4000). Any message other
+ *    than hello/ping before hello ⇒ error hello_required.
+ * 2. Lobby (room.phase 'lobby' or 'finished'):
+ *      createRoom {config, timing?} ⇒ room   (you are host, seated at 0, other seats open)
+ *      joinRoom {code}              ⇒ room   (you join as a spectator; code is case-insensitive;
+ *                                              if a match is running you also get a snapshot)
+ *      takeSeat {seat}              open seats only; moves you if you are already seated
+ *      ready {ready}                seated humans only
+ *      host only: setConfig {config, timing?} (resets everyone's ready flag),
+ *                 setSeat {seat, kind:'bot'|'open', persona?} (a human in that seat is moved to
+ *                 the spectators — this is also how the host can kick or unseat themself),
+ *                 start
+ *      leaveRoom                    ⇒ `room: null` to you
+ *    Every change ⇒ `room {room}` to every member, with `seats[i].you`, `spectators[j].you` and
+ *    `youAreHost` set per recipient. `hostSeat` is -1 when the host is not seated.
+ * 3. start: every seated human except the host must be ready (the host's start implies it); open
+ *    seats become bots. ⇒ `room` (phase 'playing') to everyone, then a stream of `game {update}`
+ *    (seat-redacted for players, spectator view for the rest). Whenever `update.decisionId` is
+ *    non-null, answer with `action {decisionId, action}`; a refusal ⇒ error `rejected` (nothing
+ *    changed — the decision is still pending until its deadline).
+ * 4. Match end ⇒ the final `game` update (view.over, standings), then `room` (phase 'finished',
+ *    all ready flags reset). Seats are kept (players who left are bots now); the host may change
+ *    seats/config and `start` again for a rematch.
+ * Any time after hello: `resync` ⇒ room + snapshot (if a match exists); `chat {text}` ⇒
+ * `chat {from, seat|null, text, at}` to the whole room (including you); `ping {at}` ⇒
+ * `pong {at, serverTime}` (also allowed before hello).
+ *
+ * Disconnects: a dropped socket keeps the session, room membership and seat for the grace period
+ * (default 90 s; the seat shows connected:false). Mid-match the seat is auto-played meanwhile;
+ * reconnecting with the token restores it: welcome → room → snapshot. After the grace period the
+ * session leaves the room (mid-match a bot takes the seat). `leaveRoom` mid-match also hands the
+ * seat to a bot. If the host leaves, host passes to the next seated human (connected first), else
+ * to a spectator. Opening the same token on a second socket closes the first one (error
+ * session_replaced, close code 4001). Flooding closes with 4008; a full server closes with 1013.
+ * Empty rooms are deleted shortly after the last member leaves.
+ */
+import { persona as personaById } from '@mahjong/ai';
+import type { RulesetConfig, Seat } from '@mahjong/engine';
+import {
+  DEFAULT_PACING,
+  MatchHost,
+  realScheduler,
+  type HostOptions,
+  type Pacing,
+  type Recipient,
+  type Scheduler,
+  type SeatSetup,
+} from '@mahjong/host';
+import {
+  cleanName,
+  DEFAULT_TIMING,
+  parseClientMessage,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ErrorCode,
+  type GameUpdate,
+  type RoomInfo,
+  type SeatInfo,
+  type ServerMessage,
+  type TimingConfig,
+} from '@mahjong/protocol';
+import type { MatchStore, PersistedMember, PersistedRoom } from './persist.ts';
+import {
+  cleanAvatar,
+  cleanChat,
+  errText,
+  isPersona,
+  newToken,
+  normalizeCode,
+  pickPersona,
+  randomCode,
+  safeScheduler,
+  sanitizeConfig,
+  TokenBucket,
+} from './util.ts';
+
+/** How the lobby talks to one connection. */
+export interface Transport {
+  send(msg: ServerMessage): void;
+  close(code: number, reason: string): void;
+}
+
+export interface RateConfig {
+  perSecond: number;
+  burst: number;
+}
+
+export interface LobbyOptions {
+  scheduler?: Scheduler;
+  /** Bot pacing for matches. */
+  pacing?: Pacing;
+  /** How long a disconnected member keeps their seat / room membership (ms). */
+  graceMs?: number;
+  /** Delay before an empty room is deleted (ms). */
+  emptyRoomMs?: number;
+  /** How long a disconnected session outside any room stays resumable (ms). */
+  sessionTtlMs?: number;
+  maxRooms?: number;
+  maxConnections?: number;
+  maxSessions?: number;
+  /** Seated + spectating members per room. */
+  maxMembersPerRoom?: number;
+  /** Per-connection message budget. */
+  rate?: RateConfig;
+  /** Per-session chat budget. */
+  chatRate?: RateConfig;
+  /** Dropped (rate-limited) messages tolerated before the connection is closed. */
+  maxDropped?: number;
+  /** Where running matches are persisted; null/undefined disables persistence. */
+  store?: MatchStore | null;
+  /** Debounce for persisting a changed match (ms). */
+  persistDebounceMs?: number;
+  /** Match seed generator (tests); random when absent. */
+  seed?: () => string;
+  log?: (msg: string) => void;
+}
+
+/** Close codes used by the lobby. */
+export const CLOSE = {
+  badProtocol: 4000,
+  replaced: 4001,
+  rateLimit: 4008,
+  serverFull: 1013,
+} as const;
+
+/** Persona used to auto-play a disconnected human (before the grace period runs out). */
+const AUTOPLAY_PERSONA = 'owl';
+const MAX_CHAT = 200;
+
+type Phase = RoomInfo['phase'];
+
+type RoomSeat = { kind: 'human'; session: Session; ready: boolean } | { kind: 'bot'; persona: string } | { kind: 'open' };
+
+/** One WebSocket connection. */
+export class Client {
+  session: Session | null = null;
+  closed = false;
+  dropped = 0;
+  lastRateError = -Infinity;
+  constructor(
+    readonly id: number,
+    readonly transport: Transport,
+    readonly bucket: TokenBucket,
+  ) {}
+}
+
+/** A player identity that survives reconnects (identified by its token). */
+export class Session {
+  client: Client | null = null;
+  room: Room | null = null;
+  graceTimer: unknown = null;
+  expiryTimer: unknown = null;
+  /** Snapshot updates delivered (used to avoid duplicate snapshots on reconnect). */
+  snapshots = 0;
+  constructor(
+    readonly token: string,
+    public name: string,
+    public avatar: string,
+    readonly chat: TokenBucket,
+  ) {}
+}
+
+export class Room {
+  phase: Phase = 'lobby';
+  readonly seats: RoomSeat[] = [{ kind: 'open' }, { kind: 'open' }, { kind: 'open' }, { kind: 'open' }];
+  /** Everyone in the room, seated or not, in join order. */
+  readonly members = new Set<Session>();
+  host: Session | null = null;
+  match: MatchHost | null = null;
+  deleteTimer: unknown = null;
+  persistTimer: unknown = null;
+
+  constructor(
+    readonly code: string,
+    public config: RulesetConfig,
+    public timing: TimingConfig,
+  ) {}
+
+  seatOf(s: Session): number {
+    return this.seats.findIndex((x) => x.kind === 'human' && x.session === s);
+  }
+
+  personas(): string[] {
+    return this.seats.flatMap((x) => (x.kind === 'bot' ? [x.persona] : []));
+  }
+
+  spectators(): Session[] {
+    return [...this.members].filter((s) => this.seatOf(s) < 0);
+  }
+}
+
+class LobbyError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const fail = (code: ErrorCode, message: string): never => {
+  throw new LobbyError(code, message);
+};
+
+export class Lobby {
+  /** Timer source for everything, including matches; callbacks that throw are logged, not fatal. */
+  private readonly sched: Scheduler;
+  private readonly log: (msg: string) => void;
+  private readonly o: Required<Omit<LobbyOptions, 'store' | 'seed' | 'log' | 'scheduler'>>;
+  private readonly store: MatchStore | null;
+  private readonly rooms = new Map<string, Room>();
+  private readonly sessions = new Map<string, Session>();
+  private readonly clients = new Set<Client>();
+  private nextClientId = 1;
+
+  constructor(private readonly opts: LobbyOptions = {}) {
+    this.log = opts.log ?? ((m) => console.log(`[lobby] ${m}`));
+    this.sched = safeScheduler(opts.scheduler ?? realScheduler, this.log);
+    this.store = opts.store ?? null;
+    this.o = {
+      pacing: opts.pacing ?? DEFAULT_PACING,
+      graceMs: opts.graceMs ?? 90_000,
+      emptyRoomMs: opts.emptyRoomMs ?? 30_000,
+      sessionTtlMs: opts.sessionTtlMs ?? 30 * 60_000,
+      maxRooms: opts.maxRooms ?? 1000,
+      maxConnections: opts.maxConnections ?? 5000,
+      maxSessions: opts.maxSessions ?? 20_000,
+      maxMembersPerRoom: opts.maxMembersPerRoom ?? 16,
+      rate: opts.rate ?? { perSecond: 20, burst: 40 },
+      chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 5 },
+      maxDropped: opts.maxDropped ?? 200,
+      persistDebounceMs: opts.persistDebounceMs ?? 2000,
+    };
+  }
+
+  // ───────────────────────────── transport entry points ─────────────────────────────
+
+  get connectionCount(): number {
+    return this.clients.size;
+  }
+
+  get canAccept(): boolean {
+    return this.clients.size < this.o.maxConnections;
+  }
+
+  /** A new connection opened. */
+  connect(transport: Transport): Client {
+    const client = new Client(this.nextClientId++, transport, new TokenBucket(this.o.rate.perSecond, this.o.rate.burst, () => this.sched.now()));
+    if (!this.canAccept) {
+      client.closed = true;
+      this.sendRaw(client, { t: 'error', code: 'server_full', message: 'server is full, try again later' });
+      this.safeClose(client, CLOSE.serverFull, 'server full');
+      return client;
+    }
+    this.clients.add(client);
+    return client;
+  }
+
+  /** A frame arrived. `raw` is the text frame (or an already-parsed object in tests). */
+  receive(client: Client, raw: unknown): void {
+    if (client.closed) return;
+    try {
+      if (!client.bucket.take()) {
+        client.dropped++;
+        const now = this.sched.now();
+        if (now - client.lastRateError >= 1000) {
+          client.lastRateError = now;
+          this.sendRaw(client, { t: 'error', code: 'rate_limited', message: 'too many messages' });
+        }
+        if (client.dropped > this.o.maxDropped) {
+          this.log(`client ${client.id}: closing for flooding`);
+          this.safeClose(client, CLOSE.rateLimit, 'rate limit');
+        }
+        return;
+      }
+      const msg = parseClientMessage(raw);
+      if (!msg) {
+        this.sendRaw(client, { t: 'error', code: 'bad_message', message: 'malformed or invalid message' });
+        return;
+      }
+      this.dispatch(client, msg);
+    } catch (e) {
+      if (e instanceof LobbyError) {
+        this.sendRaw(client, { t: 'error', code: e.code, message: e.message });
+      } else {
+        this.log(`client ${client.id}: handler error: ${errText(e)}`);
+        this.sendRaw(client, { t: 'error', code: 'internal', message: 'internal server error' });
+      }
+    }
+  }
+
+  /** The connection closed. */
+  disconnect(client: Client): void {
+    try {
+      client.closed = true;
+      this.clients.delete(client);
+      const s = client.session;
+      client.session = null;
+      if (!s || s.client !== client) return;
+      s.client = null;
+      const room = s.room;
+      if (!room) {
+        this.scheduleExpiry(s);
+        return;
+      }
+      const seat = room.seatOf(s);
+      if (seat >= 0 && room.phase === 'playing' && room.match) room.match.setConnected(seat, false);
+      this.clearTimer(s.graceTimer);
+      s.graceTimer = this.sched.setTimeout(() => this.graceExpired(s), this.o.graceMs);
+      this.broadcastRoom(room);
+    } catch (e) {
+      this.log(`disconnect error: ${errText(e)}`);
+    }
+  }
+
+  // ───────────────────────────── inspection / lifecycle ─────────────────────────────
+
+  stats(): { rooms: number; playing: number; connections: number; sessions: number } {
+    let playing = 0;
+    for (const r of this.rooms.values()) if (r.phase === 'playing') playing++;
+    return { rooms: this.rooms.size, playing, connections: this.clients.size, sessions: this.sessions.size };
+  }
+
+  room(code: string): Room | undefined {
+    return this.rooms.get(normalizeCode(code));
+  }
+
+  session(token: string): Session | undefined {
+    return this.sessions.get(token);
+  }
+
+  /** Persist running matches now: those with unsaved changes, or all of them with `force`. */
+  flushAll(force = false): void {
+    for (const room of this.rooms.values()) {
+      if (!force && room.persistTimer === null) continue;
+      this.clearTimer(room.persistTimer);
+      room.persistTimer = null;
+      this.persistNow(room);
+    }
+  }
+
+  /** Stop all matches and timers (tests, shutdown). Does not touch persisted files. */
+  dispose(): void {
+    for (const room of this.rooms.values()) {
+      room.match?.dispose();
+      this.clearTimer(room.deleteTimer);
+      this.clearTimer(room.persistTimer);
+    }
+    for (const s of this.sessions.values()) {
+      this.clearTimer(s.graceTimer);
+      this.clearTimer(s.expiryTimer);
+    }
+    this.rooms.clear();
+    this.sessions.clear();
+  }
+
+  /** Restore persisted matches (call once at startup). Returns the number of rooms restored. */
+  restore(): number {
+    if (!this.store) return 0;
+    let n = 0;
+    for (const data of this.store.loadAll()) {
+      try {
+        if (this.restoreRoom(data)) n++;
+      } catch (e) {
+        this.log(`could not restore room ${data.code}: ${errText(e)}`);
+      }
+    }
+    return n;
+  }
+
+  // ───────────────────────────── dispatch ─────────────────────────────
+
+  private dispatch(client: Client, msg: ClientMessage): void {
+    if (msg.t === 'ping') {
+      this.sendRaw(client, { t: 'pong', at: msg.at, serverTime: this.sched.now() });
+      return;
+    }
+    if (msg.t === 'hello') {
+      this.hello(client, msg);
+      return;
+    }
+    const s = client.session;
+    if (!s) return fail('hello_required', 'send hello first');
+    switch (msg.t) {
+      case 'createRoom':
+        return this.createRoom(s, msg.config, msg.timing);
+      case 'joinRoom':
+        return this.joinRoom(s, msg.code);
+      case 'leaveRoom':
+        if (s.room) this.leave(s);
+        else this.send(s, { t: 'room', room: null });
+        return;
+      case 'setConfig':
+        return this.setConfig(s, msg.config, msg.timing);
+      case 'setSeat':
+        return this.setSeat(s, msg.seat, msg.kind, msg.persona);
+      case 'takeSeat':
+        return this.takeSeat(s, msg.seat);
+      case 'ready':
+        return this.setReady(s, msg.ready);
+      case 'start':
+        return this.start(s);
+      case 'action':
+        return this.action(s, msg.decisionId, msg.action);
+      case 'resync':
+        return this.resync(s);
+      case 'chat':
+        return this.chat(s, msg.text);
+    }
+  }
+
+  private hello(client: Client, msg: Extract<ClientMessage, { t: 'hello' }>): void {
+    if (client.session) return fail('already_greeted', 'hello was already received on this connection');
+    if (msg.protocol !== PROTOCOL_VERSION) {
+      this.sendRaw(client, { t: 'error', code: 'bad_protocol', message: `server speaks protocol ${PROTOCOL_VERSION}; please reload` });
+      this.safeClose(client, CLOSE.badProtocol, 'protocol mismatch');
+      return;
+    }
+    const name = cleanName(msg.name);
+    const avatar = cleanAvatar(msg.avatar);
+    let s = msg.token ? this.sessions.get(msg.token) : undefined;
+    if (s) {
+      const old = s.client;
+      if (old && old !== client) {
+        old.session = null;
+        s.client = null;
+        this.sendRaw(old, { t: 'error', code: 'session_replaced', message: 'this session was opened on another connection' });
+        this.safeClose(old, CLOSE.replaced, 'replaced');
+      }
+      this.clearTimer(s.graceTimer);
+      this.clearTimer(s.expiryTimer);
+      s.graceTimer = s.expiryTimer = null;
+      // Names are fixed while playing (the match shows the name it started with).
+      if (!(s.room?.phase === 'playing' && s.room.seatOf(s) >= 0)) {
+        s.name = name;
+        s.avatar = avatar;
+      }
+    } else {
+      if (this.sessions.size >= this.o.maxSessions) {
+        this.sendRaw(client, { t: 'error', code: 'server_full', message: 'server is full, try again later' });
+        this.safeClose(client, CLOSE.serverFull, 'server full');
+        return;
+      }
+      s = this.newSession(newToken(), name, avatar);
+    }
+    s.client = client;
+    client.session = s;
+    this.send(s, { t: 'welcome', protocol: PROTOCOL_VERSION, token: s.token, name: s.name, serverTime: this.sched.now() });
+    const room = s.room;
+    if (!room) {
+      this.send(s, { t: 'room', room: null });
+      return;
+    }
+    this.broadcastRoom(room);
+    this.sendSnapshot(s, room);
+  }
+
+  private createRoom(s: Session, config: RulesetConfig, timing: TimingConfig | undefined): void {
+    if (this.rooms.size >= this.o.maxRooms) return fail('server_full', 'too many rooms, try again later');
+    const cfg = sanitizeConfig(config) ?? fail('bad_config', `unknown variant ${String(config.variant)}`);
+    if (s.room) this.leave(s);
+    let code = randomCode();
+    while (this.rooms.has(code)) code = randomCode();
+    const room = new Room(code, cfg, { ...(timing ?? DEFAULT_TIMING) });
+    this.rooms.set(code, room);
+    room.members.add(s);
+    room.seats[0] = { kind: 'human', session: s, ready: false };
+    room.host = s;
+    s.room = room;
+    this.log(`room ${code} created (${cfg.variant})`);
+    this.broadcastRoom(room);
+  }
+
+  private joinRoom(s: Session, input: string): void {
+    const room = this.rooms.get(normalizeCode(input)) ?? fail('room_not_found', 'no room with that code');
+    if (s.room === room) {
+      this.resync(s);
+      return;
+    }
+    if (room.members.size >= this.o.maxMembersPerRoom) return fail('room_full', 'room is full');
+    if (s.room) this.leave(s);
+    room.members.add(s);
+    s.room = room;
+    this.clearTimer(room.deleteTimer);
+    room.deleteTimer = null;
+    room.host ??= s;
+    this.broadcastRoom(room);
+    if (room.match) this.sendSnapshot(s, room);
+    this.persistSoon(room);
+  }
+
+  private setConfig(s: Session, config: RulesetConfig, timing: TimingConfig | undefined): void {
+    const room = this.requireHost(s);
+    this.requireLobby(room);
+    room.config = sanitizeConfig(config) ?? fail('bad_config', `unknown variant ${String(config.variant)}`);
+    if (timing) room.timing = { ...timing };
+    for (const x of room.seats) if (x.kind === 'human') x.ready = false;
+    this.broadcastRoom(room);
+  }
+
+  private setSeat(s: Session, seat: Seat, kind: 'bot' | 'open', persona: string | undefined): void {
+    const room = this.requireHost(s);
+    this.requireLobby(room);
+    if (kind === 'bot') {
+      if (persona !== undefined && !isPersona(persona)) return fail('bad_persona', `unknown persona ${persona}`);
+      const others = room.seats.flatMap((x, i) => (x.kind === 'bot' && i !== seat ? [x.persona] : []));
+      room.seats[seat] = { kind: 'bot', persona: persona ?? pickPersona(others) };
+    } else {
+      room.seats[seat] = { kind: 'open' };
+    }
+    // a human who sat there (possibly the host) is now a spectator: still a member
+    this.broadcastRoom(room);
+  }
+
+  private takeSeat(s: Session, seat: Seat): void {
+    const room = this.requireRoom(s);
+    this.requireLobby(room);
+    const current = room.seatOf(s);
+    if (current === seat) {
+      this.broadcastRoom(room);
+      return;
+    }
+    if (room.seats[seat]?.kind !== 'open') return fail('seat_taken', 'that seat is not open');
+    if (current >= 0) room.seats[current] = { kind: 'open' };
+    room.seats[seat] = { kind: 'human', session: s, ready: false };
+    this.broadcastRoom(room);
+  }
+
+  private setReady(s: Session, ready: boolean): void {
+    const room = this.requireRoom(s);
+    this.requireLobby(room);
+    const seat = room.seats[room.seatOf(s)];
+    if (seat?.kind !== 'human') return fail('not_seated', 'take a seat first');
+    seat.ready = ready;
+    this.broadcastRoom(room);
+  }
+
+  private start(s: Session): void {
+    const room = this.requireHost(s);
+    this.requireLobby(room);
+    const waiting = room.seats.flatMap((x) => (x.kind === 'human' && x.session !== s && !x.ready ? [x.session.name] : []));
+    if (waiting.length) return fail('not_ready', `waiting for ${waiting.join(', ')}`);
+    this.startMatch(room);
+  }
+
+  private action(s: Session, decisionId: string, action: Extract<ClientMessage, { t: 'action' }>['action']): void {
+    const room = this.requireRoom(s);
+    if (room.phase !== 'playing' || !room.match) return fail('bad_phase', 'no match is running');
+    const seat = room.seatOf(s);
+    if (seat < 0) return fail('not_seated', 'spectators cannot act');
+    const res = room.match.submit(seat, decisionId, action);
+    if (!res.ok) fail('rejected', res.error);
+  }
+
+  private resync(s: Session): void {
+    const room = s.room;
+    if (!room) {
+      this.send(s, { t: 'room', room: null });
+      return;
+    }
+    this.send(s, { t: 'room', room: this.roomInfo(room, s) });
+    this.sendSnapshot(s, room);
+  }
+
+  private chat(s: Session, raw: string): void {
+    const room = this.requireRoom(s);
+    if (!s.chat.take()) return fail('chat_rate_limited', 'slow down');
+    const text = cleanChat(raw, MAX_CHAT);
+    if (!text) return fail('bad_message', 'empty chat message');
+    const seat = room.seatOf(s);
+    const msg: ServerMessage = { t: 'chat', from: s.name, seat: seat >= 0 ? seat : null, text, at: this.sched.now() };
+    for (const m of room.members) this.send(m, msg);
+  }
+
+  // ───────────────────────────── rooms & matches ─────────────────────────────
+
+  private requireRoom(s: Session): Room {
+    return s.room ?? fail('not_in_room', 'join a room first');
+  }
+
+  private requireHost(s: Session): Room {
+    const room = this.requireRoom(s);
+    if (room.host !== s) return fail('not_host', 'only the host can do that');
+    return room;
+  }
+
+  private requireLobby(room: Room): void {
+    if (room.phase === 'playing') fail('bad_phase', 'a match is in progress');
+  }
+
+  private newSession(token: string, name: string, avatar: string): Session {
+    const s = new Session(token, name, avatar, new TokenBucket(this.o.chatRate.perSecond, this.o.chatRate.burst, () => this.sched.now()));
+    this.sessions.set(token, s);
+    return s;
+  }
+
+  private matchOptions(room: Room): Omit<HostOptions, 'config' | 'seats' | 'seed' | 'timing'> {
+    return {
+      scheduler: this.sched,
+      pacing: this.o.pacing,
+      send: (to, update) => this.routeGame(room, to, update),
+      onChange: (h) => {
+        if (room.match === h) this.persistSoon(room);
+      },
+      onGameOver: (h) => {
+        if (room.match === h) this.finish(room);
+      },
+      log: (m) => this.log(`room ${room.code}: ${m}`),
+    };
+  }
+
+  private startMatch(room: Room): void {
+    const used = room.personas();
+    room.seats.forEach((x, i) => {
+      if (x.kind !== 'open') return;
+      const p = pickPersona(used);
+      used.push(p);
+      room.seats[i] = { kind: 'bot', persona: p };
+    });
+    const seats: SeatSetup[] = room.seats.map((x) => {
+      if (x.kind === 'human') return { kind: 'human', name: x.session.name, avatar: x.session.avatar, persona: AUTOPLAY_PERSONA };
+      const p = personaById(x.kind === 'bot' ? x.persona : AUTOPLAY_PERSONA);
+      return { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id };
+    });
+    room.match?.dispose();
+    const host = new MatchHost({ config: room.config, seats, seed: this.opts.seed?.(), timing: room.timing, ...this.matchOptions(room) });
+    room.match = host;
+    room.phase = 'playing';
+    room.seats.forEach((x, i) => {
+      if (x.kind === 'human' && x.session.client) host.setConnected(i, true);
+    });
+    this.broadcastRoom(room);
+    try {
+      host.start();
+    } catch (e) {
+      host.dispose();
+      room.match = null;
+      room.phase = 'lobby';
+      this.broadcastRoom(room);
+      throw e;
+    }
+    this.log(`room ${room.code}: match started`);
+    this.persistSoon(room);
+  }
+
+  private finish(room: Room): void {
+    room.phase = 'finished';
+    for (const x of room.seats) if (x.kind === 'human') x.ready = false;
+    this.clearTimer(room.persistTimer);
+    room.persistTimer = null;
+    this.unpersist(room);
+    this.log(`room ${room.code}: match finished`);
+    this.broadcastRoom(room);
+  }
+
+  /** Route a MatchHost update to the session(s) it is for. */
+  private routeGame(room: Room, to: Recipient, update: GameUpdate): void {
+    const msg: ServerMessage = { t: 'game', update };
+    if (to === 'spectator') {
+      for (const m of room.members) if (m.client && room.seatOf(m) < 0) this.send(m, msg);
+      return;
+    }
+    const x = room.seats[to];
+    if (x?.kind !== 'human' || !x.session.client) return;
+    if (update.snapshot) x.session.snapshots++;
+    this.send(x.session, msg);
+  }
+
+  /** Send a snapshot of the room's match to one member (seat view while playing their seat). */
+  private sendSnapshot(s: Session, room: Room): void {
+    const m = room.match;
+    if (!m || !s.client) return;
+    const seat = room.seatOf(s);
+    if (room.phase === 'playing' && seat >= 0) {
+      const before = s.snapshots;
+      m.setConnected(seat, true); // re-plans timers; delivers a snapshot itself if it was away
+      if (s.snapshots === before) this.send(s, { t: 'game', update: m.snapshot(seat) });
+    } else {
+      this.send(s, { t: 'game', update: m.snapshot('spectator') });
+    }
+  }
+
+  /** Hand a seat in the running match to a bot. */
+  private botTakeover(room: Room, seat: Seat): void {
+    const p = personaById(pickPersona(room.personas()));
+    room.seats[seat] = { kind: 'bot', persona: p.id };
+    room.match?.replaceSeat(seat, { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id });
+    this.persistSoon(room);
+  }
+
+  /** Remove a session from its room. */
+  private leave(s: Session): void {
+    const room = s.room;
+    if (!room) return;
+    this.clearTimer(s.graceTimer);
+    s.graceTimer = null;
+    const seat = room.seatOf(s);
+    if (seat >= 0) {
+      if (room.phase === 'playing' && room.match) this.botTakeover(room, seat);
+      else room.seats[seat] = { kind: 'open' };
+    }
+    room.members.delete(s);
+    s.room = null;
+    if (room.host === s) room.host = this.pickHost(room);
+    if (s.client) this.send(s, { t: 'room', room: null });
+    else this.scheduleExpiry(s);
+    if (room.members.size === 0) this.scheduleDelete(room);
+    else this.broadcastRoom(room);
+    this.persistSoon(room);
+  }
+
+  private graceExpired(s: Session): void {
+    s.graceTimer = null;
+    if (s.client || !s.room) return;
+    this.log(`room ${s.room.code}: ${s.name} did not return in time`);
+    this.leave(s);
+  }
+
+  private pickHost(room: Room): Session | null {
+    const seated = room.seats.flatMap((x) => (x.kind === 'human' ? [x.session] : []));
+    const specs = room.spectators();
+    return (
+      seated.find((m) => m.client) ?? seated[0] ?? specs.find((m) => m.client) ?? specs[0] ?? null
+    );
+  }
+
+  private scheduleDelete(room: Room): void {
+    if (room.deleteTimer !== null) return;
+    room.deleteTimer = this.sched.setTimeout(() => {
+      room.deleteTimer = null;
+      if (room.members.size === 0 && this.rooms.get(room.code) === room) this.deleteRoom(room);
+    }, this.o.emptyRoomMs);
+  }
+
+  private deleteRoom(room: Room): void {
+    room.match?.dispose();
+    room.match = null;
+    this.clearTimer(room.persistTimer);
+    room.persistTimer = null;
+    this.rooms.delete(room.code);
+    this.unpersist(room);
+    for (const m of room.members) m.room = null;
+    room.members.clear();
+    this.log(`room ${room.code} deleted`);
+  }
+
+  private scheduleExpiry(s: Session): void {
+    this.clearTimer(s.expiryTimer);
+    s.expiryTimer = this.sched.setTimeout(() => {
+      s.expiryTimer = null;
+      if (!s.client && !s.room && this.sessions.get(s.token) === s) this.sessions.delete(s.token);
+    }, this.o.sessionTtlMs);
+  }
+
+  // ───────────────────────────── room info ─────────────────────────────
+
+  private roomInfo(room: Room, viewer: Session | null): RoomInfo {
+    const seats: SeatInfo[] = room.seats.map((x, seat) => {
+      if (x.kind === 'human') {
+        const s = x.session;
+        return { seat, kind: 'human', name: s.name, avatar: s.avatar, connected: s.client !== null, ready: x.ready, you: s === viewer };
+      }
+      if (x.kind === 'bot') {
+        const p = personaById(x.persona);
+        return { seat, kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id, connected: true, ready: true, you: false };
+      }
+      return { seat, kind: 'open', name: '', avatar: '', connected: false, ready: false, you: false };
+    });
+    return {
+      code: room.code,
+      hostSeat: room.host ? room.seatOf(room.host) : -1,
+      config: room.config,
+      seats,
+      phase: room.phase,
+      timing: room.timing,
+      spectators: room.spectators().map((s) => ({ name: s.name, avatar: s.avatar, connected: s.client !== null, you: s === viewer })),
+      youAreHost: viewer !== null && room.host === viewer,
+    };
+  }
+
+  private broadcastRoom(room: Room): void {
+    for (const m of room.members) if (m.client) this.send(m, { t: 'room', room: this.roomInfo(room, m) });
+  }
+
+  // ───────────────────────────── persistence ─────────────────────────────
+
+  private persistSoon(room: Room): void {
+    if (!this.store || room.phase !== 'playing' || room.persistTimer !== null) return;
+    room.persistTimer = this.sched.setTimeout(() => {
+      room.persistTimer = null;
+      this.persistNow(room);
+    }, this.o.persistDebounceMs);
+  }
+
+  private persistNow(room: Room): void {
+    const m = room.match;
+    if (!this.store || !m || room.phase !== 'playing' || m.over || this.rooms.get(room.code) !== room) return;
+    const member = (s: Session): PersistedMember => ({ token: s.token, name: s.name, avatar: s.avatar });
+    const data: PersistedRoom = {
+      version: 1,
+      code: room.code,
+      savedAt: Date.now(),
+      match: m.serialize(),
+      humans: room.seats.map((x) => (x.kind === 'human' ? member(x.session) : null)),
+      spectators: room.spectators().map(member),
+      hostToken: room.host?.token ?? null,
+    };
+    try {
+      this.store.save(data);
+    } catch (e) {
+      this.log(`room ${room.code}: could not persist: ${errText(e)}`);
+    }
+  }
+
+  private unpersist(room: Room): void {
+    try {
+      this.store?.remove(room.code);
+    } catch (e) {
+      this.log(`room ${room.code}: could not remove persisted match: ${errText(e)}`);
+    }
+  }
+
+  private restoreRoom(data: PersistedRoom): boolean {
+    if (this.rooms.has(data.code)) return false;
+    const saved = data.match;
+    const config = sanitizeConfig(saved.config) ?? fail('bad_config', `unknown variant ${String(saved.config.variant)}`);
+    const room = new Room(data.code, config, saved.timing);
+    const host = MatchHost.restore(saved, this.matchOptions(room));
+    if (host.over) {
+      host.dispose();
+      this.unpersist(room);
+      return false;
+    }
+    const claim = (m: PersistedMember): Session | null => {
+      const existing = this.sessions.get(m.token);
+      if (existing?.room) return null;
+      const s = existing ?? this.newSession(m.token, cleanName(m.name), cleanAvatar(m.avatar));
+      room.members.add(s);
+      s.room = room;
+      return s;
+    };
+    const orphaned: Seat[] = [];
+    saved.seats.forEach((setup, i) => {
+      const h = data.humans[i];
+      const s = setup.kind === 'human' && h ? claim(h) : null;
+      if (s) room.seats[i] = { kind: 'human', session: s, ready: true };
+      else if (setup.kind === 'bot' && setup.persona && isPersona(setup.persona)) room.seats[i] = { kind: 'bot', persona: setup.persona };
+      else orphaned.push(i);
+    });
+    for (const m of data.spectators) claim(m);
+    const hostSession = data.hostToken ? this.sessions.get(data.hostToken) : undefined;
+    room.host = hostSession && room.members.has(hostSession) ? hostSession : this.pickHost(room);
+    room.match = host;
+    room.phase = 'playing';
+    this.rooms.set(room.code, room);
+    for (const i of orphaned) this.botTakeover(room, i);
+    host.start();
+    for (const s of room.members) {
+      this.clearTimer(s.graceTimer);
+      s.graceTimer = this.sched.setTimeout(() => this.graceExpired(s), this.o.graceMs);
+    }
+    if (room.members.size === 0) this.scheduleDelete(room);
+    return true;
+  }
+
+  // ───────────────────────────── low-level send ─────────────────────────────
+
+  private send(s: Session, msg: ServerMessage): void {
+    if (s.client) this.sendRaw(s.client, msg);
+  }
+
+  private sendRaw(client: Client, msg: ServerMessage): void {
+    if (client.closed && msg.t !== 'error') return;
+    try {
+      client.transport.send(msg);
+    } catch (e) {
+      this.log(`client ${client.id}: send failed: ${errText(e)}`);
+    }
+  }
+
+  /** Close a connection; frames that still arrive before the close event are ignored. */
+  private safeClose(client: Client, code: number, reason: string): void {
+    client.closed = true;
+    try {
+      client.transport.close(code, reason);
+    } catch (e) {
+      this.log(`client ${client.id}: close failed: ${errText(e)}`);
+    }
+  }
+
+  private clearTimer(h: unknown): void {
+    if (h !== null && h !== undefined) this.sched.clearTimeout(h);
+  }
+}

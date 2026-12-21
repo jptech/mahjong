@@ -1,0 +1,1 @@
+{ "name": "@mahjong/scripts", "private": true, "type": "module", "dependencies": { "@mahjong/engine": "workspace:*", "@mahjong/ai": "workspace:*", "@mahjong/host": "workspace:*", "@mahjong/protocol": "workspace:*" } }

@@ -1,0 +1,353 @@
+/**
+ * Pure layout: PlayerView → keyed tile placements in world space.
+ *
+ * Keys identify physical tiles across updates so the animator can move them:
+ *   w:<ringPos>   a tile still in the wall (face down unless it is a revealed indicator)
+ *   id:<tileId>   a tile whose identity the viewer knows (own hand, ponds, melds, flowers, reveals)
+ *   h:<seat>:<i>  the i-th hidden tile of another player's hand (the last is the drawn tile, if any)
+ *
+ * Seats are laid out relative to the viewer: rel 0 = viewer (near the camera, +z), 1 = right (+x),
+ * 2 = across (−z), 3 = left (−x). Each seat has a local frame: the player sits at +z_local, facing
+ * −z_local; their right hand is +x_local.
+ */
+import { Euler, Quaternion, Vector3 } from 'three';
+import { getVariant, HIDDEN, isRedId, kindOf, type PlayerView, type Meld, type Seat } from '@mahjong/engine';
+import { cellOf } from '../art/atlas.ts';
+
+export const TW = 1; // tile width
+export const TH = 1.34; // tile height
+export const TD = 0.78; // tile depth
+const GAP = 0.025;
+
+export const CONSOLE_HALF = 2.85;
+export const CONSOLE_TOP = 0.34;
+export const TABLE_HALF = 15.2;
+
+const HAND_Z = 12.35;
+const OWN_HAND_Z = 14.5;
+const OWN_HAND_Y = 1.45;
+const OWN_TILT = -0.62; // radians, lean back toward the camera
+const OWN_SCALE = 1.42;
+/** Flowers lie a little smaller than playing tiles, in a row in front of the hand. */
+const FLOWER_Z = 11.05;
+const FLOWER_SCALE = 0.82;
+const WALL_Z = 9.85;
+const POND_Z0 = 3.6;
+
+export type Region = 'wall' | 'hand' | 'drawn' | 'pond' | 'meld' | 'flower' | 'reveal' | 'win';
+
+export interface Placement {
+  key: string;
+  /** Atlas cell, or −1 for an unknown face. */
+  cell: number;
+  pos: Vector3;
+  quat: Quaternion;
+  /** Seat (absolute) this tile belongs to, if any. */
+  seat: Seat | null;
+  region: Region;
+  /** Tile id when known. */
+  id: number | null;
+  /** Uniform scale (own hand can be enlarged). */
+  scale: number;
+}
+
+export interface LayoutInput {
+  view: PlayerView;
+  /** Own tiles lifted (exchange selection). */
+  selected?: ReadonlySet<number>;
+  /** Tiles of winning hands this hand (bloody battle), seat → tiles. */
+  wins?: ReadonlyMap<Seat, { tiles: number[]; winTile: number }>;
+}
+
+// ───────────────────────────── orientation helpers ─────────────────────────────
+
+const Y = new Vector3(0, 1, 0);
+const seatQuat = (rel: number) => new Quaternion().setFromAxisAngle(Y, (rel * Math.PI) / 2);
+const SEAT_Q = [0, 1, 2, 3].map(seatQuat);
+
+/** Standing, face toward the owner. */
+const Q_STAND = new Quaternion();
+/** Lying face up, readable by the owner. */
+const Q_UP = new Quaternion().setFromEuler(new Euler(-Math.PI / 2, 0, 0));
+/** Lying face up, turned sideways (called / riichi tile). */
+const Q_UP_SIDE = new Quaternion().setFromAxisAngle(Y, Math.PI / 2).multiply(Q_UP);
+/** Lying face down. */
+const Q_DOWN = new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0));
+/** Standing, face away from the owner (hidden hand seen from behind is just Q_STAND). */
+const Q_OWN = new Quaternion().setFromEuler(new Euler(OWN_TILT, 0, 0));
+/** Face-down sideways (ankan ends are not sideways; kept for completeness). */
+
+function toWorld(rel: number, local: Vector3, q: Quaternion): { pos: Vector3; quat: Quaternion } {
+  const sq = SEAT_Q[rel]!;
+  return { pos: local.clone().applyQuaternion(sq), quat: sq.clone().multiply(q) };
+}
+
+let redFives = true;
+const cellFor = (id: number) => (id === HIDDEN ? -1 : cellOf(kindOf(id), isRedId(id, redFives)));
+const redCache = new Map<string, boolean>();
+function redFivesOf(view: PlayerView): boolean {
+  const k = JSON.stringify(view.config);
+  let r = redCache.get(k);
+  if (r === undefined) redCache.set(k, (r = getVariant(view.variant).coreRules(view.config.opts).redFives));
+  return r;
+}
+/** Atlas cell of a tile id under the view's rules. */
+export function cellOfId(view: PlayerView, id: number): number {
+  redFives = redFivesOf(view);
+  return cellFor(id);
+}
+
+// ───────────────────────────── wall geometry ─────────────────────────────
+
+export interface WallGeometry {
+  /** Stacks per absolute seat side. */
+  sides: number[];
+  stacks: number;
+  /** Absolute seat whose wall is broken. */
+  owner: Seat;
+  /** Stacks counted from the owner's right end before the break. */
+  breakAt: number;
+}
+
+export function wallGeometry(size: number, dealer: Seat, dice: [number, number]): WallGeometry {
+  const stacks = size / 2;
+  const base = Math.floor(stacks / 4);
+  const extra = stacks - base * 4; // 0 or 2 (108 tiles → 54 stacks)
+  const sides = [0, 1, 2, 3].map((s) => base + (extra === 2 ? (s % 2 === 0 ? 1 : 0) : s < extra ? 1 : 0));
+  const sum = dice[0] + dice[1];
+  const owner = ((dealer + sum - 1) % 4) as Seat;
+  return { sides, stacks, owner, breakAt: Math.min(sum, sides[owner]! - 1) };
+}
+
+/** Local transform (in the owning seat's frame) of a ring position. */
+export function wallSlot(g: WallGeometry, ringPos: number): { seat: Seat; local: Vector3 } {
+  const stack = ringPos >> 1;
+  const layer = ringPos & 1; // 0 = top
+  // clockwise index counted from the owner's right end
+  let idx = (stack + g.breakAt) % g.stacks;
+  let seat = g.owner;
+  for (let guard = 0; guard < 4; guard++) {
+    const n = g.sides[seat]!;
+    if (idx < n) break;
+    idx -= n;
+    seat = ((seat + 3) % 4) as Seat; // next wall clockwise belongs to the player on the left
+  }
+  const n = g.sides[seat]!;
+  const x = ((n - 1) / 2 - idx) * (TW + 0.012);
+  const y = layer === 0 ? TD * 1.5 + 0.004 : TD * 0.5;
+  // a little gap at the break so the dead wall reads as separate
+  const breakGap = ringPos >= g.stacks * 2 - 14 && seat === g.owner && idx < g.breakAt ? 0.18 : 0;
+  return { seat, local: new Vector3(x + breakGap, y, WALL_Z) };
+}
+
+// ───────────────────────────── main layout ─────────────────────────────
+
+export function relSeat(view: PlayerView, seat: Seat): number {
+  return (seat - (view.seat ?? 0) + 4) % 4;
+}
+
+interface Ctx {
+  out: Placement[];
+  keys: Set<string>;
+  view: PlayerView;
+}
+
+function push(ctx: Ctx, p: Omit<Placement, 'scale'> & { scale?: number }) {
+  if (ctx.keys.has(p.key)) return; // a tile can only be in one place
+  ctx.keys.add(p.key);
+  ctx.out.push({ scale: 1, ...p });
+}
+
+/** Meld tiles in display order with the called tile placed toward its source. */
+function meldOrder(m: Meld, ownerRel: number, fromRel: number | null): { id: number; side: boolean; down: boolean; stacked?: boolean }[] {
+  const tiles = m.tiles.slice();
+  if (m.type === 'ankan') {
+    const sorted = tiles.slice().sort((a, b) => a - b);
+    return sorted.map((id, i) => ({ id, side: false, down: i === 0 || i === 3 }));
+  }
+  const called = m.called;
+  const rest = tiles.filter((t) => t !== called && t !== m.added).sort((a, b) => a - b);
+  const result: { id: number; side: boolean; down: boolean; stacked?: boolean }[] = rest.map((id) => ({ id, side: false, down: false }));
+  if (called === undefined) return result;
+  const rel = fromRel === null ? 3 : (fromRel - ownerRel + 4) % 4;
+  const at = rel === 3 ? 0 : rel === 2 ? 1 : result.length;
+  result.splice(at, 0, { id: called, side: true, down: false });
+  if (m.added !== undefined) result.splice(at + 1, 0, { id: m.added, side: true, down: false, stacked: true });
+  return result;
+}
+
+export function layout(input: LayoutInput): Placement[] {
+  const { view } = input;
+  const ctx: Ctx = { out: [], keys: new Set(), view };
+  redFives = redFivesOf(view);
+  const g = wallGeometry(view.wall.size, view.wall.dealer, view.wall.dice);
+  const own = view.seat;
+
+  // wall
+  const taken = new Set(view.wall.tailTaken);
+  const dora = new Map<number, number>();
+  view.wall.doraPositions.forEach((p, i) => dora.set(p, view.doraIndicators[i] ?? HIDDEN));
+  for (let pos = view.wall.head; pos < view.wall.size; pos++) {
+    if (taken.has(pos)) continue;
+    const { seat, local } = wallSlot(g, pos);
+    const ind = dora.get(pos);
+    const rel = relSeat(view, seat);
+    const faceUp = ind !== undefined && ind !== HIDDEN;
+    const { pos: p, quat } = toWorld(rel, local, faceUp ? Q_UP : Q_DOWN);
+    push(ctx, { key: `w:${pos}`, cell: faceUp ? cellFor(ind) : -1, pos: p, quat, seat: null, region: 'wall', id: faceUp ? ind : null });
+  }
+
+  const winTiles = new Set<number>();
+  for (const w of input.wins?.values() ?? []) winTiles.add(w.winTile);
+  const pondCols = view.variant === 'riichi' ? 6 : view.variant === 'sichuan' ? 7 : 8;
+  const pondLeft = view.variant === 'riichi' ? -3.05 : pondCols === 7 ? -3.85 : -4.65;
+
+  for (const pl of view.players) {
+    const rel = relSeat(view, pl.seat);
+    const isOwn = own !== null && pl.seat === own;
+    const revealed = view.lastResult?.revealed.find((r) => r.seat === pl.seat);
+    const showRevealed = view.phase === 'handEnd' || view.phase === 'gameEnd';
+    const win = input.wins?.get(pl.seat);
+
+    // ── melds (right end of the hand row, lying face up) ──
+    let meldX = rel === 0 ? 14.2 : 13.4;
+    const meldZ = rel === 0 ? 12.3 : HAND_Z + 0.1;
+    for (const m of pl.melds) {
+      const order = meldOrder(m, pl.seat, m.from ?? null);
+      // lay right to left
+      for (let i = order.length - 1; i >= 0; i--) {
+        const t = order[i]!;
+        if (t.stacked) continue;
+        const w = t.side ? TH : TW;
+        const cx = meldX - w / 2;
+        const z = t.side ? meldZ + (TH - TW) / 2 : meldZ;
+        const local = new Vector3(cx, TD / 2, z);
+        const q = t.down ? Q_DOWN : t.side ? Q_UP_SIDE : Q_UP;
+        const { pos, quat } = toWorld(rel, local, q);
+        push(ctx, { key: `id:${t.id}`, cell: t.down ? -1 : cellFor(t.id), pos, quat, seat: pl.seat, region: 'meld', id: t.id });
+        // added (kakan) tile stacked toward the centre on the sideways tile
+        const added = order[i + 1];
+        if (t.side && added?.stacked) {
+          const l2 = new Vector3(cx, TD / 2, z - TW - GAP);
+          const w2 = toWorld(rel, l2, Q_UP_SIDE);
+          push(ctx, { key: `id:${added.id}`, cell: cellFor(added.id), pos: w2.pos, quat: w2.quat, seat: pl.seat, region: 'meld', id: added.id });
+        }
+        meldX -= w + GAP;
+      }
+      meldX -= 0.22;
+    }
+
+    // ── winning tiles kept aside (bloody battle) ──
+    if (win && !showRevealed) {
+      let x = meldX - 0.3;
+      const local = new Vector3(x - TW / 2, TD / 2, meldZ);
+      const { pos, quat } = toWorld(rel, local, Q_UP);
+      push(ctx, { key: `id:${win.winTile}`, cell: cellFor(win.winTile), pos, quat, seat: pl.seat, region: 'win', id: win.winTile });
+      x -= TW + 0.3;
+      meldX = x;
+    }
+
+    // ── concealed hand ──
+    const handRight = meldX - 0.45;
+    if (isOwn) {
+      const tiles = showRevealed && revealed ? revealed.tiles : view.hand;
+      const drawn = showRevealed ? null : view.drawn;
+      const n = tiles.length + (drawn !== null ? 1 : 0);
+      const span = n * (TW * OWN_SCALE + GAP) + (drawn !== null ? 0.4 : 0);
+      // centre the hand on screen unless the melds push it left
+      let x0 = Math.min(-span / 2, handRight - span);
+      const lay = showRevealed;
+      tiles.forEach((id, i) => {
+        const lift = input.selected?.has(id) ? 0.42 : 0;
+        const local = lay
+          ? new Vector3(x0 + TW / 2, TD / 2, 12.3)
+          : new Vector3(x0 + (TW * OWN_SCALE) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
+        const { pos, quat } = toWorld(0, local, lay ? Q_UP : Q_OWN);
+        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: lay ? 'reveal' : 'hand', id, scale: lay ? 1 : OWN_SCALE });
+        x0 += (lay ? TW : TW * OWN_SCALE) + GAP;
+        void i;
+      });
+      if (drawn !== null) {
+        x0 += 0.4;
+        const lift = input.selected?.has(drawn) ? 0.42 : 0;
+        const local = new Vector3(x0 + (TW * OWN_SCALE) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
+        const { pos, quat } = toWorld(0, local, Q_OWN);
+        push(ctx, { key: `id:${drawn}`, cell: cellFor(drawn), pos, quat, seat: pl.seat, region: 'drawn', id: drawn, scale: OWN_SCALE });
+      }
+    } else {
+      const reveal = showRevealed && revealed ? revealed.tiles : null;
+      const n = reveal ? reveal.length : pl.handCount;
+      const drawnApart = !reveal && pl.hasDrawn;
+      const span = n * (TW + GAP) + (drawnApart ? 0.35 : 0);
+      let x0 = Math.min(-span / 2 + 0.6, handRight - span);
+      for (let i = 0; i < n; i++) {
+        if (drawnApart && i === n - 1) x0 += 0.35;
+        if (reveal) {
+          const id = reveal[i]!;
+          const local = new Vector3(x0 + TW / 2, TD / 2, HAND_Z);
+          const { pos, quat } = toWorld(rel, local, Q_UP);
+          push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: 'reveal', id });
+        } else {
+          const won = !!win;
+          const local = won ? new Vector3(x0 + TW / 2, TD / 2, HAND_Z) : new Vector3(x0 + TW / 2, TH / 2, HAND_Z);
+          const { pos, quat } = toWorld(rel, local, won ? Q_DOWN : Q_STAND);
+          push(ctx, { key: `h:${pl.seat}:${i}`, cell: -1, pos, quat, seat: pl.seat, region: i === n - 1 && drawnApart ? 'drawn' : 'hand', id: null });
+        }
+        x0 += TW + GAP;
+      }
+    }
+
+    // ── flowers: a small row in front of the hand's left end, between hand and wall. (The
+    //    corners are taken: each holds one player's melds.) ──
+    if (pl.flowers.length) {
+      let fx = -9.6;
+      for (const id of pl.flowers) {
+        const local = new Vector3(fx + (TW * FLOWER_SCALE) / 2, (TD * FLOWER_SCALE) / 2, FLOWER_Z);
+        const { pos, quat } = toWorld(rel, local, Q_UP);
+        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: 'flower', id, scale: FLOWER_SCALE });
+        fx += TW * FLOWER_SCALE + GAP;
+      }
+    }
+
+    // ── pond ──
+    let col = 0;
+    let row = 0;
+    let x = pondLeft;
+    let sideNext = false;
+    for (const d of pl.discards) {
+      if (d.riichi) sideNext = true;
+      if (d.claimed || winTiles.has(d.tile)) continue;
+      if (col >= pondCols) {
+        col = 0;
+        row++;
+        x = pondLeft;
+      }
+      const side = sideNext;
+      sideNext = false;
+      const w = side ? TH : TW;
+      const z = POND_Z0 + TH / 2 + row * (TH + 0.04) + (side ? -(TH - TW) / 2 : 0);
+      const local = new Vector3(x + w / 2, TD / 2, z);
+      const { pos, quat } = toWorld(rel, local, side ? Q_UP_SIDE : Q_UP);
+      push(ctx, { key: `id:${d.tile}`, cell: cellFor(d.tile), pos, quat, seat: pl.seat, region: 'pond', id: d.tile });
+      x += w + GAP;
+      col++;
+    }
+  }
+  return ctx.out;
+}
+
+/** World transform of a wall ring position (for animating tiles that left the wall). */
+export function wallSlotWorld(view: PlayerView, ringPos: number): { pos: Vector3; quat: Quaternion } {
+  const g = wallGeometry(view.wall.size, view.wall.dealer, view.wall.dice);
+  const { seat, local } = wallSlot(g, ringPos);
+  return toWorld(relSeat(view, seat), local, Q_DOWN);
+}
+
+/** World transform of the middle of a seat's concealed hand (for exchange animations). */
+export function seatHandWorld(view: PlayerView, seat: Seat): { pos: Vector3; quat: Quaternion } {
+  const rel = relSeat(view, seat);
+  if (rel === 0) return toWorld(0, new Vector3(0, OWN_HAND_Y, OWN_HAND_Z), Q_OWN);
+  return toWorld(rel, new Vector3(0, TH / 2, HAND_Z), Q_STAND);
+}
+
+export { toWorld, SEAT_Q };

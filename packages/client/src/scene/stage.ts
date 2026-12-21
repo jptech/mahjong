@@ -1,0 +1,676 @@
+/**
+ * Stage: owns the WebGL renderer, camera, table and tiles; turns (view, events) updates into
+ * choreographed tile motion; handles pointer picking of the viewer's own tiles.
+ */
+import {
+  ACESFilmicToneMapping,
+  CanvasTexture,
+  LinearMipmapLinearFilter,
+  PCFShadowMap,
+  PerspectiveCamera,
+  PMREMGenerator,
+  Quaternion,
+  Scene,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat } from '@mahjong/engine';
+import type { Atlas } from '../art/atlas.ts';
+import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
+import { Table, FELTS, type FeltTheme } from './table.ts';
+import { TileField, THEMES, type TileTheme } from './tiles.ts';
+
+export interface StageSettings {
+  felt: string;
+  tiles: string;
+  /** Animation speed multiplier (1 = normal). */
+  speed: number;
+  reducedMotion: boolean;
+  quality: 'high' | 'low';
+}
+
+export interface Interaction {
+  /** Own tiles that may be clicked right now. */
+  clickable: ReadonlySet<number>;
+  /** Own tiles that are shown dimmed (cannot be discarded). */
+  dimmed: ReadonlySet<number>;
+  /** Raised (selected) own tiles. */
+  selected: ReadonlySet<number>;
+  /** Tile kinds to softly highlight across the table. */
+  highlightKinds: ReadonlySet<number>;
+  /** Tile ids to emphasise (claimable tile, winning tile). */
+  emphasis: ReadonlySet<number>;
+}
+
+export interface StageCallbacks {
+  /** A tile is under the pointer (or was tapped): `own` for the viewer's hand, else a face on the table. */
+  onHover(tile: number | null, anchor: { x: number; y: number } | null, own: boolean): void;
+  onClick(tile: number): void;
+}
+
+const EMPTY = new Set<number>();
+const TINT_HOVER: [number, number, number] = [0.16, 0.11, 0.03];
+const TINT_KIND: [number, number, number] = [0.1, 0.075, 0.015];
+const TINT_INSPECT: [number, number, number] = [0.13, 0.1, 0.035];
+const OWN = (region: string | null) => region === 'hand' || region === 'drawn';
+
+/** Per-update choreography derived from events. */
+interface Plan {
+  renames: Map<string, string>;
+  origins: Map<string, { pos: Vector3; quat: Quaternion }>;
+  exits: Map<string, { pos: Vector3; quat: Quaternion }>;
+  delays: Map<string, number>;
+  dealing: boolean;
+  /** Seat → tiles of wins this hand (bloody battle). */
+  wins: { seat: Seat; tile: number; tiles: number[] }[];
+  /** Timeline of sound cues (ms offset). */
+  cues: { at: number; event: GameEvent }[];
+}
+
+/** Compose simultaneous key renames across a sequence of events. */
+class RenameTracker {
+  /** original key → current key */
+  private cur = new Map<string, string>();
+  /** current key → original key */
+  private rev = new Map<string, string>();
+  apply(batch: [string, string][]): void {
+    const updates: [string, string][] = batch.map(([a, b]) => [this.rev.get(a) ?? a, b]);
+    for (const [a] of batch) this.rev.delete(a);
+    for (const [orig, b] of updates) {
+      this.cur.set(orig, b);
+      this.rev.set(b, orig);
+    }
+  }
+  result(): Map<string, string> {
+    const m = new Map<string, string>();
+    for (const [o, c] of this.cur) if (o !== c) m.set(o, c);
+    return m;
+  }
+}
+
+export class Stage {
+  readonly renderer: WebGLRenderer;
+  readonly camera: PerspectiveCamera;
+  readonly scene = new Scene();
+  private table: Table;
+  private tiles: TileField;
+  private atlasTex: CanvasTexture;
+  private view: PlayerView | null = null;
+  private placements: Placement[] = [];
+  private wins = new Map<Seat, { tiles: number[]; winTile: number }>();
+  private interaction: Interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, emphasis: EMPTY };
+  private hoverKey: string | null = null;
+  private hoverOwn = false;
+  private pointer = new Vector2();
+  private pointerInside = false;
+  private raf = 0;
+  private last = performance.now();
+  private settings: StageSettings;
+  private resizeObs: ResizeObserver;
+  private disposed = false;
+  private lastDiscardKey: string | null = null;
+  private target = new Vector3(0, 0, 2.4);
+
+  constructor(
+    private container: HTMLElement,
+    atlas: Atlas,
+    settings: StageSettings,
+    private cb: StageCallbacks,
+  ) {
+    this.settings = settings;
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, settings.quality === 'high' ? 2 : 1.25));
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.domElement.className = 'stage-canvas';
+    container.appendChild(this.renderer.domElement);
+
+    const pmrem = new PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.5;
+    pmrem.dispose();
+
+    this.camera = new PerspectiveCamera(40, 1, 0.5, 200);
+    this.atlasTex = this.makeAtlasTexture(atlas);
+    this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!);
+    this.scene.add(this.table.group);
+    this.tiles = new TileField(this.atlasTex, THEMES[settings.tiles] ?? THEMES['jade']!);
+    this.scene.add(this.tiles.mesh);
+
+    const el = this.renderer.domElement;
+    el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerleave', this.onPointerLeave);
+    el.addEventListener('click', this.onClick);
+    this.resizeObs = new ResizeObserver(() => this.resize());
+    this.resizeObs.observe(container);
+    this.resize();
+    this.loop();
+  }
+
+  private makeAtlasTexture(atlas: Atlas): CanvasTexture {
+    const t = new CanvasTexture(atlas.canvas);
+    t.colorSpace = SRGBColorSpace;
+    t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    t.minFilter = LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    return t;
+  }
+
+  setAtlas(atlas: Atlas): void {
+    const old = this.atlasTex;
+    this.atlasTex = this.makeAtlasTexture(atlas);
+    this.tiles.setAtlas(this.atlasTex);
+    old.dispose();
+  }
+
+  applySettings(s: StageSettings): void {
+    if (s.felt !== this.settings.felt) this.table.setFelt(FELTS.find((f) => f.id === s.felt) ?? FELTS[0]!);
+    if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
+    this.settings = s;
+  }
+
+  static felts(): FeltTheme[] {
+    return FELTS;
+  }
+  static tileThemes(): Record<string, TileTheme> {
+    return THEMES;
+  }
+
+  // ───────────────────────────── updates ─────────────────────────────
+
+  /** Apply a new view. `events` are the events since the previous view (empty for snapshots). */
+  update(view: PlayerView, events: GameEvent[], snapshot: boolean): { duration: number; cues: { at: number; event: GameEvent }[] } {
+    const prev = this.view;
+    if (events.some((e) => e.type === 'handStart') || snapshot) this.wins.clear();
+    const plan = this.plan(prev, view, events, snapshot);
+    for (const w of plan.wins) this.wins.set(w.seat, { tiles: w.tiles, winTile: w.tile });
+    this.view = view;
+    this.relayout(plan, snapshot || this.settings.reducedMotion);
+    this.updateConsole();
+    const duration = plan.cues.length ? Math.max(...plan.cues.map((c) => c.at)) + 350 : 0;
+    return { duration: duration / this.settings.speed, cues: plan.cues.map((c) => ({ at: c.at / this.settings.speed, event: c.event })) };
+  }
+
+  setInteraction(i: Partial<Interaction>): void {
+    const sel = i.selected && !sameSet(i.selected, this.interaction.selected);
+    this.interaction = { ...this.interaction, ...i };
+    if (sel && this.view) this.relayout(null, false);
+    if (this.hoverKey) {
+      const clickable = this.isClickableKey(this.hoverKey);
+      if (this.hoverOwn) this.tiles.setLift(this.hoverKey, clickable ? 0.5 : 0.18);
+      this.renderer.domElement.style.cursor = clickable ? 'pointer' : '';
+    }
+  }
+
+  private relayout(plan: Plan | null, instant: boolean): void {
+    if (!this.view) return;
+    this.placements = layout({ view: this.view, selected: this.interaction.selected, wins: this.wins });
+    const now = performance.now();
+    this.tiles.reconcile(this.placements, {
+      now,
+      instant,
+      speed: this.settings.speed,
+      renames: plan?.renames,
+      origins: plan?.origins,
+      motion: (key, p) => {
+        if (!plan) return { delay: 0, dur: 220 };
+        const d = plan.delays.get(key);
+        if (plan.dealing) {
+          if (p.region === 'wall') {
+            const pos = Number(key.slice(2));
+            return { delay: 250 + (pos / (this.view!.wall.size || 1)) * 520, dur: 520, arc: 0 };
+          }
+          if (d !== undefined) return { delay: d, dur: 380, arc: 0.9 };
+        }
+        if (d !== undefined) return { delay: d };
+        // tiles nudged by others moving (re-sorting, pond rows) follow shortly after
+        return { delay: plan.cues.length ? 140 : 0, dur: 260, arc: 0 };
+      },
+    });
+    // last discard marker
+    let best = -1;
+    this.lastDiscardKey = null;
+    if (this.view.phase === 'turn' || this.view.phase === 'claim') {
+      for (const pl of this.view.players) {
+        const d = pl.discards[pl.discards.length - 1];
+        if (d && !d.claimed && d.seq > best) {
+          best = d.seq;
+          this.lastDiscardKey = `id:${d.tile}`;
+        }
+      }
+    }
+    for (const pl of this.view.players) this.table.setRiichi(relSeat(this.view, pl.seat), !!pl.riichi);
+    // Tiles may have moved, flipped or left: re-anchor (or drop) the hovered one.
+    if (this.hoverKey) this.applyHover();
+  }
+
+  private plan(prev: PlayerView | null, view: PlayerView, events: GameEvent[], snapshot: boolean): Plan {
+    const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), dealing: false, wins: [], cues: [] };
+    if (snapshot || !prev) {
+      // rebuild wins from the view (bloody battle) — tiles revealed only at hand end
+      return plan;
+    }
+    const me = view.seat;
+    const tr = new RenameTracker();
+    const count = prev.players.map((p) => p.handCount);
+    let head = prev.wall.head;
+    const prevTail = new Set(prev.wall.tailTaken);
+    const newTail = view.wall.tailTaken.filter((p) => !prevTail.has(p));
+    let tailIdx = 0;
+    let t = 0; // timeline (ms)
+    const STEP = 300;
+    const mark = (key: string) => plan.delays.set(key, t);
+    const hidden = (seat: Seat, i: number) => `h:${seat}:${i}`;
+    const takeHidden = (seat: Seat, ids: number[], preferLast: boolean) => {
+      // move `ids.length` hidden tiles of `seat` into known ids, compacting the rest
+      const n = count[seat]!;
+      const k = Math.min(ids.length, n);
+      const pick: number[] = [];
+      if (preferLast) for (let i = 0; i < k; i++) pick.push(n - 1 - i);
+      else {
+        const pool = Array.from({ length: n }, (_, i) => i);
+        for (let i = 0; i < k; i++) pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]!);
+      }
+      const batch: [string, string][] = pick.map((idx, j) => [hidden(seat, idx), `id:${ids[j]}`]);
+      const rest = Array.from({ length: n }, (_, i) => i).filter((i) => !pick.includes(i));
+      rest.forEach((old, ni) => {
+        if (old !== ni) batch.push([hidden(seat, old), hidden(seat, ni)]);
+      });
+      tr.apply(batch);
+      count[seat] = n - k;
+      for (const id of ids) mark(`id:${id}`);
+    };
+
+    for (const e of events) {
+      switch (e.type) {
+        case 'handStart': {
+          plan.dealing = true;
+          t = 0;
+          // deal order: 3 rounds of 4 tiles, then 1 each, starting with the dealer
+          let pos = 0;
+          const dealt: number[][] = [[], [], [], []];
+          for (let round = 0; round < 4; round++) {
+            for (let k = 0; k < 4; k++) {
+              const seat = ((e.dealer + k) % 4) as Seat;
+              const take = round < 3 ? 4 : 1;
+              for (let j = 0; j < take; j++) dealt[seat]!.push(pos++);
+            }
+          }
+          head = pos;
+          for (let s = 0; s < 4; s++) {
+            const seat = s as Seat;
+            const hand = e.hands[seat] ?? [];
+            const positions = dealt[seat]!;
+            hand.forEach((id, i) => {
+              const key = me === seat && id !== HIDDEN ? `id:${id}` : hidden(seat, i);
+              const ringPos = positions[i] ?? 0;
+              plan.origins.set(key, wallSlotWorld(view, ringPos));
+              const chunk = Math.floor(ringPos / 4);
+              plan.delays.set(key, 900 + chunk * 85 + (ringPos % 4) * 12);
+            });
+            count[seat] = hand.length;
+          }
+          t = 900 + 13 * 85 + 200;
+          plan.cues.push({ at: 0, event: e });
+          break;
+        }
+        case 'draw': {
+          const pos = e.tail ? (newTail[tailIdx++] ?? view.wall.size - 1) : head++;
+          const key = me === e.seat ? `id:${e.tile}` : hidden(e.seat, count[e.seat]!);
+          tr.apply([[`w:${pos}`, key]]);
+          plan.origins.set(key, wallSlotWorld(view, pos));
+          count[e.seat]!++;
+          mark(key);
+          plan.cues.push({ at: t, event: e });
+          t += STEP * 0.6;
+          break;
+        }
+        case 'flower': {
+          if (me !== e.seat) takeHidden(e.seat, [e.tile], true);
+          else {
+            mark(`id:${e.tile}`);
+            count[e.seat]!--;
+          }
+          plan.cues.push({ at: t, event: e });
+          t += STEP * 0.7;
+          break;
+        }
+        case 'discard': {
+          if (me !== e.seat) {
+            const n = count[e.seat]!;
+            if (e.tsumogiri || n <= 1) takeHidden(e.seat, [e.tile], true);
+            else {
+              const r = Math.floor(Math.random() * (n - 1));
+              tr.apply([
+                [hidden(e.seat, r), `id:${e.tile}`],
+                [hidden(e.seat, n - 1), hidden(e.seat, r)],
+              ]);
+              count[e.seat] = n - 1;
+              mark(`id:${e.tile}`);
+              plan.delays.set(hidden(e.seat, r), t + 160);
+            }
+          } else {
+            mark(`id:${e.tile}`);
+            count[e.seat]!--;
+          }
+          plan.cues.push({ at: t, event: e });
+          t += STEP;
+          break;
+        }
+        case 'call':
+        case 'kan': {
+          const fromHand = e.meld.tiles.filter((x) => x !== e.meld.called);
+          if (e.type === 'kan' && e.meld.type === 'kakan') {
+            const added = e.meld.added!;
+            if (me !== e.seat) takeHidden(e.seat, [added], true);
+            else count[e.seat]!--;
+            mark(`id:${added}`);
+          } else {
+            if (me !== e.seat) takeHidden(e.seat, fromHand, false);
+            else count[e.seat]! -= fromHand.length;
+            for (const id of e.meld.tiles) mark(`id:${id}`);
+          }
+          plan.cues.push({ at: t, event: e });
+          t += STEP * 1.4;
+          break;
+        }
+        case 'exchangeDone': {
+          if (me !== null) {
+            const to = ((me + e.direction) % 4) as Seat;
+            const from = ((me - e.direction + 4) % 4) as Seat;
+            for (const id of e.given[me] ?? []) plan.exits.set(`id:${id}`, seatHandWorld(view, to));
+            for (const id of e.received[me] ?? []) {
+              plan.origins.set(`id:${id}`, seatHandWorld(view, from));
+              plan.delays.set(`id:${id}`, t + 500);
+            }
+          }
+          plan.cues.push({ at: t, event: e });
+          t += 900;
+          break;
+        }
+        case 'win': {
+          const w = e.win;
+          if (!w.tsumo) {
+            /* ron: the tile moves from the pond */
+          } else if (me !== w.seat) takeHidden(w.seat, [w.tile], true);
+          else count[w.seat]!--;
+          if (view.phase !== 'handEnd' && view.phase !== 'gameEnd') plan.wins.push({ seat: w.seat, tile: w.tile, tiles: w.hand });
+          mark(`id:${w.tile}`);
+          plan.cues.push({ at: t, event: e });
+          t += STEP * 2;
+          break;
+        }
+        case 'handEnd': {
+          for (const r of e.result.revealed) {
+            if (r.seat === me) continue;
+            const n = count[r.seat]!;
+            const batch: [string, string][] = [];
+            for (let i = 0; i < Math.min(n, r.tiles.length); i++) batch.push([hidden(r.seat, i), `id:${r.tiles[i]}`]);
+            tr.apply(batch);
+            for (const id of r.tiles) plan.delays.set(`id:${id}`, t + 120);
+          }
+          plan.cues.push({ at: t, event: e });
+          t += 400;
+          break;
+        }
+        default:
+          plan.cues.push({ at: t, event: e });
+      }
+    }
+    plan.renames = tr.result();
+    // exiting tiles: route them to their destination before they vanish
+    if (plan.exits.size) this.tiles.exitTo(plan.exits, performance.now(), this.settings.speed);
+    return plan;
+  }
+
+  // ───────────────────────────── console ─────────────────────────────
+
+  private updateConsole(): void {
+    const v = this.view;
+    if (!v) return;
+    const seats = [0, 1, 2, 3].map((rel) => {
+      const abs = (((v.seat ?? 0) + rel) % 4) as Seat;
+      const p = v.players[abs]!;
+      return {
+        wind: WIND_KANJI[p.wind] ?? '',
+        dealer: abs === v.dealer,
+        points: p.points.toLocaleString('en-US'),
+        active: v.turn === abs && (v.phase === 'turn' || v.phase === 'claim'),
+        riichi: !!p.riichi,
+      };
+    });
+    this.table.console.draw({
+      roundGlyph: WIND_KANJI[v.roundWind] ?? '東',
+      label: v.handLabel,
+      remaining: v.wall.remaining,
+      honba: v.honba,
+      pot: v.pot,
+      seats,
+      variantNative: '',
+      showSticks: v.variant === 'riichi',
+    });
+  }
+
+  // ───────────────────────────── interaction ─────────────────────────────
+
+  private isClickableKey(key: string): boolean {
+    if (!key.startsWith('id:')) return false;
+    return this.interaction.clickable.has(Number(key.slice(3)));
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.pointerInside = true;
+    this.pickHover();
+  };
+
+  private onPointerLeave = () => {
+    this.pointerInside = false;
+    this.setHover(null);
+  };
+
+  private onClick = (e: MouseEvent) => {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const key = this.tiles.pick(this.pointer, this.camera, (k, region) => OWN(region) && this.isClickableKey(k));
+    if (key) {
+      this.cb.onClick(Number(key.slice(3)));
+      return;
+    }
+    // Touch has no hover: a tap on any face shows its name for a moment.
+    if ((e as PointerEvent).pointerType && (e as PointerEvent).pointerType !== 'mouse') {
+      const seen = this.pickAny();
+      this.setHover(seen);
+      clearTimeout(this.tapTimer);
+      if (seen) this.tapTimer = setTimeout(() => this.setHover(null), 2600);
+    }
+  };
+
+  private tapTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Own hand tiles first; then any face-up tile on the table. */
+  private pickAny(): { key: string; own: boolean } | null {
+    const own = this.tiles.pick(this.pointer, this.camera, (k, region) => OWN(region) && k.startsWith('id:'));
+    if (own) return { key: own, own: true };
+    const seen = this.tiles.pick(this.pointer, this.camera, (_k, region, faceUp) => faceUp && !OWN(region));
+    return seen ? { key: seen, own: false } : null;
+  }
+
+  private pickHover(): void {
+    if (!this.pointerInside) return;
+    this.setHover(this.pickAny());
+  }
+
+  private setHover(h: { key: string; own: boolean } | null): void {
+    if ((h?.key ?? null) === this.hoverKey) return;
+    this.hoverKey = h?.key ?? null;
+    this.hoverOwn = h?.own ?? false;
+    this.applyHover();
+  }
+
+  /** Lift, cursor and callback for the current hover (also after the table changes under it). */
+  private applyHover(): void {
+    const key = this.hoverKey;
+    const id = key ? this.tiles.idOf(key) : null;
+    if (key && id === null) {
+      this.hoverKey = null;
+      this.hoverOwn = false;
+    }
+    const clickable = this.hoverKey ? this.isClickableKey(this.hoverKey) : false;
+    this.tiles.setLift(this.hoverOwn ? this.hoverKey : null, clickable ? 0.5 : 0.18);
+    this.renderer.domElement.style.cursor = clickable ? 'pointer' : '';
+    if (this.hoverKey && id !== null) this.cb.onHover(id, this.screenAnchor(this.hoverKey), this.hoverOwn);
+    else this.cb.onHover(null, null, false);
+  }
+
+  private screenAnchor(key: string): { x: number; y: number } | null {
+    const p = this.tiles.worldPosition(key);
+    if (!p) return null;
+    p.y += 1.1;
+    p.project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
+  /** Screen anchor above one of the viewer's tiles (keyboard focus, tooltips). */
+  anchorOfTile(id: number): { x: number; y: number } | null {
+    return this.screenAnchor(`id:${id}`);
+  }
+
+  /** Keyboard focus: lift a tile as if hovered. */
+  focusTile(id: number): void {
+    const key = `id:${id}`;
+    this.hoverKey = key;
+    this.hoverOwn = true;
+    this.tiles.setLift(key, this.isClickableKey(key) ? 0.5 : 0.18);
+  }
+
+  /** Screen position of a seat's area (for HUD plates and call stamps). */
+  seatAnchor(rel: number): { x: number; y: number } {
+    const local = [new Vector3(0, 0.5, 8.6), new Vector3(8.6, 0.5, 0), new Vector3(0, 0.5, -8.6), new Vector3(-8.6, 0.5, 0)][rel]!;
+    const p = local.clone().project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
+  // ───────────────────────────── frame loop ─────────────────────────────
+
+  private resize(): void {
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.frame();
+  }
+
+  /** Frame the table: binary-search the camera distance so the key points fit the viewport. */
+  private frame(): void {
+    const aspect = this.camera.aspect;
+    const pitch = (aspect >= 1.3 ? 51 : aspect >= 0.9 ? 56 : 63) * (Math.PI / 180);
+    this.target.set(0, 0, aspect >= 1.3 ? 1.2 : 1.0);
+    const pts = [
+      new Vector3(-9.5, 1.4, -12.8),
+      new Vector3(9.5, 1.4, -12.8),
+      new Vector3(0, 0, -15.2),
+      new Vector3(-12.9, 1.4, -8),
+      new Vector3(12.9, 1.4, -8),
+      new Vector3(-12.9, 1.4, 6),
+      new Vector3(12.9, 1.4, 6),
+      new Vector3(-10.5, 2.3, 13.95),
+      new Vector3(10.5, 2.3, 13.95),
+      new Vector3(-10.5, 0.95, 15.6),
+      new Vector3(10.5, 0.95, 15.6),
+    ];
+    // vertical room reserved for the HUD (bottom action bar, top info)
+    const limX = 0.985;
+    const limTop = 0.93;
+    const limBottom = -0.955;
+    const tmp = new Vector3();
+    let lo = 10;
+    let hi = 140;
+    for (let it = 0; it < 30; it++) {
+      const d = (lo + hi) / 2;
+      this.camera.position.set(0, Math.sin(pitch) * d, this.target.z + Math.cos(pitch) * d);
+      this.camera.lookAt(this.target);
+      this.camera.updateMatrixWorld();
+      this.camera.updateProjectionMatrix();
+      let ok = true;
+      for (const p of pts) {
+        tmp.copy(p).project(this.camera);
+        if (Math.abs(tmp.x) > limX || tmp.y > limTop || tmp.y < limBottom) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) hi = d;
+      else lo = d;
+    }
+    const d = hi;
+    this.camera.position.set(0, Math.sin(pitch) * d, this.target.z + Math.cos(pitch) * d);
+    this.camera.lookAt(this.target);
+    this.camera.updateProjectionMatrix();
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const dt = Math.min(64, now - this.last);
+    this.last = now;
+    const moving = this.tiles.update(now, dt);
+    if (moving && this.pointerInside) this.pickHover();
+    this.paint(now);
+    // marker
+    const m = this.table.marker;
+    const tgt = this.lastDiscardKey ? this.tiles.target(this.lastDiscardKey) : null;
+    if (tgt && !this.tiles.busy) {
+      m.visible = true;
+      m.position.set(tgt.pos.x, tgt.pos.y + 0.95 + Math.sin(now / 320) * 0.08, tgt.pos.z);
+      m.rotation.y = now / 900;
+    } else m.visible = false;
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private paint(now: number): void {
+    const it = this.interaction;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+    const hover = this.hoverKey;
+    this.tiles.paint((key, region, id) => {
+      if (id === null) return null;
+      if (key === hover && this.isClickableKey(key)) return { tint: TINT_HOVER };
+      if (key === hover && !OWN(region)) return { tint: TINT_INSPECT };
+      if (it.emphasis.has(id)) return { tint: [0.22 * pulse + 0.06, 0.15 * pulse + 0.04, 0.03] };
+      if ((region === 'hand' || region === 'drawn') && it.dimmed.has(id)) return { dim: 1 };
+      if (region !== 'hand' && region !== 'drawn' && it.highlightKinds.has(kindOf(id))) return { tint: TINT_KIND };
+      return null;
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObs.disconnect();
+    const el = this.renderer.domElement;
+    el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerleave', this.onPointerLeave);
+    el.removeEventListener('click', this.onClick);
+    this.tiles.dispose();
+    this.renderer.dispose();
+    el.remove();
+  }
+}
+
+function sameSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
+export type { Region };
