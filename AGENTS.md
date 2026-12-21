@@ -26,7 +26,7 @@ bun run typecheck               # ~0.2 s (TypeScript 7)
 bun test                        # ~2 s, every package; or bun test packages/engine
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats; fails on any engine error (~2 s)
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
-bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice
+bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
 bun run build                   # static client in dist/ (offline play only)
 ```
 
@@ -66,7 +66,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 ## Rules that keep the design sound
 
 1. **The engine is pure and deterministic.** All randomness comes from the seeded `Rng`. Nothing in `packages/engine` uses `Math.random`, `Date`, the DOM or I/O. State is plain JSON-serializable data, and `Game.replay(config, seed, log)` reproduces any match exactly.
-2. **Hidden information stays in the engine.** Clients and bots receive only `projectView(game, seat)` and `redactEvent(event, seat)`. Bots decide from a `PlayerView`, never from `GameState`. Never put the wall order, other players' concealed tiles or RNG state into views, events or protocol messages.
+2. **Hidden information stays in the engine.** Clients and bots receive only `projectView(game, seat)` and `redactEvent(event, seat)`. Bots decide from a `PlayerView`, never from `GameState`. Never put the wall order, other players' concealed tiles or RNG state into views, events or protocol messages. Hints, tips and the coach count only tiles face up on the table and in your own hand (`seenCounts(view)`), and say "unseen", not "left".
 3. **The engine decides what is legal.** `Game.decisions()` lists who must act and their options, and `Game.act` rejects anything else with `IllegalActionError`. The UI and the bots choose from `view.options`. Don't re-derive legality in the client. That includes "you are ready": a hand one tile from complete may still be unable to win (no yaku, too few faan, the wrong pattern, furiten), so hints, the coach and the bots ask `waitOutlook` and `view.furitenWhy` instead of counting tiles.
 4. **Rulesets plug in; the loop stays shared.** Behaviour specific to a ruleset lives in `variants/<id>.ts` behind the `Variant` interface. A new kind of game flow becomes a `CoreRules` flag that variants set. Don't branch on `variant === '…'` in `core/game.ts`, the host or the client.
 5. **A save is a seed plus an action log.** Browser saves (localStorage) and server persistence (`data/matches`) both replay through the current engine. A change to dealing, RNG use or legal options makes old saves replay differently, or fail (the save is then dropped). That is fine during development, but say so when you make such a change.
@@ -91,7 +91,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 
 - Always run `bun run typecheck && bun test`.
 - For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
-- For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3` prints the coach's sentences to read in bulk.
+- For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
 - For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch.
 - For anything visible, look at it in a browser:
   1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.

@@ -26,7 +26,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 - **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `notices`, `handWins`, `showResult`, `connection` and `advice`.
 - **`state/storage.ts`:** every storage key (`mahjong:*`). It migrates keys from older builds.
 - **`state/words.ts`** (`callWord`) and **`tiles/names.ts`** (`tileInfo`, `tileWords`) hold the words the UI uses for calls and tiles. Use them rather than writing names inline.
-- **`state/hints.ts`**: what a hand is waiting on and whether those tiles can win. `discardHint` (after a discard) powers the tile card and the coach; `handStatus` (the hand as it stands) powers the ready card; `waysNote` is the one sentence both use for a wait that cannot win. All of it comes from the engine's `waitOutlook` and `view.furitenWhy`. Do not judge readiness from tile shapes in the client.
+- **`state/hints.ts`**: what a hand is waiting on and whether those tiles can win. `discardHint` (after a discard) powers the tile card and the coach; `handStatus` (the hand as it stands) powers the ready card; `waysNote` is the one sentence both use for a wait that cannot win, and `waitLabel` the caption under a wait ("3 unseen", "self-draw", "no win"). `discardField` looks at every legal discard so the tile card can say how one compares with the rest ("a step back", "the most any discard keeps", "another discard would wait on more tiles"). Hints are cached per view. All of it comes from the engine's `waitOutlook`, `view.furitenWhy` and the tiles in view. Do not judge readiness from tile shapes in the client.
 
 ## The in-game HUD (`ui/game/`)
 

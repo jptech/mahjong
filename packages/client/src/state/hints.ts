@@ -86,15 +86,79 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   return { shanten: 0, waits, improving: 0, furiten, ways, needsRiichi, ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
+/** A view never changes once made, so what each discard leaves is worked out once per view. */
+const memo = new WeakMap<PlayerView, Map<string, DiscardHint | null>>();
+
 /** What discarding `tile` leaves you with. */
 export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
   if (view.seat === null || tile >= 136) return null;
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   if (!ids.includes(tile)) return null;
+  let byTile = memo.get(view);
+  if (!byTile) memo.set(view, (byTile = new Map()));
+  const key = `${tile}${o.riichi ? 'r' : ''}`;
+  if (byTile.has(key)) return byTile.get(key) ?? null;
   // riichi can be suggested only where the engine offers it with this very tile
   const opts = view.options;
   const canRiichi = opts?.kind === 'turn' && opts.riichi.includes(tile);
-  return handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, ...(o.riichi ? { riichi: true } : {}) });
+  const hint = handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, ...(o.riichi ? { riichi: true } : {}) });
+  byTile.set(key, hint);
+  return hint;
+}
+
+/**
+ * The caption under a wait. Counts are of copies not yet seen on the table: some may be in other
+ * players' hands, so "unseen", never "left in the wall".
+ */
+export function waitLabel(h: DiscardHint, w: WaitHint): string {
+  if (!w.ron && !w.tsumo) return 'no win';
+  if (h.ways === 'some' && !w.ron) return 'self-draw';
+  return w.left === 0 ? 'none left' : `${w.left} unseen`;
+}
+
+/** "one tile from ready", "3 tiles from ready". */
+export const distanceWords = (shanten: number): string => (shanten === 1 ? 'one tile from ready' : `${shanten} tiles from ready`);
+
+/** Unseen copies of the waits that would really win. */
+export const winningLeft = (h: DiscardHint): number => h.waits.reduce((a, w) => a + (w.ron || w.tsumo ? w.left : 0), 0);
+
+/** The best any legal discard could leave, to set one discard beside the others. */
+export interface DiscardField {
+  /** The nearest to ready any discard leaves. */
+  shanten: number;
+  /** The most improving tiles any discard at that distance keeps (0 when a discard is ready). */
+  improving: number;
+  /** The most unseen winning tiles any discard leaves, or null when none leaves the hand ready to win. */
+  winning: number | null;
+  /** How many different discards would leave the hand ready to win. */
+  readyChoices: number;
+}
+
+/** Looks at every tile the engine would let you discard now (the riichi discards, when declaring). */
+export function discardField(view: PlayerView, o: { riichi?: boolean } = {}): DiscardField | null {
+  const opts = view.options;
+  if (opts?.kind !== 'turn') return null;
+  const tiles = o.riichi ? opts.riichi : opts.discard;
+  let field: DiscardField | null = null;
+  const seenKinds = new Set<number>();
+  for (const t of tiles) {
+    // copies of a kind leave the same hand (a red five differs only in what it scores)
+    if (seenKinds.has(kindOf(t))) continue;
+    seenKinds.add(kindOf(t));
+    const h = discardHint(view, t, o);
+    if (!h) continue;
+    const ready = h.shanten === 0 && h.ways !== 'none';
+    if (!field) field = { shanten: h.shanten, improving: h.improving, winning: ready ? winningLeft(h) : null, readyChoices: ready ? 1 : 0 };
+    else {
+      if (ready) field.readyChoices++;
+      if (h.shanten < field.shanten) {
+        field.shanten = h.shanten;
+        field.improving = h.improving;
+      } else if (h.shanten === field.shanten) field.improving = Math.max(field.improving, h.improving);
+      if (ready) field.winning = Math.max(field.winning ?? 0, winningLeft(h));
+    }
+  }
+  return field;
 }
 
 /** The scorer's reason, set inside a sentence: "No yaku" → "no yaku". */

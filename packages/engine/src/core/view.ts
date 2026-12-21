@@ -37,6 +37,11 @@ export interface PublicPlayer {
   riichi: { discardIndex: number; double: boolean; accepted: boolean } | null;
   missingSuit: Suit | null;
   won: boolean;
+  /**
+   * The tile a player who has already won this hand won with. It lies face up beside their hand
+   * while the others play on; their concealed tiles stay hidden until the hand ends.
+   */
+  winTile: TileId | null;
   /** Has submitted the current simultaneous choice (exchange / missing suit / continue). */
   ready: boolean;
 }
@@ -117,6 +122,7 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
     riichi: p.riichi ? { discardIndex: p.riichi.discardIndex, double: p.riichi.double, accepted: p.riichi.accepted } : null,
     missingSuit: ph.t === 'dingque' ? null : p.missingSuit,
     won: p.won,
+    winTile: h.wins.find((w) => w.seat === i)?.tile ?? null,
     ready:
       (ph.t === 'exchange' && ph.picks[i] !== null) ||
       (ph.t === 'dingque' && ph.picks[i] !== null) ||
@@ -192,6 +198,10 @@ export function redactEvent(e: GameEvent, seat: Seat | null): GameEvent {
         given: e.given.map((g, i) => (i === seat ? g : hide(g))),
         received: e.received.map((r, i) => (i === seat ? r : hide(r))),
       };
+    case 'win':
+      // A winner's concealed tiles stay hidden while the hand plays on (bloody battle). When the
+      // hand ends, the result that follows reveals every hand to everyone.
+      return e.win.seat === seat ? e : { ...e, win: { ...e.win, hand: hide(e.win.hand) } };
     default:
       return e;
   }

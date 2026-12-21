@@ -24,19 +24,26 @@ export interface Seen {
   unseen: number[];
 }
 
-/** Count everything this seat can see: own tiles, all discards, all melds, dora indicators. */
+/**
+ * Count everything this seat can see on the table: own tiles, all discards, all melds, dora
+ * indicators and the winning tile laid beside a player who has already won.
+ */
 export function seenCounts(view: PlayerView): Seen {
-  const vis = new Array<number>(34).fill(0);
+  // by tile id, so a tile shown in two roles (a discard that was then won on) counts once
+  const ids = new Set<TileId>();
   const add = (t: TileId) => {
-    if (t >= 0 && t < 136) vis[kindOf(t)]!++;
+    if (t >= 0 && t < 136) ids.add(t);
   };
   view.hand.forEach(add);
   if (view.drawn !== null) add(view.drawn);
   for (const p of view.players) {
     for (const d of p.discards) if (!d.claimed) add(d.tile);
     for (const m of p.melds) m.tiles.forEach(add);
+    if (p.winTile !== null) add(p.winTile);
   }
   view.doraIndicators.forEach(add);
+  const vis = new Array<number>(34).fill(0);
+  for (const t of ids) vis[kindOf(t)]!++;
   return { unseen: vis.map((n) => Math.max(0, 4 - n)) };
 }
 
@@ -127,13 +134,45 @@ export function meldsCompatible(melds: Meld[], plan: Plan): boolean {
   return true;
 }
 
-/** Rough probability of completing a hand from a given shanten. */
-export function winChance(shanten: number, ukeire: number, tilesLeft: number): number {
-  const base = [1, 0.55, 0.32, 0.17, 0.08, 0.035, 0.015, 0.006][shanten + 1] ?? 0.003;
+// ───────────────────────────── chances ─────────────────────────────
+
+/**
+ * Chance that a ready hand wins before the wall runs out. `live` is the count of unseen winning
+ * tiles (a tile that can only be self-drawn counts for a fraction), `unseenTotal` every tile not
+ * in view. Each tile still to be drawn may be one of them; one drawn by another player wins only
+ * if they let it go, and someone else may win first.
+ */
+export function readyChance(live: number, tilesLeft: number, unseenTotal: number): number {
+  if (live <= 0 || tilesLeft <= 0) return 0;
+  const each = Math.min(0.9, live / Math.max(live, unseenTotal));
+  return 0.7 * (1 - (1 - each) ** (tilesLeft * 0.45));
+}
+
+/** Tiles a hand typically accepts at each distance from ready, once past its present step. */
+const TYPICAL_ACCEPTANCE = [0, 16, 28, 36];
+/** Winning tiles a hand typically ends up waiting on. */
+const TYPICAL_WAIT = 5;
+
+/**
+ * Chance of winning from `shanten` tiles short of ready with `ukeire` unseen tiles that bring the
+ * hand a step closer. The wall that is left is shared out between the steps still to take: each
+ * needs one of its tiles to arrive in the player's own draws (or a call), and then the ready hand
+ * has to win. One model for every distance, so a ready hand and a hand still building compare
+ * fairly at any point in the hand. `breadth` (0..1) is the share of the tiles in play that the
+ * hand being built can use at all: a flush takes far fewer tiles at each later step than a hand
+ * that may use anything.
+ */
+export function winChance(shanten: number, ukeire: number, tilesLeft: number, unseenTotal: number, breadth = 1): number {
   if (shanten < 0) return 1;
-  const uk = Math.min(1.35, 0.45 + ukeire / 22);
-  const time = Math.max(0.12, Math.min(1, tilesLeft / (12 + 10 * shanten)));
-  return Math.min(0.95, base * uk * time);
+  if (shanten === 0) return readyChance(ukeire, tilesLeft, unseenTotal);
+  const share = tilesLeft / (shanten + 1);
+  const total = Math.max(1, unseenTotal);
+  const step = (accepts: number) => 1 - (1 - Math.min(0.9, accepts / total)) ** (0.35 * share);
+  let p = step(ukeire);
+  for (let s = shanten - 1; s >= 1; s--) p *= step((TYPICAL_ACCEPTANCE[s] ?? 40) * breadth);
+  p *= readyChance(TYPICAL_WAIT, share, total);
+  // the steps rarely take equal time: a fixed share for each undercounts
+  return Math.min(0.95, p * (1 + 0.25 * shanten));
 }
 
 export const yakuhaiKinds = (view: PlayerView, seat: number): Kind[] => {

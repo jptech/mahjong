@@ -6,7 +6,7 @@ import type { GameSession } from '../../state/session.ts';
 import { seatName, variantOf } from '../../state/session.ts';
 import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
 import { callWord } from '../../state/words.ts';
-import { discardHint, waysNote } from '../../state/hints.ts';
+import { discardField, discardHint, distanceWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
 import { settings } from '../../state/settings.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -131,6 +131,8 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
   );
 }
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 const SUITS = SUIT_NAMES.map((n, i) => ({ glyph: n.glyph, word: n.plural, kind: i * 9 + 4 }));
 
 export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
@@ -222,6 +224,9 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const legal = turn && allowed.includes(h.tile);
   const hint = legal ? discardHint(view, h.tile, { riichi: s.riichiMode.value }) : null;
   const note = hint ? waysNote(hint) : null;
+  // every other discard on offer, to say how this one compares
+  const field = hint ? discardField(view, { riichi: s.riichiMode.value }) : null;
+  const choices = new Set(allowed.map(kindOf)).size;
   const blocked = turn && !legal;
   if (!showName && !hint && !blocked) return null;
   const rules = variantOf(view).coreRules(view.config.opts);
@@ -263,21 +268,35 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
                 {hint.waits.map((w) => (
                   <span key={w.kind} class={`wait${w.ron || w.tsumo ? '' : ' dead'}`}>
                     <Tile kind={w.kind} />
-                    <small class="muted num">{!w.ron && !w.tsumo ? 'no win' : hint.ways === 'some' && !w.ron ? 'self-draw' : `${w.left} left`}</small>
+                    <small class="muted num">{waitLabel(hint, w)}</small>
                   </span>
                 ))}
               </span>
               {note ? <span class="warn">{note}</span> : null}
               {hint.ways === 'none' && hint.improving > 0 ? (
-                <small class="muted num">
-                  {hint.shanten === 1 ? 'One tile' : `${hint.shanten} tiles`} from a hand that can win
-                </small>
+                <small class="muted num">{capital(distanceWords(hint.shanten))} for a hand that can win</small>
               ) : null}
+              {hint.ways !== 'none' && field && field.readyChoices > 1 && (field.winning ?? 0) > winningLeft(hint) ? (
+                <small class="muted num">Another discard would wait on more tiles ({field.winning} unseen)</small>
+              ) : null}
+            </>
+          ) : field && field.winning !== null ? (
+            <>
+              <span>Discard it: {distanceWords(hint.shanten)}</span>
+              <small class="muted">Another discard would leave you ready</small>
+            </>
+          ) : field && hint.shanten > field.shanten ? (
+            <>
+              <span>Discard it: {distanceWords(hint.shanten)}, a step back</span>
+              <small class="muted num">Another discard keeps the hand {distanceWords(field.shanten)}</small>
             </>
           ) : (
             <>
-              <span>Discard it: {hint.shanten === 1 ? 'one tile from ready' : `${hint.shanten} tiles from ready`}</span>
-              <small class="muted num">{hint.improving === 1 ? '1 unseen tile' : `${hint.improving} unseen tiles`} would improve the hand</small>
+              <span>Discard it: {distanceWords(hint.shanten)}</span>
+              <small class="muted num">
+                {hint.improving === 1 ? '1 unseen tile' : `${hint.improving} unseen tiles`} would then improve the hand
+                {field && field.improving > hint.improving ? ` (another discard keeps ${field.improving})` : field && choices > 1 ? ', the most any discard keeps' : ''}
+              </small>
             </>
           )}
         </div>

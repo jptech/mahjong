@@ -66,8 +66,6 @@ interface Plan {
   exits: Map<string, { pos: Vector3; quat: Quaternion }>;
   delays: Map<string, number>;
   dealing: boolean;
-  /** Seat → tiles of wins this hand (bloody battle). */
-  wins: { seat: Seat; tile: number; tiles: number[] }[];
   /** Timeline of sound cues (ms offset). */
   cues: { at: number; event: GameEvent }[];
 }
@@ -103,7 +101,6 @@ export class Stage {
   private atlasTex: CanvasTexture;
   private view: PlayerView | null = null;
   private placements: Placement[] = [];
-  private wins = new Map<Seat, { tiles: number[]; winTile: number }>();
   private interaction: Interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, emphasis: EMPTY };
   private hoverKey: string | null = null;
   private hoverOwn = false;
@@ -204,9 +201,7 @@ export class Stage {
   /** Apply a new view. `events` are the events since the previous view (empty for snapshots). */
   update(view: PlayerView, events: GameEvent[], snapshot: boolean): { duration: number; cues: { at: number; event: GameEvent }[] } {
     const prev = this.view;
-    if (events.some((e) => e.type === 'handStart') || snapshot) this.wins.clear();
     const plan = this.plan(prev, view, events, snapshot);
-    for (const w of plan.wins) this.wins.set(w.seat, { tiles: w.tiles, winTile: w.tile });
     this.view = view;
     this.relayout(plan, snapshot || this.settings.reducedMotion);
     this.updateConsole();
@@ -232,7 +227,7 @@ export class Stage {
   private relayout(plan: Plan | null, instant: boolean): void {
     if (!this.view) return;
     this.requestFrame();
-    this.placements = layout({ view: this.view, selected: this.interaction.selected, wins: this.wins });
+    this.placements = layout({ view: this.view, selected: this.interaction.selected });
     const now = performance.now();
     this.tiles.reconcile(this.placements, {
       now,
@@ -273,7 +268,7 @@ export class Stage {
   }
 
   private plan(prev: PlayerView | null, view: PlayerView, events: GameEvent[], snapshot: boolean): Plan {
-    const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), dealing: false, wins: [], cues: [] };
+    const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), dealing: false, cues: [] };
     if (snapshot || !prev) {
       // rebuild wins from the view (bloody battle) — tiles revealed only at hand end
       return plan;
@@ -422,7 +417,6 @@ export class Stage {
             /* ron: the tile moves from the pond */
           } else if (me !== w.seat) takeHidden(w.seat, [w.tile], true);
           else count[w.seat]!--;
-          if (view.phase !== 'handEnd' && view.phase !== 'gameEnd') plan.wins.push({ seat: w.seat, tile: w.tile, tiles: w.hand });
           mark(`id:${w.tile}`);
           plan.cues.push({ at: t, event: e });
           t += STEP * 2;

@@ -80,12 +80,20 @@ wall: {
 
 `advise(view, nameOf)` (`tutorial/coach.ts`) asks the strongest house persona for the move and for what it rested on (`explain(view, persona('owl'), …)`), then says so from public facts only. The reason given is the one that decided the move, in this order:
 - the tile is in your missing suit
-- safety decided it (`explanation.defensive`): who is threatening and why, and whether the tile is certainly safe or only the least likely to deal in
+- safety decided it (`explanation.defensive`): who is threatening and why, and whether the tile is certainly safe (and by which rule) or only the least likely to deal in
+- the discard leaves the hand ready: that is the reason, with the waits and how many copies are unseen
 - it doesn't fit the hand you're building (a named plan: a flush, All Simples, All Pungs, Seven Pairs)
-- for Seven Pairs and All Pungs, how many copies are left to match it
+- for Seven Pairs and All Pungs, that it is the hardest of your single tiles to match
 - otherwise, for a hand of runs: a lone honor, a tile with no neighbours, an end tile
 - it costs the hand least
 
+Two rules keep the sentences honest:
+
+- **A plan is named only once it shows in the tiles** (`committed`): within two tiles of ready, or a flush where the rules demand one of a few hands. On the first turn "the hand you're building" would sound like a rule.
+- **A comparison is said only after checking it.** "The hardest to match" is compared with every other single tile; "no other discard leaves more winning tiles" with every other legal discard (`discardField`).
+
+Everything the coach and the tips count comes from `seenCounts(view)`: tiles face up on the table and in your own hand. A count is of copies "unseen", never "left in the wall", because some are in other hands. `packages/client/test/coach-facts.test.ts` plays bot games and recounts every number and comparison in every sentence from the view alone, and checks that six different arrangements of the hidden tiles get the same advice and the same tips.
+
 It then adds what the discard leaves you waiting on, from `discardHint`. That hint comes from the engine's scorer (`waitOutlook`), so the coach says "ready" only when a wait can win, and says which wins are closed off and why (no yaku, too few faan, furiten, the wrong kind of hand). Calls say whether the set brings the hand closer or only makes it worth more; a pass says whether the call would not help or would cost more than it gives. Wins, riichi, the exchange and the missing suit have their own sentences.
 
-The sentences are built from parts, so read them in bulk after any change: `bun packages/client/test/advice-sample.ts 3` prints one example of every shape from bot games in all four rulesets. Look for repeated words, wrong agreement ("0 of them"), and advice that makes no sense for the ruleset (a chow "toward Seven Pairs"). `packages/client/test/hints.test.ts` pins the cases that must never regress: a hand with no yaku, furiten, a Shanghai shape that cannot win, Sichuan's missing suit.
+The sentences are built from parts, so read them in bulk after any change: `bun packages/client/test/advice-sample.ts 3` prints one example of every shape from bot games in all four rulesets. Add `--hands` to print, under each sentence, what the player could see when it was said (hand, melds, discards, threats); `--variant hk` and `--grep "Seven Pairs"` narrow it. Read the advice against the hand: a sentence can be well formed and still be the wrong thing to say of those tiles. Look for repeated words, wrong agreement ("0 of them"), and advice that makes no sense for the ruleset (a chow "toward Seven Pairs"). `packages/client/test/hints.test.ts` pins the cases that must never regress: a hand with no yaku, furiten, a Shanghai shape that cannot win, Sichuan's missing suit.

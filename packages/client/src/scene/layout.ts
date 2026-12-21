@@ -56,7 +56,6 @@ export interface LayoutInput {
   /** Own tiles lifted (exchange selection). */
   selected?: ReadonlySet<number>;
   /** Tiles of winning hands this hand (bloody battle), seat → tiles. */
-  wins?: ReadonlyMap<Seat, { tiles: number[]; winTile: number }>;
 }
 
 // ───────────────────────────── orientation helpers ─────────────────────────────
@@ -198,7 +197,7 @@ export function layout(input: LayoutInput): Placement[] {
   }
 
   const winTiles = new Set<number>();
-  for (const w of input.wins?.values() ?? []) winTiles.add(w.winTile);
+  for (const p of view.players) if (p.winTile !== null) winTiles.add(p.winTile);
   const pondCols = view.variant === 'riichi' ? 6 : view.variant === 'sichuan' ? 7 : 8;
   const pondLeft = view.variant === 'riichi' ? -3.05 : pondCols === 7 ? -3.85 : -4.65;
 
@@ -207,7 +206,7 @@ export function layout(input: LayoutInput): Placement[] {
     const isOwn = own !== null && pl.seat === own;
     const revealed = view.lastResult?.revealed.find((r) => r.seat === pl.seat);
     const showRevealed = view.phase === 'handEnd' || view.phase === 'gameEnd';
-    const win = input.wins?.get(pl.seat);
+    const win = pl.winTile === null ? null : { winTile: pl.winTile };
 
     // ── melds (right end of the hand row, lying face up) ──
     let meldX = rel === 0 ? 14.2 : 13.4;

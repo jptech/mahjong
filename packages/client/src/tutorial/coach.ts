@@ -3,9 +3,9 @@
  * explains why in a sentence. The move comes from the AI; the explanation from the same public
  * facts a player can see (what the hand needs, what is still unseen, who is threatening to win).
  */
-import { explain, persona, seenCounts, type Explanation, type Threat } from '@mahjong/ai';
-import { countIds, kindOf, type Action, type PlayerView, type Seat, type TileId } from '@mahjong/engine';
-import { discardHint, waysNote, type DiscardHint } from '../state/hints.ts';
+import { explain, persona, seenCounts, type Explanation, type PlanInfo, type Threat } from '@mahjong/ai';
+import { countIds, getVariant, kindOf, type Action, type PlayerView, type Seat, type TileId } from '@mahjong/engine';
+import { discardField, discardHint, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
 import { kindNotation, SUIT_NAMES } from '../tiles/names.ts';
 import { callWord } from '../state/words.ts';
 
@@ -23,21 +23,28 @@ const tn = (id: TileId) => kn(kindOf(id));
 
 const waitsText = (waits: { kind: number }[]) => waits.map((w) => kn(w.kind)).join(' ');
 
-function readyText(h: DiscardHint | null): string {
+/** "3 unseen", or what it means when none are. */
+const unseenWords = (n: number) => (n === 0 ? 'none left' : `${n} unseen`);
+
+/** What a discard leaves when it does not leave the hand ready to win. */
+function distanceText(h: DiscardHint | null): string {
   if (!h) return '';
-  if (h.waits.length && h.ways !== 'none') {
-    const winning = h.waits.filter((w) => w.ron || w.tsumo);
-    const left = winning.reduce((a, w) => a + w.left, 0);
-    const note = waysNote(h);
-    if (left === 0) return ` You would be ready on ${waitsText(h.waits)}, but every copy that wins is already in view, so plan to change your wait.`;
-    return ` You would be ready, waiting on ${waitsText(h.waits)} (${left} unseen).${note ? ` ${note}` : ''}`;
-  }
-  if (h.waits.length) {
+  if (h.waits.length && h.ways === 'none') {
     // complete in shape, but the rules would not accept the win
     return ` That leaves the hand one tile from complete on ${waitsText(h.waits)}, but ${noWinWords(h.reason)}, so it still has to change.`;
   }
-  if (h.shanten === 1) return ' That leaves you one tile from ready.';
+  if (!h.waits.length && h.shanten === 1) return ' That leaves you one tile from ready.';
   return '';
+}
+
+/** "you are ready, waiting on ▢ ▢ (5 unseen)", with whatever limits the win. */
+function readyClause(h: DiscardHint, field: DiscardField | null): string {
+  const left = winningLeft(h);
+  const note = waysNote(h);
+  if (left === 0) return `you are ready on ${waitsText(h.waits)}, but every copy that wins is already in view, so plan to change your wait.`;
+  // only worth saying when another discard would also be ready, and none of them does better
+  const best = field && field.readyChoices > 1 && (field.winning ?? 0) <= left ? ' No other discard leaves more winning tiles.' : '';
+  return `you are ready, waiting on ${waitsText(h.waits)} (${unseenWords(left)}).${note ? ` ${note}` : best}`;
 }
 
 /** Why a complete shape would not be a win, as a clause. */
@@ -77,20 +84,36 @@ function planWords(label: string, allowed: boolean[]): string {
   }
 }
 
-/** "Madame Fox has declared riichi", "General Tiger has three sets showing". */
+/**
+ * Whether to speak of the hand as "the hand you're building". A named hand is only an idea until
+ * the tiles are nearly there: said on the first turn, it sounds like a rule. Where the rules demand
+ * one of a few hands, a flush is the plan from the start.
+ */
+function committed(plan: PlanInfo | null, x: Explanation): plan is PlanInfo {
+  if (!plan || !NAMED.includes(plan.label)) return false;
+  // a flush shows in the tiles held; pairs and pungs are a plan only once most of them are made
+  return plan.shanten <= 2 || (!x.freeHand && FLUSHES.includes(plan.label));
+}
+
+const list = (parts: string[]) => (parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+/** "Madame Fox has declared riichi", "General Tiger has three sets showing, all bamboo". */
 function threatWords(view: PlayerView, threats: Threat[], nameOf: (s: Seat) => string): string {
   const number = ['no', 'one', 'two', 'three', 'four'];
-  const parts = threats.map((t) => {
+  const riichi = threats.filter((t) => view.players[t.seat]!.riichi).map((t) => nameOf(t.seat));
+  const parts: string[] = [];
+  if (riichi.length) parts.push(`${list(riichi)} ${riichi.length > 1 ? 'have' : 'has'} declared riichi`);
+  for (const t of threats) {
     const p = view.players[t.seat]!;
-    if (p.riichi) return `${nameOf(t.seat)} has declared riichi`;
+    if (p.riichi) continue;
     const open = p.melds.filter((m) => m.type !== 'ankan');
-    const suits = new Set(open.flatMap((m) => m.tiles.map(kindOf)).filter((k) => k < 27).map((k) => Math.floor(k / 9)));
     const n = number[open.length] ?? `${open.length}`;
-    if (open.length === 2 && suits.size === 1) return `${nameOf(t.seat)} has two sets of ${SUIT_NAMES[[...suits][0]!]!.plural.toLowerCase()} showing`;
-    return `${nameOf(t.seat)} has ${n} sets showing`;
-  });
-  if (parts.length <= 2) return parts.join(' and ');
-  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+    // sets in one suit and none in another is how a flush looks from across the table
+    const honors = open.some((m) => kindOf(m.tiles[0]!) >= 27);
+    const flush = t.flush !== null ? `, ${honors ? 'only' : 'all'} ${SUIT_NAMES[t.flush]!.plural.toLowerCase()}${honors ? ' and honors' : ''}` : '';
+    parts.push(`${nameOf(t.seat)} has ${n} sets showing${flush}`);
+  }
+  return list(parts);
 }
 
 /** Why safety outweighs the hand, by how far the hand is from ready. */
@@ -101,8 +124,17 @@ function riskWords(x: Explanation): string {
   return 'Your own hand is too far from ready to be worth the risk.';
 }
 
+/** How hard a single tile is to match, next to the other single tiles in the hand. */
+function hardestSingle(c: number[], unseen: number[], k: number): 'only' | 'tied' | null {
+  const others = c.flatMap((n, kind) => (n === 1 && kind !== k ? [unseen[kind] ?? 0] : []));
+  if (!others.length) return null;
+  const least = Math.min(...others);
+  const mine = unseen[k] ?? 0;
+  return mine < least ? 'only' : mine === least ? 'tied' : null;
+}
+
 /** Why discard this tile? The first fact that applies, said of "it". */
-function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (s: Seat) => string): string {
+function discardReason(view: PlayerView, tile: TileId, x: Explanation, h: DiscardHint | null, nameOf: (s: Seat) => string): string {
   const me = view.seat!;
   const k = kindOf(tile);
   const missing = view.players[me]!.missingSuit;
@@ -111,7 +143,8 @@ function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (
   }
   const held = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])].filter((t) => t < 136);
   const c = countIds(held);
-  const unseen = seenCounts(view).unseen[k] ?? 0;
+  const all = seenCounts(view).unseen;
+  const unseen = all[k] ?? 0;
   const plan = x.plan;
 
   // safety first, when safety is what decided it
@@ -119,20 +152,35 @@ function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (
   if (x.defensive && threats.length) {
     const who = threatWords(view, threats, nameOf);
     if (threats.every((t) => t.safe.has(k))) {
-      return `${who}, and it cannot be the tile they win on: they have already discarded it or let it pass. ${riskWords(x)}`;
+      const theirs = threats.every((t) => view.players[t.seat]!.discards.some((d) => kindOf(d.tile) === k));
+      const many = threats.length > 1;
+      const why = theirs
+        ? `${many ? 'they have each' : 'they have'} discarded one, and a player may not win on a tile they have thrown away`
+        : `it has gone by since they declared, and a player in riichi may not win on a tile they let pass`;
+      return `${who}, and it is safe: ${why}. ${riskWords(x)}`;
     }
+    if (k >= 27 && unseen === 0) return `${who}, and every other copy of it is already in view, so it is all but certain to be safe. ${riskWords(x)}`;
     return `${who}, and of your tiles it is among the least likely to be the one they need. ${riskWords(x)}`;
   }
 
-  if (plan && !plan.allowed[k] && NAMED.includes(plan.label)) return `it doesn’t fit the hand you’re building, ${planWords(plan.label, plan.allowed)}.`;
   const copies = unseen === 0 ? 'no more copies are' : unseen === 1 ? 'only one more copy is' : `${unseen} more copies are`;
-  if (plan?.shape === 'pairs') {
-    if (c[k]! >= 3) return `Seven Pairs uses two of a kind, so the third copy is spare.`;
-    if (c[k] === 1) return `Seven Pairs needs it to pair up, and ${copies} left to find.`;
+  if (committed(plan, x)) {
+    if (!plan.allowed[k]) return `it doesn’t fit the hand you’re building, ${planWords(plan.label, plan.allowed)}.`;
+    if (plan.shape === 'pairs' && c[k]! >= 3) return `Seven Pairs uses two of a kind, so the third copy is spare.`;
+    if ((plan.shape === 'pairs' || plan.shape === 'pungs') && c[k] === 1) {
+      const rank = hardestSingle(c, all, k);
+      const needs = plan.shape === 'pairs' ? 'Seven Pairs needs a partner for every tile' : `${plan.label} needs two more of every single tile`;
+      if (unseen === 0) return `${needs}, and this one has none left to find: every other copy is in view.`;
+      if (rank === 'only') return `${needs}, and of your single tiles this is the hardest to match: ${copies} unseen.`;
+      if (rank === 'tied') return `${needs}, and none of your single tiles is harder to match: ${copies} unseen.`;
+    }
   }
-  if (plan?.shape === 'pungs' && c[k] === 1) return `${plan.label} is made of pairs and three of a kind, and of your single tiles it is the hardest to match: ${copies} unseen.`;
   if (plan?.shape !== 'pairs' && plan?.shape !== 'pungs') {
-    if (k >= 27 && c[k] === 1) return `it is a lone honor, and becomes a set only if two more turn up.`;
+    if (k >= 27 && c[k] === 1) {
+      return unseen < 2
+        ? `it is a lone honor that can no longer become a set: ${copies} unseen.`
+        : `it is a lone honor, and becomes a set only if two more turn up.`;
+    }
     if (k < 27 && c[k] === 1) {
       const n = k % 9;
       const near = [-2, -1, 1, 2].some((d) => n + d >= 0 && n + d <= 8 && (c[k + d] ?? 0) > 0);
@@ -140,7 +188,6 @@ function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (
       if (n === 0 || n === 8) return `it is an end tile, which fits fewer runs than the tiles beside it.`;
     }
   }
-  const h = discardHint(view, tile);
   if (h && !h.waits.length && h.improving > 0) return `it costs your hand the least: ${h.improving} unseen tiles would still improve it.`;
   return `it is the tile your hand needs least.`;
 }
@@ -166,14 +213,27 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
     case 'ankan':
     case 'kakan':
     case 'minkan':
-      return { say: `Make the ${callWord(v, 'kan').toLowerCase()}: it is a set, and you draw a replacement tile.`, action: a.type === 'minkan' ? 'minkan' : a.type };
+    {
+      const kong = callWord(v, 'kan').toLowerCase();
+      const rules = getVariant(v).coreRules(view.config.opts);
+      const dora = rules.kanDora ? ' and a new dora indicator is turned over' : '';
+      // where a ruleset pays for kongs on the spot, that is the best reason to make one
+      const pays = getVariant(v).kanTransfers ? ' At this table a kong is paid for at once.' : '';
+      const say =
+        (a.type === 'ankan'
+          ? `Declare the concealed ${kong}: four of a kind count as one set and your hand stays closed. You draw a replacement tile${dora}.`
+          : a.type === 'kakan'
+            ? `Add it to your ${callWord(v, 'pon').toLowerCase()} to make a ${kong}: you draw a replacement tile${dora}.`
+            : `Take it for a ${kong}: four of a kind count as one set, and you draw a replacement tile${dora}.`) + pays;
+      return { say, action: a.type === 'minkan' ? 'minkan' : a.type };
+    }
     case 'pon':
     case 'chi': {
       const word = callWord(v, a.type);
       const plan = x.plan;
       // name the aim only when a called set can serve it: never Seven Pairs, never a closed hand
       const aims = a.type === 'pon' ? [...FLUSHES, 'All Simples', 'All Triplets', 'All Pungs'] : [...FLUSHES, 'All Simples'];
-      const toward = plan && aims.includes(plan.label) ? planWords(plan.label, plan.allowed) : null;
+      const toward = committed(plan, x) && aims.includes(plan.label) ? planWords(plan.label, plan.allowed) : null;
       const closer = plan && x.before && plan.shanten < x.before.shanten;
       const aim = closer
         ? plan!.shanten === 0
@@ -191,29 +251,43 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const threats = x.threats.filter((t) => t.level >= 0.6);
       const closed = view.players[view.seat]!.melds.every((m) => m.type === 'ankan');
       const closer = x.plan && x.before && x.plan.shanten < x.before.shanten;
+      const rules = getVariant(v).coreRules(view.config.opts);
       let why: string;
       if (x.defensive && threats.length) why = `${threatWords(view, threats, nameOf)}, so keep your hand whole and your safe tiles rather than commit to a call`;
       else if (!closer) why = 'taking it would not bring you closer to a win';
-      else if (v === 'riichi' && closed) why = 'it would bring you closer, but an open hand cannot declare riichi and scores less; this one is better kept closed';
-      else if (x.before && NAMED.includes(x.before.label)) why = `it would bring you closer, but the hand you are building, ${planWords(x.before.label, x.before.allowed)}, is worth more without it`;
+      else if (rules.riichi && closed) why = 'it would bring you closer, but an open hand cannot declare riichi and scores less; this one is better kept closed';
+      else if (x.before && committed(x.before, x)) why = `it would bring you closer, but the hand you are building, ${planWords(x.before.label, x.before.allowed)}, is worth more without it`;
+      else if (closed) why = 'it would bring you a tile closer, but it would also show your hand, and this one is worth more kept concealed for now';
       else why = 'it would bring you a tile closer, but on balance the hand does better without it';
       return { say: `Let ${tn(o.tile)} go: ${why}.`, action: 'pass' };
     }
     case 'discard': {
+      const me = view.players[view.seat]!;
       if (a.riichi) {
         const h = discardHint(view, a.tile, { riichi: true });
         const plain = discardHint(view, a.tile);
+        const field = discardField(view, { riichi: true });
         const gives = plain && plain.ways !== 'any' && !plain.furiten
           ? ' Riichi gives the hand its yaku, so it can win on a discard as well as a draw.'
           : h?.furiten
             ? ''
             : ' Riichi adds a han, and a chance at ura dora.';
-        return { say: `Declare riichi and discard ${tn(a.tile)}.${readyText(h)}${gives}`, tile: a.tile, action: 'riichi' };
+        const ready = h && h.waits.length && h.ways !== 'none' ? ` Then ${readyClause(h, field)}` : '';
+        return { say: `Declare riichi and discard ${tn(a.tile)}.${ready}${gives}`, tile: a.tile, action: 'riichi' };
       }
-      const reason = discardReason(view, a.tile, x, nameOf);
+      // after riichi the hand is locked: there is nothing to choose
+      if (me.riichi && o.kind === 'turn' && o.discard.length === 1) {
+        return { say: `You have declared riichi, so your hand is locked: a tile that does not win goes straight back. Discard ${tn(a.tile)}.`, tile: a.tile };
+      }
       // while folding, the shape of the hand is beside the point
       const h = x.defensive ? null : discardHint(view, a.tile);
-      return { say: `Discard ${tn(a.tile)}: ${reason}${readyText(h)}`, tile: a.tile };
+      const missing = me.missingSuit !== null && kindOf(a.tile) < 27 && Math.floor(kindOf(a.tile) / 9) === me.missingSuit;
+      if (h && h.waits.length && h.ways !== 'none' && !missing) {
+        return { say: `Discard ${tn(a.tile)} and ${readyClause(h, discardField(view))}`, tile: a.tile };
+      }
+      const reason = discardReason(view, a.tile, x, h, nameOf);
+      const after = h && h.waits.length && h.ways !== 'none' ? ` Then ${readyClause(h, discardField(view))}` : distanceText(h);
+      return { say: `Discard ${tn(a.tile)}: ${reason}${after}`, tile: a.tile };
     }
     case 'exchange': {
       const suit = SUIT_NAMES[Math.floor(kindOf(a.tiles[0]) / 9)]!.plural.toLowerCase();

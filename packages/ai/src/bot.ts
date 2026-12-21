@@ -25,7 +25,7 @@ import {
   type TileId,
   type TurnOptions,
 } from '@mahjong/engine';
-import { ALL_KINDS, kindsWhere, meldsCompatible, planShanten, planUkeire, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
+import { ALL_KINDS, kindsWhere, meldsCompatible, planShanten, planUkeire, readyChance, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
 import { assessThreats, totalDanger, type Threat } from './danger.ts';
 import type { Persona } from './personas.ts';
 
@@ -39,6 +39,8 @@ interface Ctx {
   seat: number;
   persona: Persona;
   seen: Seen;
+  /** Every tile not in view: the wall and the other hands. */
+  unseenTotal: number;
   threats: Threat[];
   rand: Random;
   tilesLeft: number;
@@ -126,6 +128,8 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
         if (k === 27 + view.roundWind) secured++;
       }
       for (let k = 31; k <= 33; k++) if (concealed[k]! >= 3) secured++;
+      // a pair of dragons or of a scoring wind is half way to a faan: worth holding on to
+      for (const k of new Set(yakuhai)) if (concealed[k] === 2 && ctx.seen.unseen[k]! > 0) secured += 0.5;
       if (me.flowers.length === 0) secured += 0.7;
       else secured += me.flowers.filter((f) => ((kindOf(f) - 34) % 4) === me.wind).length;
       if (closed) secured += 1;
@@ -182,6 +186,13 @@ interface Eval {
 /** How often a seven-pairs hand arrives, next to a hand of sets the same distance away. */
 const PAIRS_PACE = [1, 0.6, 0.35, 0.2];
 
+/**
+ * How many tiles a hand of each shape accepts at its later steps, next to a hand of runs and sets:
+ * a pair or a single takes only its own kind. (Tuned on simulated matches: the share of hands that
+ * end in a draw.)
+ */
+const SHAPE_BREADTH: Record<PlanShape, number> = { standard: 1, pungs: 0.5, pairs: 0.4 };
+
 /** Unseen winning tiles a furiten hand needs before riichi (self-draw only) is worth declaring. */
 const FURITEN_RIICHI_TILES = 8;
 
@@ -219,7 +230,7 @@ function readyEv(ctx: Ctx, plan: Plan, kinds: Kind[], tiles: TileId[], melds: Me
   if (live <= 0) return null;
   // a plan's rough value still counts for something: the evaluation leaves out luck (ura, ippatsu)
   const value = 0.8 * (worth / live) + 0.2 * plan.value;
-  return { ukeire: live, ev: winChance(0, live, ctx.tilesLeft) * value };
+  return { ukeire: live, ev: readyChance(live, ctx.tilesLeft, ctx.unseenTotal) * value };
 }
 
 /**
@@ -229,6 +240,8 @@ function readyEv(ctx: Ctx, plan: Plan, kinds: Kind[], tiles: TileId[], melds: Me
 function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles?: TileId[]): Eval[] {
   const plans = plansFor(ctx, melds, counts);
   const res: Eval[] = [];
+  const rules = rulesOf(ctx.view);
+  const inPlay = (rules.honors ? 34 : 27) - (ctx.view.players[ctx.seat]!.missingSuit !== null ? 9 : 0);
   for (const plan of plans) {
     const { shanten, ukeire, kinds } = planUkeire(counts, melds.length, plan, ctx.seen);
     if (shanten >= 7) continue;
@@ -236,13 +249,14 @@ function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles?: TileId[
       const ready = readyEv(ctx, plan, kinds, tiles, melds);
       // ready in shape only: the hand must still change before it can win
       if (ready) res.push({ plan, shanten, ukeire: ready.ukeire, ev: ready.ev });
-      else res.push({ plan, shanten: 1, ukeire: 0, ev: winChance(1, 0, ctx.tilesLeft) * plan.value * 0.5 });
+      else res.push({ plan, shanten: 1, ukeire: 0, ev: winChance(1, 8, ctx.tilesLeft, ctx.unseenTotal) * plan.value * 0.5 });
       continue;
     }
     // Seven pairs cannot call and each missing pair has three tiles at most: from the same
     // distance it arrives far less often than a hand of sets.
     const pace = plan.shape === 'pairs' ? PAIRS_PACE[Math.min(shanten, PAIRS_PACE.length - 1)]! : 1;
-    res.push({ plan, shanten, ukeire, ev: winChance(shanten, ukeire, ctx.tilesLeft) * plan.value * pace });
+    const breadth = Math.min(1, plan.allowed.filter(Boolean).length / inPlay) * SHAPE_BREADTH[plan.shape];
+    res.push({ plan, shanten, ukeire, ev: winChance(shanten, ukeire, ctx.tilesLeft, ctx.unseenTotal, breadth) * plan.value * pace });
   }
   res.sort((a, b) => b.ev - a.ev);
   return res;
@@ -267,9 +281,11 @@ interface DiscardScore {
  * tiles stay, and the first to go are winds that score nothing, then terminals, then lone value
  * honors.
  */
-function keepValue(ctx: Ctx, k: Kind): number {
+function keepValue(ctx: Ctx, k: Kind, plan: Plan | undefined): number {
   const { view } = ctx;
   let v = 0;
+  // a tile the hand being built cannot use goes before one it can
+  if (plan && !plan.allowed[k]) v -= 60;
   if (view.doraIndicators.some((i) => doraFromIndicator(kindOf(i)) === k)) v += 900;
   if (k >= 27) v -= yakuhaiKinds(view, ctx.seat).includes(k) ? 20 : 45;
   else {
@@ -292,7 +308,7 @@ function scoreDiscards(ctx: Ctx, counts14: number[], kinds: Kind[], melds: Meld[
     const danger = ctx.threats.length ? totalDanger(ctx.view, k, ctx.threats, ctx.seen) : 0;
     let score = best ? best.ev * 10 : -1e6;
     if (best && skill < 0.35) score = -best.shanten * 1000 + best.ukeire * 3;
-    score -= keepValue(ctx, k) * 0.01 * (best?.plan.value ?? 1000) * 0.02;
+    score -= keepValue(ctx, k, best?.plan) * 0.01 * (best?.plan.value ?? 1000) * 0.02;
     out.push({ kind: k, best, danger, score });
   }
   return out;
@@ -381,7 +397,8 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     let bestR: { k: Kind; live: number } | null = null;
     for (const k of riichiKinds) {
       const outlook = waitOutlook(view, without(tiles, k), { melds, riichi: true });
-      const furiten = mine.has(k) || outlook.some((w) => mine.has(w.kind));
+      // furiten if a wait is among the discards, counting the tile about to be discarded
+      const furiten = outlook.some((w) => w.kind === k || mine.has(w.kind));
       let live = 0;
       for (const w of outlook) live += ctx.seen.unseen[w.kind]!;
       // furiten: only a very wide wait is worth locking the hand for
@@ -458,7 +475,10 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
   const nowEv = now?.ev ?? 0;
   // calling gives up the closed-hand option: require a margin, smaller for call-happy personas
   const margin = 1.25 - 0.45 * persona.calls;
-  if (best.ev > nowEv * margin && best.shanten <= (now?.shanten ?? 9)) return best.action;
+  // A call that leaves the same hand no nearer only shows the table a set. (A kong still pays or
+  // scores in its own right.)
+  const idle = best.action.type !== 'minkan' && !!now && best.shanten >= now.shanten && best.e.plan.id === now.plan.id;
+  if (!idle && best.ev > nowEv * margin && best.shanten <= (now?.shanten ?? 9)) return best.action;
   return { type: 'pass' };
 }
 
@@ -506,6 +526,8 @@ function dingqueDecision(ctx: Ctx, suggested: number): Action {
   return { type: 'dingque', suit: best as 0 | 1 | 2 };
 }
 
+const total = (seen: Seen): number => seen.unseen.reduce((a, n) => a + n, 0);
+
 /** Decide an action for the viewer's pending decision. */
 export function decide(view: PlayerView, persona: Persona, rand: Random = Math.random): Action {
   return explain(view, persona, rand).action;
@@ -532,6 +554,11 @@ export interface Explanation {
   defensive: boolean;
   /** Opponents who look close to winning. */
   threats: Threat[];
+  /**
+   * The rules would let this hand win without any particular pattern, so a named plan is a choice
+   * and not a requirement. False where only certain hands may win, or the hand has no such route.
+   */
+  freeHand: boolean;
 }
 
 const planInfo = (e: Eval | null | undefined): PlanInfo | null => (e ? { label: e.plan.label, shape: e.plan.shape, allowed: e.plan.allowed, shanten: e.shanten } : null);
@@ -542,7 +569,7 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
   if (!o || view.seat === null) throw new Error('no decision pending');
   const seat = view.seat;
   const seen = seenCounts(view);
-  const ctx: Ctx = { view, seat, persona, seen, threats: assessThreats(view, seat), rand, tilesLeft: view.wall.remaining };
+  const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats: assessThreats(view, seat), rand, tilesLeft: view.wall.remaining };
   let action: Action;
   switch (o.kind) {
     case 'turn':
@@ -562,7 +589,9 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
       break;
   }
   const w = ctx.why;
-  return { action, plan: planInfo(w?.after), before: planInfo(w?.before), fold: w?.fold ?? 0, defensive: w?.defensive ?? false, threats: ctx.threats };
+  const held = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])].filter((t) => t < 136);
+  const freeHand = plansFor(ctx, myMelds(ctx), countIds(held)).some((p) => p.id === 'free');
+  return { action, plan: planInfo(w?.after), before: planInfo(w?.before), fold: w?.fold ?? 0, defensive: w?.defensive ?? false, threats: ctx.threats, freeHand };
 }
 
 export interface HandProgress {
@@ -579,7 +608,8 @@ export interface HandProgress {
  */
 export function handProgress(view: PlayerView, tiles: readonly TileId[], melds?: Meld[]): HandProgress | null {
   if (view.seat === null) return null;
-  const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen: seenCounts(view), threats: [], rand: () => 0.5, tilesLeft: view.wall.remaining };
+  const seen = seenCounts(view);
+  const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen, unseenTotal: total(seen), threats: [], rand: () => 0.5, tilesLeft: view.wall.remaining };
   const ms = melds ?? myMelds(ctx);
   const counts = countIds(tiles.filter((t) => t < 136));
   let plans = plansFor(ctx, ms, counts);

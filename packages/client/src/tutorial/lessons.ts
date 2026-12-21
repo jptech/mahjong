@@ -210,7 +210,7 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
       {
-        say: 'Riichi costs a 1,000-point stick and locks your hand: from now on you discard whatever you draw. In return, riichi is a yaku, so any of your winning tiles now wins.',
+        say: 'Riichi costs a 1,000-point stick and locks your hand: from now on you discard whatever you draw, unless it wins. In return, riichi is itself a yaku, worth one han, so a closed hand that declares it can always win.',
         expect: { do: 'next' },
       },
       {

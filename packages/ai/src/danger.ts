@@ -3,7 +3,7 @@
  * visible tiles), honor counting and dora. Values are relative scores where 0 is perfectly safe.
  */
 import { doraFromIndicator, kindOf, type Kind, type PlayerView, type Seat } from '@mahjong/engine';
-import type { Seen } from './analysis.ts';
+import { rulesOf, type Seen } from './analysis.ts';
 
 export interface Threat {
   seat: Seat;
@@ -11,11 +11,14 @@ export interface Threat {
   level: number;
   /** Kinds certainly safe against this player. */
   safe: Set<Kind>;
+  /** The suit their open sets point to, when they look like a flush in the making. */
+  flush: number | null;
 }
 
 export function assessThreats(view: PlayerView, me: Seat): Threat[] {
   const threats: Threat[] = [];
-  const furiten = view.config.variant === 'riichi';
+  // only where a player may not win on their own discards is a discarded tile proof of safety
+  const furiten = rulesOf(view).furiten === 'full';
   for (const p of view.players) {
     if (p.seat === me || p.won) continue;
     let level = 0;
@@ -23,11 +26,23 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
     if (p.riichi) level = 1;
     else if (openMelds >= 3) level = 0.6;
     else if (openMelds === 2) level = 0.25;
-    // a visible flush threat: every meld in one suit
+    // A flush in the making: at least two open sets in one suit, nothing in another, and they
+    // are not throwing that suit away. One suited set beside an honor set says too little.
+    let flush: number | null = null;
     if (!p.riichi && openMelds >= 2) {
-      const suits = new Set(p.melds.flatMap((m) => m.tiles.map((t) => kindOf(t))).filter((k) => k < 27).map((k) => Math.floor(k / 9)));
-      if (suits.size <= 1) level = Math.max(level, 0.6);
+      const open = p.melds.filter((m) => m.type !== 'ankan');
+      const suited = open.map((m) => kindOf(m.tiles[0]!)).filter((k) => k < 27).map((k) => Math.floor(k / 9));
+      const suit = suited[0];
+      if (suit !== undefined && suited.length >= 2 && suited.every((s) => s === suit)) {
+        const shed = p.discards.filter((d) => kindOf(d.tile) < 27 && Math.floor(kindOf(d.tile) / 9) === suit).length;
+        if (shed <= 1) {
+          flush = suit;
+          level = Math.max(level, 0.6);
+        }
+      }
     }
+    // open sets in the first few turns are seldom a ready hand yet
+    if (!p.riichi && p.discards.length < 6) level *= 0.5;
     if (p.wind === 0) level *= 1.15;
     if (level <= 0) continue;
     const safe = new Set<Kind>();
@@ -42,7 +57,7 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
         }
       }
     }
-    threats.push({ seat: p.seat, level: Math.min(1.2, level), safe });
+    threats.push({ seat: p.seat, level: Math.min(1.2, level), safe, flush });
   }
   return threats;
 }
