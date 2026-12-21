@@ -246,6 +246,8 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
     if (view.variant !== 'sichuan' && w === view.roundWind) context.push('Round wind');
     if (view.seat !== null && w === view.players[view.seat]!.wind) context.push('Your seat wind');
   }
+  // how a tile in the discards got there: worth knowing when you read another player's hand
+  const thrown = view.players.flatMap((p) => p.discards).find((d) => d.tile === h.tile && !d.claimed);
   const unseen = st.hints && info.kind < 34 ? seenCounts(view).unseen[info.kind] ?? 0 : null;
   return (
     <div class="hint plaque tile-tip" ref={tip} style={{ top: `${h.y}px` }} role="tooltip">
@@ -267,6 +269,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
       {showName && unseen !== null && !hint ? (
         <small class="muted num">{unseen === 0 ? 'Every copy is in view' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} unseen`}</small>
       ) : null}
+      {showName && thrown ? <small class="muted">{thrown.tsumogiri ? 'Drawn and thrown straight back' : 'Discarded from the hand'}</small> : null}
       {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
       {hint ? (
         <div class="tip-hint">

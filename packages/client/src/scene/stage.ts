@@ -33,6 +33,8 @@ export interface StageSettings {
   speed: number;
   reducedMotion: boolean;
   quality: 'high' | 'low';
+  /** Shade discards that were drawn and thrown straight back. */
+  discardMarks: boolean;
 }
 
 export interface Interaction {
@@ -59,6 +61,7 @@ const EMPTY = new Set<number>();
 const WIN_FLIGHT = 460;
 const TINT_HOVER: [number, number, number] = [0.16, 0.11, 0.03];
 const TINT_KIND: [number, number, number] = [0.1, 0.075, 0.015];
+const THROWN_BACK_DIM = 0.82;
 const TINT_INSPECT: [number, number, number] = [0.13, 0.1, 0.035];
 const OWN = (region: string | null) => region === 'hand' || region === 'drawn';
 
@@ -124,6 +127,8 @@ export class Stage {
   private resizeObs: ResizeObserver;
   private disposed = false;
   private lastDiscardKey: string | null = null;
+  /** Discards thrown straight back as they were drawn. */
+  private thrownBack: ReadonlySet<number> = EMPTY;
   private celebration = new Celebration();
   private dice = new Dice();
   /** Where the camera sits to frame the whole table. */
@@ -307,6 +312,7 @@ export class Stage {
         return { delay: plan.cues.length ? 140 : 0, dur: 260, arc: 0 };
       },
     });
+    this.thrownBack = new Set(this.view.players.flatMap((pl) => pl.discards.filter((d) => d.tsumogiri).map((d) => d.tile)));
     // last discard marker
     let best = -1;
     this.lastDiscardKey = null;
@@ -781,14 +787,17 @@ export class Stage {
   private paint(pulse: number): void {
     const it = this.interaction;
     const hover = this.hoverKey;
+    // enough to tell apart at a glance, light enough to read the face at any size
+    const shade = (region: Region | null, id: number) => (region === 'pond' && this.settings.discardMarks && this.thrownBack.has(id) ? THROWN_BACK_DIM : 0);
     this.tiles.paint((key, region, id) => {
       if (id === null) return null;
+      const dim = shade(region, id);
       if (key === hover && this.isClickableKey(key)) return { tint: TINT_HOVER };
-      if (key === hover && !OWN(region)) return { tint: TINT_INSPECT };
-      if (it.emphasis.has(id)) return { tint: [0.22 * pulse + 0.06, 0.15 * pulse + 0.04, 0.03] };
+      if (key === hover && !OWN(region)) return { tint: TINT_INSPECT, dim };
+      if (it.emphasis.has(id)) return { tint: [0.22 * pulse + 0.06, 0.15 * pulse + 0.04, 0.03], dim };
       if ((region === 'hand' || region === 'drawn') && it.dimmed.has(id)) return { dim: 1 };
-      if (region !== 'hand' && region !== 'drawn' && it.highlightKinds.has(kindOf(id))) return { tint: TINT_KIND };
-      return null;
+      if (region !== 'hand' && region !== 'drawn' && it.highlightKinds.has(kindOf(id))) return { tint: TINT_KIND, dim };
+      return dim ? { dim } : null;
     });
   }
 

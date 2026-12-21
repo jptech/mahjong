@@ -23,7 +23,7 @@ export function Settings() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const toggle = (key: 'coach' | 'tileNames' | 'hints' | 'confirmDiscard' | 'labels' | 'reducedMotion' | 'muted' | 'ambience', label: string, help: string) => (
+  const toggle = (key: 'coach' | 'tileNames' | 'discardMarks' | 'hints' | 'confirmDiscard' | 'labels' | 'reducedMotion' | 'muted' | 'ambience', label: string, help: string) => (
     <label class="switch">
       <input type="checkbox" checked={s[key]} onChange={(e) => updateSettings({ [key]: (e.target as HTMLInputElement).checked })} />
       <span class="text">
@@ -92,6 +92,7 @@ export function Settings() {
                 </div>
               </div>
               {toggle('tileNames', 'Name tiles', 'Hover over any tile, or tap it on a touch screen, to see its number and suit, its characters and what kind of tile it is.')}
+              {toggle('discardMarks', 'Shade drawn discards', 'A shaded discard was thrown away as soon as it was drawn. An unshaded one came out of the hand.')}
               {toggle('hints', 'Hand hints', 'Hovering one of your tiles shows what discarding it would leave you waiting on. Once you are ready, a card by your name shows the tiles that win and how many are still unseen.')}
               {toggle('confirmDiscard', 'Confirm discards', 'The first click raises a tile; a second click discards it.')}
               {toggle('coach', 'Coach', 'In games against the house, a coach suggests a move at each decision and explains why.')}

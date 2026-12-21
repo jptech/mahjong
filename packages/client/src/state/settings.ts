@@ -13,6 +13,8 @@ export interface Settings {
   hints: boolean;
   /** Hovering (or tapping) a tile names it: number and suit, characters, category. */
   tileNames: boolean;
+  /** Shade discards that were thrown straight back as drawn. */
+  discardMarks: boolean;
   /** In games against the house, suggest a move for each decision and say why. */
   coach: boolean;
   volume: number;
@@ -41,6 +43,7 @@ const DEFAULTS: Settings = {
   confirmDiscard: false,
   hints: true,
   tileNames: true,
+  discardMarks: true,
   coach: false,
   volume: 0.7,
   muted: false,

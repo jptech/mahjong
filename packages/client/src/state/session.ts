@@ -314,7 +314,7 @@ export class GameSession {
         break;
       case 'flower':
         sound.play('clack', at);
-        later(() => this.stamp(e.seat, '花', variant === 'riichi' ? 'Flower' : 'Flower', 'flower'));
+        later(() => this.stamp(e.seat, '花', 'Flower', 'flower'));
         break;
       case 'win': {
         const w = e.win;

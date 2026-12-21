@@ -3076,8 +3076,15 @@ body[data-coach-point='plates'] .plate {
   .plate .score {
     font-size: var(--t-md);
   }
+  /* no room beside the points: beside the name instead */
   .plate .score .delta {
-    display: none;
+    position: absolute;
+    top: 0.3rem;
+    right: 0.45rem;
+    margin: 0;
+    padding-left: 0.3rem;
+    background: #21110d;
+    font-size: var(--t-xs);
   }
   .plate .chips {
     grid-column: 1 / -1;

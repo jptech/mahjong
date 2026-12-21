@@ -4,9 +4,10 @@
  * in a bloody battle keeps the right number of tiles.
  */
 import { describe, expect, test } from 'bun:test';
+import { Vector3 } from 'three';
 import { decide, persona } from '@mahjong/ai';
 import { Game, kindOf, projectView, Rng, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
-import { layout, type Placement } from '../src/scene/layout.ts';
+import { layout, STICK_Z, TH, TW, type Placement } from '../src/scene/layout.ts';
 
 /** Play the first hands of some bot games and hand the views of finished hands, from every seat, to `check`. */
 function watch(variant: VariantId, games: number, check: (view: PlayerView, tiles: Placement[]) => void): void {
@@ -81,6 +82,43 @@ describe('the table at the end of a hand', () => {
       expect(wins).toBeGreaterThan(0);
       if (variant === 'riichi' || variant === 'sichuan') expect(draws).toBeGreaterThan(0);
       if (variant === 'sichuan') expect(playingOn).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('the discards', () => {
+  for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as const) {
+    test(`${variant}: never lie on each other, the wall or the riichi sticks`, () => {
+      let longest = 0;
+      for (let n = 0; n < 6; n++) {
+        const g = Game.create({ variant, opts: {} }, `pond-${variant}-${n}`);
+        g.start();
+        const rng = new Rng(`pond-${n}`);
+        for (let step = 0; !g.state.over && g.state.handsPlayed < 5; step++) {
+          if (step % 9 === 0 || g.state.hand!.phase.t === 'handEnd') {
+            const flat = layout({ view: projectView(g, 0) }).filter((t) => t.region === 'pond' || t.region === 'wall');
+            const boxes = flat.map((t) => {
+              // half width and height of a lying tile on the table, whichever way it is turned
+              const across = new Vector3(TW / 2, TH / 2, 0).multiplyScalar(t.scale).applyQuaternion(t.quat);
+              return { t, x: Math.abs(across.x), z: Math.abs(across.z) };
+            });
+            const ponds = boxes.filter((b) => b.t.region === 'pond');
+            for (const a of ponds) {
+              expect(Math.max(Math.abs(a.t.pos.x) - a.x, Math.abs(a.t.pos.z) - a.z)).toBeGreaterThan(STICK_Z);
+              for (const b of boxes) {
+                if (a === b) continue;
+                const clear = Math.abs(a.t.pos.x - b.t.pos.x) >= a.x + b.x - 1e-6 || Math.abs(a.t.pos.z - b.t.pos.z) >= a.z + b.z - 1e-6;
+                if (!clear) throw new Error(`${variant} ${n}: ${a.t.key} lies on ${b.t.key}`);
+              }
+            }
+            for (let seat = 0; seat < 4; seat++) longest = Math.max(longest, ponds.filter((b) => b.t.seat === seat).length);
+          }
+          const d = g.decisions()[0]!;
+          g.act(d.seat, decide(projectView(g, d.seat), persona(['owl', 'fox', 'tiger', 'cat'][d.seat]!), () => rng.next()));
+        }
+      }
+      // long enough to fill the third row
+      expect(longest).toBeGreaterThan(14);
     });
   }
 });

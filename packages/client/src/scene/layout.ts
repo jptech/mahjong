@@ -11,7 +11,7 @@
  * −z_local; their right hand is +x_local.
  */
 import { Euler, Quaternion, Vector3 } from 'three';
-import { getVariant, HIDDEN, isRedId, kindOf, type PlayerView, type Meld, type Seat } from '@mahjong/engine';
+import { getVariant, HIDDEN, isRedId, kindOf, type PlayerView, type Meld, type Seat, type VariantId } from '@mahjong/engine';
 import { cellOf } from '../art/atlas.ts';
 import { scoredSplit } from '../rules/split.ts';
 
@@ -35,7 +35,23 @@ const FLOWER_SCALE = 0.82;
 const WALL_Z = 9.85;
 /** The first row of discards. The gap to the console leaves a riichi stick in sight behind them. */
 const POND_Z0 = 3.75;
-const POND_ROW = TH + 0.015;
+/** Discards are what you read most, so they lie a little larger than the tiles in the wall. */
+export const POND_SCALE = 1.15;
+const POND_TW = TW * POND_SCALE;
+const POND_TH = TH * POND_SCALE;
+const POND_ROW = POND_TH + 0.015;
+/** Larger tiles leave room for three rows in front of the wall. A longer third row runs on, as at a real table. */
+const POND_ROWS = 3;
+/**
+ * Tiles per row and where a row starts. Long rows start further left so that their right end stops
+ * short of the next player's: the four sets of discards lie like a pinwheel around the console.
+ */
+const POND_SHAPE: Record<VariantId, { cols: number; left: number }> = {
+  riichi: { cols: 6, left: -3.72 },
+  sichuan: { cols: 7, left: -4.55 },
+  hk: { cols: 8, left: -5.72 },
+  shanghai: { cols: 8, left: -5.72 },
+};
 /** Where a riichi stick lies: against the console, in front of its owner's discards. */
 export const STICK_Z = CONSOLE_HALF + 0.22;
 /** Your own hand laid open: larger than the others' and clear of your bonus tiles. */
@@ -216,8 +232,7 @@ export function layout(input: LayoutInput): Placement[] {
 
   const winTiles = new Set<number>();
   for (const p of view.players) if (p.winTile !== null) winTiles.add(p.winTile);
-  const pondCols = view.variant === 'riichi' ? 6 : view.variant === 'sichuan' ? 7 : 8;
-  const pondLeft = view.variant === 'riichi' ? -3.05 : pondCols === 7 ? -3.85 : -4.65;
+  const pond = POND_SHAPE[view.variant];
 
   for (const pl of view.players) {
     const rel = relSeat(view, pl.seat);
@@ -336,23 +351,23 @@ export function layout(input: LayoutInput): Placement[] {
     // ── pond ──
     let col = 0;
     let row = 0;
-    let x = pondLeft;
+    let x = pond.left;
     let sideNext = false;
     for (const d of pl.discards) {
       if (d.riichi) sideNext = true;
       if (d.claimed || winTiles.has(d.tile)) continue;
-      if (col >= pondCols) {
+      if (col >= pond.cols && row < POND_ROWS - 1) {
         col = 0;
         row++;
-        x = pondLeft;
+        x = pond.left;
       }
       const side = sideNext;
       sideNext = false;
-      const w = side ? TH : TW;
-      const z = POND_Z0 + TH / 2 + row * POND_ROW + (side ? -(TH - TW) / 2 : 0);
-      const local = new Vector3(x + w / 2, TD / 2, z);
+      const w = side ? POND_TH : POND_TW;
+      const z = POND_Z0 + POND_TH / 2 + row * POND_ROW + (side ? -(POND_TH - POND_TW) / 2 : 0);
+      const local = new Vector3(x + w / 2, (TD * POND_SCALE) / 2, z);
       const { pos, quat } = toWorld(rel, local, side ? Q_UP_SIDE : Q_UP);
-      push(ctx, { key: `id:${d.tile}`, cell: cellFor(d.tile), pos, quat, seat: pl.seat, region: 'pond', id: d.tile });
+      push(ctx, { key: `id:${d.tile}`, cell: cellFor(d.tile), pos, quat, seat: pl.seat, region: 'pond', id: d.tile, scale: POND_SCALE });
       x += w + GAP;
       col++;
     }

@@ -21,6 +21,7 @@ Each ruleset has options (17 for Riichi), presets, and an in-game rule book with
 
 - **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
 - **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
+- **Reading the discards**. A shaded discard was drawn and thrown straight back; an unshaded one came out of the hand. Turn the shading off with *Shade drawn discards* in Settings.
 - **Room ambience**. Quiet rain while you play. Turn it off in Settings.
 
 ## Running it

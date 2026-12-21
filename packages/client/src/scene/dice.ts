@@ -47,8 +47,8 @@ function faceStrip(): CanvasTexture {
 
 /** Where a die comes to rest in the dealer's frame: the bare felt between the ponds and the wall. */
 const REST = [
-  { x: 6.35, z: 7.25, yaw: 0.5 },
-  { x: 7.45, z: 6.6, yaw: -0.85 },
+  { x: 6.95, z: 7.3, yaw: 0.5 },
+  { x: 8.0, z: 6.7, yaw: -0.85 },
 ];
 
 export class Dice {

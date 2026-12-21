@@ -1194,6 +1194,15 @@ export const CONTROLS: RuleSection[] = [
     ],
   },
   {
+    id: 'discards',
+    title: 'Reading the discards',
+    body: [
+      'A shaded discard was drawn and thrown straight back, so it says little about the hand. An unshaded one came out of the hand: the player kept the tile they drew instead. A run of shaded discards often means the hand is close to ready, or already there.',
+      'After declaring riichi a player may no longer change their hand, so every discard that follows is shaded.',
+      'Hover over a discard, or tap it, and its card says which it was. You can turn the shading off in Settings.',
+    ],
+  },
+  {
     id: 'calls',
     title: 'Calls and wins',
     body: [

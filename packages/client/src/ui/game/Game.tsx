@@ -162,7 +162,7 @@ export function Game() {
     const a = atlas.value;
     if (!host.current || !a || !s) return;
     const st = settings.value;
-    const stage = new Stage(host.current, a, { felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality }, {
+    const stage = new Stage(host.current, a, { felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks }, {
       onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
       onClick: (tile) => s.clickTile(tile),
     });
@@ -178,7 +178,7 @@ export function Game() {
   // settings → stage
   useEffect(() => {
     const st = settings.value;
-    stageRef.value?.applySettings({ felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality });
+    stageRef.value?.applySettings({ felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks });
   }, [settings.value]);
   useEffect(() => {
     if (atlas.value) stageRef.value?.setAtlas(atlas.value);
