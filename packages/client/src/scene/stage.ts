@@ -21,6 +21,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat } from '@mahjong/engine';
 import type { Atlas } from '../art/atlas.ts';
 import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
+import { FrameBudget, QUALITY, renderRatio } from './quality.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
 
@@ -110,6 +111,8 @@ export class Stage {
   private pointerInside = false;
   private raf = 0;
   private last = 0;
+  private budget: FrameBudget;
+  private pulseUntil = 0;
   private settings: StageSettings;
   private resizeObs: ResizeObserver;
   private disposed = false;
@@ -123,6 +126,7 @@ export class Stage {
     private cb: StageCallbacks,
   ) {
     this.settings = settings;
+    this.budget = new FrameBudget(settings.quality === 'low' ? 'saver' : 'full');
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
@@ -181,7 +185,10 @@ export class Stage {
     if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
     const qualityChanged = s.quality !== this.settings.quality;
     this.settings = s;
-    if (qualityChanged) this.resize();
+    if (qualityChanged) {
+      this.budget = new FrameBudget(s.quality === 'low' ? 'saver' : 'full');
+      this.resize();
+    }
     this.requestFrame();
   }
 
@@ -209,6 +216,9 @@ export class Stage {
 
   setInteraction(i: Partial<Interaction>): void {
     this.requestFrame();
+    if (i.emphasis && !sameSet(i.emphasis, this.interaction.emphasis)) {
+      this.pulseUntil = performance.now() + 3200;
+    }
     const sel = i.selected && !sameSet(i.selected, this.interaction.selected);
     this.interaction = { ...this.interaction, ...i };
     if (sel && this.view) this.relayout(null, this.settings.reducedMotion);
@@ -576,15 +586,13 @@ export class Stage {
   private resize(): void {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    const high = this.settings.quality === 'high';
-    const ratio = Math.min(window.devicePixelRatio, high ? 2 : 1.25);
+    const level = this.budget.level;
+    const ratio = renderRatio(level, w, h, window.devicePixelRatio);
     this.renderer.setDrawingBufferSize(w, h, ratio);
-    const shadowSize = high ? 2048 : 1024;
-    if (this.table.keyLight.shadow.mapSize.width !== shadowSize) {
-      this.table.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-      this.table.keyLight.shadow.map?.dispose();
-      this.table.keyLight.shadow.map = null;
-    }
+    const size = QUALITY[level].shadow;
+    this.renderer.shadowMap.enabled = size > 0;
+    this.table.setShadowSize(size);
+    this.tiles.setSaver(level === 'saver');
     this.requestFrame();
     this.camera.aspect = w / h;
     this.frame();
@@ -647,23 +655,25 @@ export class Stage {
   private loop = (now: number) => {
     this.raf = 0;
     if (this.disposed) return;
-    const dt = Math.min(64, Math.max(0, now - this.last));
-    this.last = now;
-    const moving = this.tiles.update(now, dt);
+    const dt = this.last ? now - this.last : 16;
+    if (this.last && this.budget.sample(dt)) this.resize();
+    const moving = this.tiles.update(now, Math.min(dt, 64));
     if (moving && this.pointerInside) this.pickHover();
-    this.paint(now);
+    // Let hints settle to a steady highlight instead of repainting a waiting table forever.
+    const pulsing = this.interaction.emphasis.size > 0 && !this.settings.reducedMotion && now < this.pulseUntil;
+    this.paint(pulsing ? 0.5 + 0.5 * Math.cos((this.pulseUntil - now) / 255) : 1);
     const m = this.table.marker;
     const tgt = this.lastDiscardKey ? this.tiles.target(this.lastDiscardKey) : null;
     m.visible = !!tgt && !this.tiles.busy;
     if (tgt) m.position.set(tgt.pos.x, tgt.pos.y + 1.2, tgt.pos.z - 0.22);
-    if (moving || !this.table.keyLight.shadow.map) this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled && (moving || !this.table.keyLight.shadow.map);
     this.renderer.render(this.scene, this.camera);
-    if (moving || (this.interaction.emphasis.size && !this.settings.reducedMotion)) this.requestFrame();
+    this.last = moving || pulsing ? now : 0;
+    if (moving || pulsing) this.requestFrame();
   };
 
-  private paint(now: number): void {
+  private paint(pulse: number): void {
     const it = this.interaction;
-    const pulse = this.settings.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(now / 260);
     const hover = this.hoverKey;
     this.tiles.paint((key, region, id) => {
       if (id === null) return null;

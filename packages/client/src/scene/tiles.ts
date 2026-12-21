@@ -9,6 +9,7 @@ import {
   InstancedMesh,
   Matrix4,
   MeshPhysicalMaterial,
+  MeshLambertMaterial,
   Quaternion,
   Raycaster,
   SRGBColorSpace,
@@ -16,6 +17,7 @@ import {
   Texture,
   Vector2,
   Vector3,
+  type BufferGeometry,
   type Camera,
   type WebGLRenderer,
 } from 'three';
@@ -101,7 +103,10 @@ export class TileField {
   private cellAttr: InstancedBufferAttribute;
   private tintAttr: InstancedBufferAttribute;
   private dimAttr: InstancedBufferAttribute;
+  private geometry: BufferGeometry;
+  private simpleGeometry: BufferGeometry;
   private material: MeshPhysicalMaterial;
+  private matte = new MeshLambertMaterial();
   private uniforms: Record<string, { value: unknown }>;
   private m4 = new Matrix4();
   private tmpV = new Vector3();
@@ -111,9 +116,13 @@ export class TileField {
   constructor(atlas: Texture, theme: TileTheme) {
     // The shader projects the artwork in local space. Drop the box UV seams
     // and share the bevel vertices across triangles, including the shadow pass.
-    const box = new RoundedBoxGeometry(TW, TH, TD, 2, 0.105);
-    box.deleteAttribute('uv');
-    const geo = mergeVertices(box);
+    const roundedTile = (segments: number) => {
+      const box = new RoundedBoxGeometry(TW, TH, TD, segments, 0.105);
+      box.deleteAttribute('uv');
+      return mergeVertices(box);
+    };
+    this.geometry = roundedTile(2);
+    this.simpleGeometry = roundedTile(1);
     this.uniforms = {
       uAtlas: { value: atlas },
       uFaceColor: { value: new Color(theme.face) },
@@ -224,16 +233,21 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     };
     mat.customProgramCacheKey = () => 'mahjong-tile-v1';
     this.material = mat;
+    // The atlas, seam and highlight chunks also work with diffuse-only lighting.
+    this.matte.onBeforeCompile = mat.onBeforeCompile;
+    this.matte.customProgramCacheKey = mat.customProgramCacheKey;
 
-    this.mesh = new InstancedMesh(geo, mat, CAPACITY);
+    this.mesh = new InstancedMesh(this.geometry, mat, CAPACITY);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.cellAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY).fill(-1), 1);
     this.tintAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
     this.dimAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY), 1);
     for (const a of [this.cellAttr, this.tintAttr, this.dimAttr]) a.setUsage(DynamicDrawUsage);
-    geo.setAttribute('aCell', this.cellAttr);
-    geo.setAttribute('aTint', this.tintAttr);
-    geo.setAttribute('aDim', this.dimAttr);
+    for (const geo of [this.geometry, this.simpleGeometry]) {
+      geo.setAttribute('aCell', this.cellAttr);
+      geo.setAttribute('aTint', this.tintAttr);
+      geo.setAttribute('aDim', this.dimAttr);
+    }
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -269,6 +283,11 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
         dying: false,
       });
     }
+  }
+
+  setSaver(saver: boolean): void {
+    this.mesh.geometry = saver ? this.simpleGeometry : this.geometry;
+    this.mesh.material = saver ? this.matte : this.material;
   }
 
   setTheme(theme: TileTheme): void {
@@ -450,6 +469,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
   update(now: number, dt: number): boolean {
     const refresh = this.dirty;
     let changed = refresh;
+    let count = 0;
     this.dirty = false;
     const k = 1 - Math.exp(-dt / 70);
     for (let i = 0; i < this.slots.length; i++) {
@@ -482,12 +502,15 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
         if (Math.abs(s.lift - s.liftTarget) < 1e-3) s.lift = s.liftTarget;
         touch = true;
       }
+      if (s.visible) count = i + 1;
       if (touch || refresh) {
         this.writeSlot(i);
         changed = true;
       }
     }
     if (changed) {
+      // Keep slot numbers stable for picking, but skip the unused tail of the buffers.
+      this.mesh.count = this.contacts.count = count;
       this.mesh.instanceMatrix.needsUpdate = true;
       this.cellAttr.needsUpdate = true;
     }
@@ -578,7 +601,9 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     this.contacts.material.dispose();
     this.contacts.dispose();
     this.mesh.dispose();
-    this.mesh.geometry.dispose();
+    this.geometry.dispose();
+    this.simpleGeometry.dispose();
     this.material.dispose();
+    this.matte.dispose();
   }
 }

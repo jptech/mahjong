@@ -117,7 +117,7 @@ export function Settings() {
                 <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' })} />
                 <span class="text">
                   <b>Battery saver</b>
-                  <small>Lowers the resolution of the table and shadows while you play.</small>
+                  <small>Use a smaller canvas and simpler shadows. By default, the table adjusts automatically if play slows down.</small>
                 </span>
               </label>
             </section>

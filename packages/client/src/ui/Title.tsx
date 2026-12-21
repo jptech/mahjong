@@ -90,7 +90,7 @@ export function Title() {
           <MenuIcon name="learn" /> Learn to play
         </button>
         <button
-          class="btn quiet"
+          class="btn utility"
           onClick={() => {
             returnTo.value = 'title';
             rulesPage.value = 'basics';
@@ -99,7 +99,7 @@ export function Title() {
         >
           <MenuIcon name="rules" /> Rule book
         </button>
-        <button class="btn quiet" onClick={() => (settingsOpen.value = true)}>
+        <button class="btn utility" onClick={() => (settingsOpen.value = true)}>
           <MenuIcon name="settings" /> Settings
         </button>
       </nav>

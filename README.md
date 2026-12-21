@@ -64,6 +64,8 @@ scripts/     simulation, static build, asset pipelines (fonts, glyphs, images, C
 
 **Rendering.** All 168 tile slots are one `InstancedMesh`. A custom physical-material shader draws the two-tone ivory and jade body, the face from a canvas-built atlas, ink roughness, and per-tile highlight and dim. Layout is a pure function from a `PlayerView` to keyed placements, and the scene animates between layouts. Engine events rename keys (wall slot → hand → pond) so tiles fly along believable paths. Tile faces are drawn procedurally: glyphs are extracted from Kaisei Decol and set into SVG. Bonus tiles and the 1-bamboo bird use generated paintings.
 
+The table renders on demand. Lesson hints pulse briefly, then stay lit while the table is idle. During sustained slow animation the renderer lowers resolution and shadow detail for the current table. Battery saver selects the lightest mode immediately, using simpler bevels, diffuse lighting and contact shadows. Tile artwork and UI text stay the same across modes.
+
 ## The Shanghai ruleset
 
 Shanghai mahjong has no single standard: flower counts, fan values, bases and fences differ from family to family and district to district. This app plays one clearly defined house ruleset. By default a win must be pure one suit, mixed one suit, all pungs or seven pairs (*qing hun peng*), or a limit hand. Flowers and certain pungs and kongs add points, and the fence caps every win (100 points by default). The in-game rule book documents it exactly, and the options cover the most common variations. Your home table may still differ.

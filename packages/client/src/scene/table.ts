@@ -153,11 +153,10 @@ function woodTexture(): CanvasTexture {
   const img = ctx.createImageData(W, H);
   const r = rng(11);
   const waves = Array.from({ length: 6 }, () => ({ f: 0.004 + r() * 0.02, p: r() * 6.28, a: 4 + r() * 10 }));
+  const offsets = Array.from({ length: W }, (_, x) => waves.reduce((sum, w) => sum + Math.sin(x * w.f + w.p) * w.a, 0));
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      let off = 0;
-      for (const w of waves) off += Math.sin(x * w.f + w.p) * w.a;
-      const v = y + off;
+      const v = y + offsets[x]!;
       const ring = 0.5 + 0.5 * Math.sin(v * 0.21 + Math.sin(v * 0.037) * 2.0);
       const fine = 0.5 + 0.5 * Math.sin(v * 1.7 + x * 0.002);
       const k = 0.62 + ring * 0.28 + fine * 0.1 + (r() - 0.5) * 0.05;
@@ -213,7 +212,7 @@ export class ConsoleDisplay {
   private last = '';
   constructor() {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = this.canvas.height = 1024;
+    this.canvas.width = this.canvas.height = 512;
     this.texture = new CanvasTexture(this.canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = 8;
@@ -226,6 +225,7 @@ export class ConsoleDisplay {
     const N = 1024;
     const ctx = this.canvas.getContext('2d')!;
     ctx.save();
+    ctx.scale(this.canvas.width / N, this.canvas.height / N);
     const bg = ctx.createRadialGradient(512, 480, 65, 512, 512, 690);
     bg.addColorStop(0, '#1b3738');
     bg.addColorStop(1, '#090f15');
@@ -288,15 +288,18 @@ export class ConsoleDisplay {
 export class Table {
   readonly group = new Group();
   readonly console: ConsoleDisplay;
-  private felt: Mesh;
+  private felt: Mesh<PlaneGeometry, MeshStandardMaterial | MeshBasicMaterial>;
+  private litFelt: MeshStandardMaterial;
+  private flatFelt: MeshBasicMaterial;
   private riichiSticks: Object3D[] = [];
   readonly marker: Mesh;
   readonly keyLight: SpotLight;
 
   constructor(theme: FeltTheme) {
     // felt
-    const feltMat = new MeshStandardMaterial({ map: feltTexture(theme), roughness: 1, metalness: 0, envMapIntensity: 0.12 });
-    this.felt = new Mesh(new PlaneGeometry(TABLE_HALF * 2, TABLE_HALF * 2), feltMat);
+    this.litFelt = new MeshStandardMaterial({ map: feltTexture(theme), roughness: 1, metalness: 0, envMapIntensity: 0.12 });
+    this.flatFelt = new MeshBasicMaterial({ map: this.litFelt.map, toneMapped: false });
+    this.felt = new Mesh(new PlaneGeometry(TABLE_HALF * 2, TABLE_HALF * 2), this.litFelt);
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
     this.group.add(this.felt);
@@ -315,7 +318,7 @@ export class Table {
     inlay.position.y = 0.67;
     this.group.add(inlay);
     // apron below the felt so nothing shows through at grazing angles
-    const apron = new Mesh(new PlaneGeometry(TABLE_HALF * 2 + 4, TABLE_HALF * 2 + 4), new MeshStandardMaterial({ color: '#120a08' }));
+    const apron = new Mesh(new PlaneGeometry(TABLE_HALF * 2 + 4, TABLE_HALF * 2 + 4), new MeshBasicMaterial({ color: '#120a08', toneMapped: false }));
     apron.rotation.x = -Math.PI / 2;
     apron.position.y = -2.6;
     this.group.add(apron);
@@ -391,10 +394,21 @@ export class Table {
   }
 
   setFelt(theme: FeltTheme): void {
-    const m = this.felt.material as MeshStandardMaterial;
-    m.map?.dispose();
-    m.map = feltTexture(theme);
-    m.needsUpdate = true;
+    this.litFelt.map?.dispose();
+    this.litFelt.map = this.flatFelt.map = feltTexture(theme);
+  }
+
+  /** In saver mode the felt's baked gradient and instanced contact shadows
+   * supply the depth without a separate light-camera render. */
+  setShadowSize(size: number): void {
+    const light = this.keyLight;
+    const shadow = light.shadow;
+    if (light.castShadow === (size > 0) && shadow.mapSize.width === size) return;
+    light.castShadow = size > 0;
+    this.felt.material = light.castShadow ? this.litFelt : this.flatFelt;
+    shadow.map?.dispose();
+    shadow.map = null;
+    shadow.mapSize.set(size, size);
   }
 
   setRiichi(rel: number, on: boolean): void {
@@ -403,6 +417,7 @@ export class Table {
   }
 
   dispose(): void {
+    (this.felt.material === this.litFelt ? this.flatFelt : this.litFelt).dispose();
     this.group.traverse((item) => {
       if (item instanceof Mesh) {
         item.geometry.dispose();

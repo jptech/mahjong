@@ -81,7 +81,7 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
         <LessonDone t={t} />
       ) : beat && active ? (
         <>
-          <p class="coach-say">
+          <p key={step} class="coach-say">
             <RichText text={beat.say} size={22} />
           </p>
           {t.nudge.value ? <p class="coach-nudge">{t.nudge.value}</p> : null}

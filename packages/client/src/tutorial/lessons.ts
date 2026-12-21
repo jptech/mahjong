@@ -16,7 +16,7 @@ export const LESSONS: Lesson[] = [
     id: 'basics-1',
     track: 'basics',
     title: 'Tiles, turns and a winning hand',
-    blurb: 'What the tiles are, how a turn works, and what a complete hand looks like.',
+    blurb: 'Learn the suits, draw and discard, then complete your first hand.',
     config: BASIC,
     seed: 'lesson-basics-1',
     wall: {
@@ -75,8 +75,8 @@ export const LESSONS: Lesson[] = [
   {
     id: 'basics-2',
     track: 'basics',
-    title: 'Pung, chow and winning on a discard',
-    blurb: 'Take another player’s discard to complete a set, or your whole hand.',
+    title: 'Pung, chow and claiming discards',
+    blurb: 'Claim a discard to finish a set or win the hand.',
     config: BASIC,
     seed: 'lesson-basics-2',
     wall: {
@@ -132,7 +132,7 @@ export const LESSONS: Lesson[] = [
     id: 'basics-3',
     track: 'basics',
     title: 'Kongs',
-    blurb: 'Four of a kind, and the extra tile it brings.',
+    blurb: 'Declare four of a kind and draw a replacement tile.',
     config: BASIC,
     seed: 'lesson-basics-3',
     wall: {
@@ -226,7 +226,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'riichi-2',
     track: 'riichi',
-    title: 'Calling, and furiten',
+    title: 'Calling and furiten',
     blurb: 'Open hands still need a yaku, and your own discards can stop a win.',
     config: { variant: 'riichi', opts: { length: 'east' } },
     seed: 'lesson-riichi-2',
