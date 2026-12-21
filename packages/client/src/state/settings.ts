@@ -17,6 +17,8 @@ export interface Settings {
   coach: boolean;
   volume: number;
   muted: boolean;
+  /** Quiet rain outside the room while you play. */
+  ambience: boolean;
   reducedMotion: boolean;
   quality: 'high' | 'low';
   /** Last used setup per variant (preset id + options). */
@@ -42,6 +44,7 @@ const DEFAULTS: Settings = {
   coach: false,
   volume: 0.7,
   muted: false,
+  ambience: true,
   reducedMotion: prefersReduced,
   quality: 'high',
   lastVariant: 'riichi',

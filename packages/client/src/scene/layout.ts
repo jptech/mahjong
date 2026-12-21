@@ -13,6 +13,7 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { getVariant, HIDDEN, isRedId, kindOf, type PlayerView, type Meld, type Seat } from '@mahjong/engine';
 import { cellOf } from '../art/atlas.ts';
+import { scoredSplit } from '../rules/split.ts';
 
 export const TW = 1; // tile width
 export const TH = 1.34; // tile height
@@ -32,7 +33,16 @@ const OWN_SCALE = 1.42;
 const FLOWER_Z = 11.05;
 const FLOWER_SCALE = 0.82;
 const WALL_Z = 9.85;
-const POND_Z0 = 3.6;
+/** The first row of discards. The gap to the console leaves a riichi stick in sight behind them. */
+const POND_Z0 = 3.75;
+const POND_ROW = TH + 0.015;
+/** Where a riichi stick lies: against the console, in front of its owner's discards. */
+export const STICK_Z = CONSOLE_HALF + 0.22;
+/** Your own hand laid open: larger than the others' and clear of your bonus tiles. */
+const OWN_OPEN_Z = 12.95;
+const OWN_OPEN_SCALE = 1.2;
+/** Space between the sets of a winning hand. */
+const SET_GAP = 0.3;
 
 export type Region = 'wall' | 'hand' | 'drawn' | 'pond' | 'meld' | 'flower' | 'reveal' | 'win';
 
@@ -55,7 +65,6 @@ export interface LayoutInput {
   view: PlayerView;
   /** Own tiles lifted (exchange selection). */
   selected?: ReadonlySet<number>;
-  /** Tiles of winning hands this hand (bloody battle), seat → tiles. */
 }
 
 // ───────────────────────────── orientation helpers ─────────────────────────────
@@ -175,6 +184,15 @@ function meldOrder(m: Meld, ownerRel: number, fromRel: number | null): { id: num
   return result;
 }
 
+/** A hand laid open at the end of play: a winner's in the sets it was scored as, else one row. */
+function openHand(view: PlayerView, seat: Seat): number[][] | null {
+  const win = view.lastResult?.wins.find((w) => w.seat === seat);
+  const shown = view.lastResult?.revealed.find((r) => r.seat === seat);
+  if (!win) return shown ? [shown.tiles] : null;
+  const sets = scoredSplit(win)?.map((set) => set.map((t) => t.id));
+  return sets ?? [win.hand.filter((t) => t !== win.tile).sort((a, b) => a - b), [win.tile]];
+}
+
 export function layout(input: LayoutInput): Placement[] {
   const { view } = input;
   const ctx: Ctx = { out: [], keys: new Set(), view };
@@ -204,12 +222,14 @@ export function layout(input: LayoutInput): Placement[] {
   for (const pl of view.players) {
     const rel = relSeat(view, pl.seat);
     const isOwn = own !== null && pl.seat === own;
-    const revealed = view.lastResult?.revealed.find((r) => r.seat === pl.seat);
-    const showRevealed = view.phase === 'handEnd' || view.phase === 'gameEnd';
-    const win = pl.winTile === null ? null : { winTile: pl.winTile };
+    const over = view.phase === 'handEnd' || view.phase === 'gameEnd';
+    const open = over ? openHand(view, pl.seat) : null;
+    // bloody battle: a player who has won waits, tiles down, while the others play on
+    const winTile = open ? null : pl.winTile;
 
     // ── melds (right end of the hand row, lying face up) ──
-    let meldX = rel === 0 ? 14.2 : 13.4;
+    // your own stay inside what a narrow screen shows of the near edge
+    let meldX = rel === 0 ? 12.2 : 13.4;
     const meldZ = rel === 0 ? 12.3 : HAND_Z + 0.1;
     for (const m of pl.melds) {
       const order = meldOrder(m, pl.seat, m.from ?? null);
@@ -237,61 +257,66 @@ export function layout(input: LayoutInput): Placement[] {
     }
 
     // ── winning tiles kept aside (bloody battle) ──
-    if (win && !showRevealed) {
+    if (winTile !== null) {
       let x = meldX - 0.3;
       const local = new Vector3(x - TW / 2, TD / 2, meldZ);
       const { pos, quat } = toWorld(rel, local, Q_UP);
-      push(ctx, { key: `id:${win.winTile}`, cell: cellFor(win.winTile), pos, quat, seat: pl.seat, region: 'win', id: win.winTile });
+      push(ctx, { key: `id:${winTile}`, cell: cellFor(winTile), pos, quat, seat: pl.seat, region: 'win', id: winTile });
       x -= TW + 0.3;
       meldX = x;
     }
 
     // ── concealed hand ──
     const handRight = meldX - 0.45;
-    if (isOwn) {
-      const tiles = showRevealed && revealed ? revealed.tiles : view.hand;
-      const drawn = showRevealed ? null : view.drawn;
+    if (open) {
+      // face up for everyone to read, a winning hand in its sets
+      const scale = isOwn ? OWN_OPEN_SCALE : 1;
+      // two players can win on one tile: it lies with the first of them
+      const sets = open.map((set) => set.filter((id) => !ctx.keys.has(`id:${id}`))).filter((set) => set.length);
+      const count = sets.reduce((a, set) => a + set.length, 0);
+      const span = count * (TW * scale + GAP) + (sets.length - 1) * SET_GAP;
+      let x0 = Math.min(-span / 2, handRight - span);
+      for (const set of sets) {
+        for (const id of set) {
+          const local = new Vector3(x0 + (TW * scale) / 2, (TD * scale) / 2, isOwn ? OWN_OPEN_Z : HAND_Z);
+          const { pos, quat } = toWorld(rel, local, Q_UP);
+          push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: 'reveal', id, scale });
+          x0 += TW * scale + GAP;
+        }
+        x0 += SET_GAP;
+      }
+    } else if (isOwn) {
+      // the winning tile lies beside the hand, not in it
+      const tiles = winTile === null ? view.hand : view.hand.filter((t) => t !== winTile);
+      const drawn = view.drawn;
       const n = tiles.length + (drawn !== null ? 1 : 0);
       const span = n * (TW * OWN_SCALE + GAP) + (drawn !== null ? 0.4 : 0);
       // centre the hand on screen unless the melds push it left
       let x0 = Math.min(-span / 2, handRight - span);
-      const lay = showRevealed;
-      tiles.forEach((id, i) => {
+      const stand = (id: number, region: Region) => {
         const lift = input.selected?.has(id) ? 0.42 : 0;
-        const local = lay
-          ? new Vector3(x0 + TW / 2, TD / 2, 12.3)
-          : new Vector3(x0 + (TW * OWN_SCALE) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
-        const { pos, quat } = toWorld(0, local, lay ? Q_UP : Q_OWN);
-        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: lay ? 'reveal' : 'hand', id, scale: lay ? 1 : OWN_SCALE });
-        x0 += (lay ? TW : TW * OWN_SCALE) + GAP;
-        void i;
-      });
-      if (drawn !== null) {
-        x0 += 0.4;
-        const lift = input.selected?.has(drawn) ? 0.42 : 0;
         const local = new Vector3(x0 + (TW * OWN_SCALE) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
         const { pos, quat } = toWorld(0, local, Q_OWN);
-        push(ctx, { key: `id:${drawn}`, cell: cellFor(drawn), pos, quat, seat: pl.seat, region: 'drawn', id: drawn, scale: OWN_SCALE });
+        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region, id, scale: OWN_SCALE });
+        x0 += TW * OWN_SCALE + GAP;
+      };
+      for (const id of tiles) stand(id, 'hand');
+      if (drawn !== null) {
+        x0 += 0.4;
+        stand(drawn, 'drawn');
       }
     } else {
-      const reveal = showRevealed && revealed ? revealed.tiles : null;
-      const n = reveal ? reveal.length : pl.handCount;
-      const drawnApart = !reveal && pl.hasDrawn;
-      const span = n * (TW + GAP) + (drawnApart ? 0.35 : 0);
+      // a winner's count includes the winning tile, which already lies face up beside them
+      const n = pl.handCount - (winTile !== null ? 1 : 0);
+      const span = n * (TW + GAP) + (pl.hasDrawn ? 0.35 : 0);
       let x0 = Math.min(-span / 2 + 0.6, handRight - span);
       for (let i = 0; i < n; i++) {
-        if (drawnApart && i === n - 1) x0 += 0.35;
-        if (reveal) {
-          const id = reveal[i]!;
-          const local = new Vector3(x0 + TW / 2, TD / 2, HAND_Z);
-          const { pos, quat } = toWorld(rel, local, Q_UP);
-          push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region: 'reveal', id });
-        } else {
-          const won = !!win;
-          const local = won ? new Vector3(x0 + TW / 2, TD / 2, HAND_Z) : new Vector3(x0 + TW / 2, TH / 2, HAND_Z);
-          const { pos, quat } = toWorld(rel, local, won ? Q_DOWN : Q_STAND);
-          push(ctx, { key: `h:${pl.seat}:${i}`, cell: -1, pos, quat, seat: pl.seat, region: i === n - 1 && drawnApart ? 'drawn' : 'hand', id: null });
-        }
+        const drawn = pl.hasDrawn && i === n - 1;
+        if (drawn) x0 += 0.35;
+        const down = winTile !== null;
+        const local = new Vector3(x0 + TW / 2, (down ? TD : TH) / 2, HAND_Z);
+        const { pos, quat } = toWorld(rel, local, down ? Q_DOWN : Q_STAND);
+        push(ctx, { key: `h:${pl.seat}:${i}`, cell: -1, pos, quat, seat: pl.seat, region: drawn ? 'drawn' : 'hand', id: null });
         x0 += TW + GAP;
       }
     }
@@ -324,7 +349,7 @@ export function layout(input: LayoutInput): Placement[] {
       const side = sideNext;
       sideNext = false;
       const w = side ? TH : TW;
-      const z = POND_Z0 + TH / 2 + row * (TH + 0.04) + (side ? -(TH - TW) / 2 : 0);
+      const z = POND_Z0 + TH / 2 + row * POND_ROW + (side ? -(TH - TW) / 2 : 0);
       const local = new Vector3(x + w / 2, TD / 2, z);
       const { pos, quat } = toWorld(rel, local, side ? Q_UP_SIDE : Q_UP);
       push(ctx, { key: `id:${d.tile}`, cell: cellFor(d.tile), pos, quat, seat: pl.seat, region: 'pond', id: d.tile });

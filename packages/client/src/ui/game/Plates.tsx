@@ -3,6 +3,7 @@ import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
 import type { DeadlineInfo } from '@mahjong/protocol';
 import type { GameSession } from '../../state/session.ts';
 import { portrait } from '../art.ts';
+import { CountUp } from '../CountUp.tsx';
 import { SUIT_NAMES } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
 import { HandStatus } from './HandStatus.tsx';
@@ -70,7 +71,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                 ) : null}
               </div>
               <div class="score num">
-                {p.points.toLocaleString('en-US')}
+                <CountUp value={p.points} />
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
               </div>
             </div>

@@ -24,6 +24,7 @@ import {
   type Suit,
   type TileId,
   YAOCHU_KINDS,
+  sortTiles,
 } from '../tiles.ts';
 import type { GameState, HandState, Phase, PlayerState } from './state.ts';
 import type {
@@ -1209,7 +1210,11 @@ export class Game {
       wins: h.wins,
       ...(x.abortive ? { abortive: x.abortive } : {}),
       tenpai: x.tenpai ?? [],
-      revealed: (x.reveal ?? []).map((seat) => ({ seat, tiles: h.players[seat]!.hand.slice() })),
+      revealed: h.players.flatMap((p, seat) => {
+        const win = h.wins.find((w) => w.seat === seat);
+        if (!win && !x.reveal?.includes(seat)) return [];
+        return [{ seat, tiles: sortTiles(p.hand.filter((t) => t !== win?.tile)) }];
+      }),
       transfers: x.transfers ?? [],
       notes: x.notes ?? [],
       deltas: s.points.map((p, i) => p - h.startPoints[i]!),

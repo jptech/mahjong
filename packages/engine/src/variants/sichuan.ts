@@ -107,6 +107,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     ...withGroups(ctx, f.reading),
     summary: { fan: f.fan },
     title,
+    grade: f.limit ? 3 : f.fan >= op.cap ? 2 : f.fan >= 2 ? 1 : 0,
     basePoints: v,
     value: ctx.tsumo ? (v + (op.selfDraw === 'base' ? STAKE : 0)) * 3 : v,
   };

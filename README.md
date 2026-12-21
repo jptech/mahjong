@@ -17,6 +17,12 @@ Each ruleset has options (17 for Riichi), presets, and an in-game rule book with
 - **Coached game**. A normal game against the house, where the coach suggests a move at every decision and gives the reason in one sentence. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on in Settings, from the in-game menu, or with *Coached game* on the Learn screen.
 - **Tile names**. Hover over any tile, or tap it on a touch screen, to see its name, its Chinese name and its kind: in your hand, in a discard pile, in a meld, on the result sheet or in the rule book. On your turn the same card also shows the discard hint, if hints are on. Turn it off with *Name tiles* in Settings.
 
+## At the table
+
+- **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
+- **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
+- **Room ambience**. Quiet rain while you play. Turn it off in Settings.
+
 ## Running it
 
 Requires [Bun](https://bun.sh) 1.5+.
@@ -85,4 +91,4 @@ Rules were checked against these references. Where traditions disagree, the rule
 
 - **Artwork** (title key art, backdrop, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
 - **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
-- **Sound** is synthesized at runtime with WebAudio. There are no audio files.
+- **Sound**, the rain outside included, is synthesized at runtime with WebAudio. There are no audio files.

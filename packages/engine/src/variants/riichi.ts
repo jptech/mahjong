@@ -338,6 +338,8 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     ...(b.s.fuDetails ? { fuDetails: b.s.fuDetails } : {}),
     summary: b.s.yakuman ? { yakuman: b.s.yakuman } : b.s.fixedLimit ? { han: b.s.han } : { han: b.s.han, fu: b.s.fu },
     title: b.title,
+    // mangan; haneman and baiman; sanbaiman and yakuman
+    grade: b.base >= 6000 ? 3 : b.base >= 3000 ? 2 : b.base >= 2000 ? 1 : 0,
     basePoints: b.base,
     value: ctx.tsumo ? (ctx.isDealer ? pay.tsumoOther * 3 : pay.tsumoDealer + pay.tsumoOther * 2) : pay.ron,
     extra: {

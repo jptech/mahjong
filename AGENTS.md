@@ -51,11 +51,11 @@ packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
-  state/             session.ts (match ↔ stage ↔ HUD), settings, storage keys, app routing, call words, hints
-  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, quality.ts
+  state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
+  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts
   net/               transport.ts (interface), local.ts (single-player + save), online.ts
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
-  rules/             content.ts (the rule book), scoring.ts (result-sheet explanations)
+  rules/             content.ts (the rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
   styles.css         all styles

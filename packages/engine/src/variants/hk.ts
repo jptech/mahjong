@@ -143,6 +143,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     ...withGroups(ctx, b.r),
     summary: { faan: b.faan },
     title: b.limit || b.faan >= op.maxFaan ? 'Limit Hand' : `${b.faan} Faan`,
+    grade: b.limit || b.faan >= op.maxFaan ? 3 : b.faan >= 7 ? 2 : b.faan >= 5 ? 1 : 0,
     basePoints: points,
     value: ctx.tsumo ? (points / 2) * 3 : points,
   };

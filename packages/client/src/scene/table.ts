@@ -23,8 +23,9 @@ import {
   SRGBColorSpace,
   type Object3D,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { CONSOLE_HALF, CONSOLE_TOP, TABLE_HALF } from './layout.ts';
+import { CONSOLE_HALF, CONSOLE_TOP, STICK_Z, TABLE_HALF } from './layout.ts';
 
 export interface FeltTheme {
   id: string;
@@ -198,6 +199,35 @@ function frameGeometry(outer: number, inner: number, depth: number, bevel: numbe
   return g;
 }
 
+/** Brass plates over the four corners of the rim, each arm ending in a curled point. */
+function cornerPlates() {
+  const o = TABLE_HALF + 1.4;
+  const i = TABLE_HALF + 0.3;
+  const mid = (o + i) / 2;
+  const arm = o - 2.5;
+  const s = new Shape();
+  s.moveTo(arm, o);
+  s.lineTo(o - 1.05, o);
+  s.quadraticCurveTo(o, o, o, o - 1.05);
+  s.lineTo(o, arm);
+  s.quadraticCurveTo(o - 0.1, arm - 0.5, mid, arm - 1);
+  s.quadraticCurveTo(i + 0.1, arm - 0.5, i, arm);
+  s.lineTo(i, i);
+  s.lineTo(arm, i);
+  s.quadraticCurveTo(arm - 0.5, i + 0.1, arm - 1, mid);
+  s.quadraticCurveTo(arm - 0.5, o - 0.1, arm, o);
+  for (const [x, y] of [[arm, mid], [mid, arm], [mid, mid]] as const) {
+    const hole = new Path();
+    hole.absarc(x, y, 0.13, 0, Math.PI * 2, true);
+    s.holes.push(hole);
+  }
+  const plates = [0, 1, 2, 3].map((k) => {
+    const g = new ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.04, bevelSegments: 2, curveSegments: 8 });
+    return g.rotateX(-Math.PI / 2).rotateY((k * Math.PI) / 2);
+  });
+  return mergeGeometries(plates);
+}
+
 export interface ConsoleInfo {
   roundGlyph: string;
   label: string;
@@ -313,9 +343,10 @@ export class Table {
     rim.castShadow = true;
     rim.receiveShadow = true;
     this.group.add(rim);
-    const brass = new MeshPhysicalMaterial({ color: '#c9a24f', metalness: 1, roughness: 0.32, clearcoat: 0.3 });
-    const inlay = new Mesh(frameGeometry(TABLE_HALF + 0.84, TABLE_HALF + 0.72, 0.02, 0, 0.6), brass);
+    const brass = new MeshPhysicalMaterial({ color: '#b89a5c', metalness: 1, roughness: 0.38, clearcoat: 0.3 });
+    const inlay = new Mesh(mergeGeometries([frameGeometry(TABLE_HALF + 0.84, TABLE_HALF + 0.72, 0.02, 0, 0.6), cornerPlates()]), brass);
     inlay.position.y = 0.67;
+    inlay.receiveShadow = true;
     this.group.add(inlay);
     // apron below the felt so nothing shows through at grazing angles
     const apron = new Mesh(new PlaneGeometry(TABLE_HALF * 2 + 4, TABLE_HALF * 2 + 4), new MeshBasicMaterial({ color: '#120a08', toneMapped: false }));
@@ -353,7 +384,7 @@ export class Table {
       g.add(dot);
       const pivot = new Group();
       pivot.rotation.y = (rel * Math.PI) / 2;
-      g.position.set(0, 0.05, CONSOLE_HALF + 0.4);
+      g.position.set(0, 0.05, STICK_Z);
       pivot.add(g);
       pivot.visible = false;
       this.group.add(pivot);

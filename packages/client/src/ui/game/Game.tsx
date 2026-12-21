@@ -10,6 +10,7 @@ import { LocalMatch, clearSave } from '../../net/local.ts';
 import { BACKDROP } from '../art.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { Plates } from './Plates.tsx';
+import { Autos } from './Autos.tsx';
 import { ActionBar, Prompts, TileTip } from './Actions.tsx';
 import { GameOver, ResultOverlay } from './Result.tsx';
 import { Coach } from './Coach.tsx';
@@ -35,9 +36,12 @@ function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
         const rel = (st.seat - me + 4) % 4;
         const a = stage.seatAnchor(rel);
         return (
-          <div key={st.id} class={`stamp ${st.tone}`} style={{ left: `${a.x}px`, top: `${a.y}px` }} aria-hidden="true">
+          <div key={st.id} class={`stamp ${st.tone}${st.grade ? ` grade-${st.grade}` : ''}`} style={{ left: `${a.x}px`, top: `${a.y}px` }} aria-hidden="true">
             <div class="ink">{st.glyph}</div>
-            <div class="label">{st.label}</div>
+            <div class="label">
+              {st.label}
+              {st.detail ? <b>{st.detail}</b> : null}
+            </div>
           </div>
         );
       })}
@@ -245,11 +249,11 @@ export function Game() {
       {view ? (
         <div class="hud">
           <TopBar view={view} onMenu={() => setMenu(!menu)} />
-          <p class="rotate-hint">Turn your phone sideways for larger tiles.</p>
           <DoraCard view={view} />
           <Plates s={s} view={view} />
           <Prompts s={s} view={view} />
           <ActionBar s={s} view={view} />
+          <Autos s={s} view={view} />
           {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />

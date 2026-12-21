@@ -133,7 +133,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     const lim = limitItem(ctx, r, op.fence);
     let ev: WinEvaluation;
     if (lim) {
-      ev = { valid: true, items: [lim], ...withGroups(ctx, r), summary: { points: op.fence }, title: 'Limit Hand', basePoints: op.fence, value: 0 };
+      ev = { valid: true, items: [lim], ...withGroups(ctx, r), summary: { points: op.fence }, title: 'Limit Hand', grade: 3, basePoints: op.fence, value: 0 };
     } else {
       const t = tally(game, ctx, r);
       const raw = (op.base + t.flowers) * 2 ** t.fan;
@@ -146,6 +146,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
         ...withGroups(ctx, r),
         summary: { flowers: op.base + t.flowers, fan: t.fan, points: pts },
         title: pts >= op.fence ? 'Fence (Limit)' : `${pts} points`,
+        grade: pts >= op.fence ? 2 : pts * 2 >= op.fence ? 1 : 0,
         basePoints: pts,
         value: 0,
       };

@@ -5,8 +5,10 @@ import { seatName } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { go, returnTo, rulesPage, screen } from '../../state/app.ts';
 import { settings } from '../../state/settings.ts';
+import { scoredSplit } from '../../rules/split.ts';
 import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
 import { RichText, Tile } from '../Tile.tsx';
+import { CountUp } from '../CountUp.tsx';
 import { LessonDone } from './Coach.tsx';
 
 const ABORT_TEXT: Record<string, string> = {
@@ -16,6 +18,13 @@ const ABORT_TEXT: Record<string, string> = {
   suukaikan: 'Four kans were declared by different players.',
   sanchahou: 'Three players called ron on the same tile.',
 };
+
+/** In a bloody battle some have already won when the wall runs out. The notes below name the others who were ready. */
+function stillIn(result: HandResult): string {
+  const others = result.wins.length === 2 ? 'two' : 'three';
+  const none = result.wins.length === 2 ? ', and neither was ready' : ', and none of them was ready';
+  return `The wall ran out with ${others} players still in${result.tenpai.length ? '' : none}.`;
+}
 
 function MeldTiles({ m, redFives, owner }: { m: Meld; redFives: boolean; owner: number }) {
   const rel = m.from !== undefined ? (m.from - owner + 4) % 4 : -1;
@@ -43,35 +52,6 @@ function Indicator({ id, redFives }: { id: number; redFives: boolean }) {
       <Tile kind={doraFromIndicator(kindOf(id))} size={22} />
     </span>
   );
-}
-
-/**
- * The concealed tiles in the groups the scorer read them as, the winning tile in the group it
- * completed. Null when the hand has no such split (Thirteen Orphans) or the tiles do not match it.
- */
-function scoredSplit(w: WinRecord): { id: number; win: boolean }[][] | null {
-  const groups = w.evaluation.groups;
-  if (!groups) return null;
-  const pool = w.hand.filter((t) => t !== w.tile).sort((a, b) => a - b);
-  const winKind = kindOf(w.tile);
-  const out: { id: number; win: boolean }[][] = [];
-  for (const g of groups) {
-    // in a set or a pair the winning tile goes last; in a run, where its number puts it
-    const winAt = g.win ? g.kinds.lastIndexOf(winKind) : -1;
-    if (g.win && winAt < 0) return null;
-    const row: { id: number; win: boolean }[] = [];
-    for (const [i, k] of g.kinds.entries()) {
-      if (i === winAt) {
-        row.push({ id: w.tile, win: true });
-        continue;
-      }
-      const at = pool.findIndex((t) => kindOf(t) === k);
-      if (at < 0) return null;
-      row.push({ id: pool.splice(at, 1)[0]!, win: false });
-    }
-    out.push(row);
-  }
-  return pool.length === 0 && out.some((g) => g.some((t) => t.win)) ? out : null;
 }
 
 function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
@@ -176,7 +156,9 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
           </p>
         </div>
         <div class="value">
-          <b class="num">+{points(gained)}</b>
+          <b class="num">
+            <CountUp value={gained} from={0} ms={650 + w.evaluation.grade * 250} prefix="+" />
+          </b>
           <small>{w.evaluation.title}</small>
         </div>
       </div>
@@ -270,6 +252,25 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
     setTab(0);
     setHidden(false);
   }, [result, s]);
+  // The table has a moment to itself before the sheet comes up. Anyone in a hurry can cut it short.
+  const waiting = !!result && !s.showResult.value;
+  useEffect(() => {
+    if (!waiting) return;
+    const t0 = performance.now();
+    const skip = (e: Event) => {
+      if (performance.now() - t0 < 400 || screen.value !== 'game') return;
+      if (e instanceof KeyboardEvent && (e.repeat || (e.key !== 'Enter' && e.key !== ' '))) return;
+      if (e.target instanceof Element && e.target.closest('button, .drawer, .overlay')) return;
+      e.preventDefault();
+      s.showResult.value = true;
+    };
+    window.addEventListener('click', skip);
+    window.addEventListener('keydown', skip);
+    return () => {
+      window.removeEventListener('click', skip);
+      window.removeEventListener('keydown', skip);
+    };
+  }, [waiting, s]);
   if (!s.showResult.value || (!result && !lessonWin)) return null;
   if (hidden) {
     return (
@@ -308,6 +309,8 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
                   ? ABORT_TEXT[result.abortive ?? ''] ?? 'The hand ends without a winner.'
                   : view.variant === 'hk' || view.variant === 'shanghai'
                     ? 'The wall ran out with no winner. No points change hands.'
+                  : result.wins.length
+                    ? stillIn(result)
                   : result.tenpai.length
                     ? `The wall ran out with no winner. Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
                     : 'The wall ran out with no winner, and nobody was ready.'}

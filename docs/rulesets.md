@@ -21,6 +21,7 @@ Four rulesets share one game loop. Each is a `Variant` object in `packages/engin
   - `items: ScoreItem[]` with `key`, English `name`, `native`, `value` and `unit`
   - `summary`, for example `{ han, fu }`, and `title` (e.g. "Mangan", "8 faan")
   - `basePoints`, which settlement consumes, and `value`, which picks the best reading and helps the AI
+  - `grade`: how big a win this is by the ruleset's own standards, 0 (everyday) to 3 (a limit hand or yakuman). It changes no points; the client sizes the celebration by it, so it never has to know what "Mangan" or "8 faan" mean
   - `groups`: the concealed tiles as the chosen reading split them (sets in tile order, then the pair, with the group the winning tile completed marked). Build it with `withGroups(ctx, reading)` from the reading you scored, so the result sheet shows the split that was paid for: `111222333` is three pungs in one hand and three runs in another. Thirteen Orphans has none.
 - **Settlement:** `winTransfers` (payments per win, aware of simultaneous wins), `exhaustiveDraw`, optional `kanTransfers` (Sichuan), `advance` (dealer rotation, honba, pot, game over), `standings`, and `handLabel` ("East 1", "Hand 5").
 

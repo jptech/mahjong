@@ -1,0 +1,41 @@
+/** Switches that let the table play the routine moves: auto-win, no calls, auto-discard. */
+import { useEffect } from 'preact/hooks';
+import type { PlayerView } from '@mahjong/engine';
+import { screen, settingsOpen } from '../../state/app.ts';
+import type { Autos as AutoSwitches } from '../../state/auto.ts';
+import type { GameSession } from '../../state/session.ts';
+
+const SWITCHES: { key: keyof AutoSwitches; label: string; short: string; kbd: string; help: string }[] = [
+  { key: 'win', label: 'Auto-win', short: 'Win', kbd: 'A', help: 'Take any win as soon as it is offered' },
+  { key: 'pass', label: 'No calls', short: 'No calls', kbd: 'N', help: 'Pass on every call, but never on a win' },
+  { key: 'discard', label: 'Auto-discard', short: 'Discard', kbd: 'D', help: 'Throw back each tile you draw, until the hand ends. Stops for a win' },
+];
+
+export function Autos({ s, view }: { s: GameSession; view: PlayerView }) {
+  const on = s.autos.value;
+  // a lesson waits for the move it teaches, and a spectator has none to make
+  const usable = !s.tutorial && view.seat !== null && view.phase !== 'gameEnd';
+  useEffect(() => {
+    if (!usable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (screen.value !== 'game' || settingsOpen.value || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      const x = SWITCHES.find((y) => y.kbd === e.key.toUpperCase());
+      if (x) s.setAuto(x.key, !s.autos.value[x.key]);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [s, usable]);
+  if (!usable) return null;
+  return (
+    <div class="autos" role="group" aria-label="Automatic play">
+      {SWITCHES.map((x) => (
+        <button key={x.key} class="auto" aria-pressed={on[x.key]} aria-label={x.label} aria-keyshortcuts={x.kbd} title={`${x.help} (${x.kbd})`} onClick={() => s.setAuto(x.key, !on[x.key])}>
+          <i aria-hidden="true" />
+          <span class="long">{x.label}</span>
+          <span class="short">{x.short}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

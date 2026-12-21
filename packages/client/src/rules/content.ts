@@ -1199,10 +1199,18 @@ export const CONTROLS: RuleSection[] = [
     body: [
       'When you can call a discard or win on it, buttons appear for each choice, along with Pass. If there is more than one way to make a call, you choose which tiles to use.',
       'On your own turn, buttons also appear when you can win by self-draw, declare a kong or declare riichi. The app only offers choices the rules allow.',
-      'A win is never automatic: when a tile completes your hand, a red Win button appears with a note saying so, and you choose whether to take it. Declining is allowed, but in Riichi and Sichuan letting a winning tile pass has a cost: furiten, explained in those rules.',
-      'When another player wins, their seat is stamped, a line across the top says who won, on whose tile, and what it cost you, and the result sheet follows. In Sichuan the same line appears for each win while the hand plays on, and for each kong payment.',
+      'Unless you turn on Auto-win, a win is never taken for you: when a tile completes your hand, a red Win button appears with a note saying so, and you choose whether to take it. Declining is allowed, but in Riichi and Sichuan letting a winning tile pass has a cost: furiten, explained in those rules.',
+      'When another player wins, their seat is stamped, a line beside the table says who won, on whose tile, and what it cost you, and the result sheet follows. In Sichuan the same line appears for each win while the hand plays on, and for each kong payment.',
       'The result sheet lays the winning hand out in the sets it was scored as, then the pair, with the winning tile outlined in the set it completed. Called sets and bonus tiles follow.',
       'In a timed game, if your time runs out while a win is on offer, the win is taken for you. Otherwise the house discards the tile you drew, or passes.',
+    ],
+  },
+  {
+    id: 'auto',
+    title: 'Automatic play',
+    body: [
+      'Three switches in the corner of the table handle routine moves. Auto-win takes any win as soon as it is offered. No calls passes on every chow, pung and kong without asking, but never on a win. Auto-discard throws back each tile you draw, stops when you could win, and turns itself off at the end of the hand.',
+      'After you declare riichi, tiles you draw that cannot win are thrown back for you, since the rules allow nothing else. If the tile could make a concealed kan, you are asked first.',
     ],
   },
   {
@@ -1224,6 +1232,9 @@ export const CONTROLS: RuleSection[] = [
         ['W', 'Win (ron, tsumo or hu) when you can'],
         ['P', 'Call pon / pung'],
         ['C', 'Call chi / chow (first option)'],
+        ['A', 'Turn Auto-win on or off'],
+        ['N', 'Turn No calls on or off'],
+        ['D', 'Turn Auto-discard on or off'],
         ['K', 'Declare a kan / kong'],
         ['R', 'Declare riichi, then choose the tile to discard'],
         ['Space or Esc', 'Pass on a call. When you could win instead, passing takes a click on Pass.'],

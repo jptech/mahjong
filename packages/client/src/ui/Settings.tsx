@@ -23,7 +23,7 @@ export function Settings() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const toggle = (key: 'coach' | 'tileNames' | 'hints' | 'confirmDiscard' | 'labels' | 'reducedMotion' | 'muted', label: string, help: string) => (
+  const toggle = (key: 'coach' | 'tileNames' | 'hints' | 'confirmDiscard' | 'labels' | 'reducedMotion' | 'muted' | 'ambience', label: string, help: string) => (
     <label class="switch">
       <input type="checkbox" checked={s[key]} onChange={(e) => updateSettings({ [key]: (e.target as HTMLInputElement).checked })} />
       <span class="text">
@@ -99,6 +99,7 @@ export function Settings() {
             <section>
               <h3>Sound and motion</h3>
               {toggle('muted', 'Mute', 'Silence every sound.')}
+              {toggle('ambience', 'Room ambience', 'Quiet rain outside the window while you play.')}
               <label class="field">
                 <span>Volume</span>
                 <input

@@ -1059,18 +1059,17 @@ details.more > summary {
   opacity: 0.45;
 }
 
-/* news of the table (wins, payments, tiles passed), under the player across */
+/* news of the table (wins, payments, tiles passed): beside it, so it never covers a hand or a stamp */
 .notices {
   position: absolute;
-  top: clamp(84px, 13vh, 120px);
-  left: 50%;
-  transform: translateX(-50%);
+  top: 74px;
+  left: 18px;
   display: grid;
   gap: 0.4rem;
-  justify-items: center;
-  width: min(46ch, 92vw);
+  justify-items: start;
+  width: min(290px, 24vw);
   pointer-events: none;
-  z-index: 3;
+  z-index: 7;
 }
 .notice {
   margin: 0;
@@ -1078,9 +1077,17 @@ details.more > summary {
   border-radius: 10px;
   font-size: var(--t-sm);
   line-height: 1.45;
-  text-align: center;
   color: var(--ivory);
   animation: action-in 0.25s var(--ease) both;
+}
+/* the coach has that corner: use the other one */
+@media (min-width: 901px) and (min-height: 541px) and (min-aspect-ratio: 5/4) {
+  .hud:has(.coach, .coach-pill) .notices {
+    left: auto;
+    right: 18px;
+    top: 116px;
+    justify-items: end;
+  }
 }
 .notice .tiles {
   vertical-align: middle;
@@ -1265,6 +1272,69 @@ details.more > summary {
 }
 .action .tile {
   --w: 22px;
+}
+
+/* switches for automatic play: quiet until one is on */
+.autos {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  display: grid;
+  gap: 5px;
+}
+.auto {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 32px;
+  padding: 0.2rem 0.75rem 0.2rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid #92633388;
+  background: rgba(29, 15, 12, 0.82);
+  color: var(--ivory-2);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.auto:hover {
+  color: var(--ivory);
+  border-color: var(--brass);
+}
+.auto i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px #b9986a;
+}
+.auto[aria-pressed='true'] {
+  background: linear-gradient(145deg, #145540, #102e29);
+  border-color: #ffda8c;
+  color: var(--ivory);
+}
+.auto[aria-pressed='true'] i {
+  background: #ffd98a;
+  box-shadow: 0 0 8px #ffbe5a;
+}
+.auto .short {
+  display: none;
+}
+@media (max-width: 600px) and (orientation: portrait), (max-height: 540px) and (orientation: landscape) {
+  .auto {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 58px;
+    min-height: 44px;
+    padding: 0.15rem 0.4rem;
+    font-size: var(--t-xs);
+    line-height: 1.1;
+  }
+  .auto .long {
+    display: none;
+  }
+  .auto .short {
+    display: inline;
+  }
 }
 
 /* hint tooltip */
@@ -1489,6 +1559,47 @@ details.more > summary {
   font-weight: 800;
   font-size: var(--t-lg);
   letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+.stamp .label b {
+  color: var(--brass-hi);
+  margin-left: 0.5rem;
+  font-family: var(--display);
+}
+/* the bigger the hand, the more the seal is made of */
+.stamp.win:is(.grade-1, .grade-2, .grade-3) .ink {
+  box-shadow: inset 0 0 0 4px #ffd98acc, inset 0 0 22px rgba(80, 0, 0, 0.45), 0 0 34px #ffb54a66, 0 14px 40px rgba(90, 10, 5, 0.55);
+}
+.stamp.win:is(.grade-2, .grade-3) .ink {
+  min-width: 176px;
+  height: 150px;
+  font-size: 4.2rem;
+}
+.stamp.win:is(.grade-2, .grade-3) .label b {
+  display: block;
+  margin: 0;
+  font-size: var(--t-xl);
+}
+.stamp.win.grade-3 .ink {
+  box-shadow: inset 0 0 0 5px #ffe3a3, inset 0 0 26px rgba(80, 0, 0, 0.5), 0 0 70px #ffb54aaa, 0 14px 40px rgba(90, 10, 5, 0.55);
+}
+@media (max-width: 600px) and (orientation: portrait), (max-height: 540px) and (orientation: landscape) {
+  .stamp.win .ink,
+  .stamp.win:is(.grade-2, .grade-3) .ink {
+    min-width: 112px;
+    height: 88px;
+    font-size: 2.6rem;
+  }
+  .stamp.win .label {
+    margin-top: 0.3rem;
+    font-size: var(--t-md);
+  }
+  .stamp.win:is(.grade-2, .grade-3) .label b {
+    display: inline;
+    margin-left: 0.5rem;
+    font-size: var(--t-md);
+  }
 }
 @keyframes stamp-in {
   from {
@@ -2697,18 +2808,6 @@ body[data-coach-point='plates'] .plate {
   }
 }
 
-.rotate-hint {
-  display: none;
-  position: absolute;
-  right: 12px;
-  bottom: 22px;
-  max-width: 44vw;
-  text-align: right;
-  font-size: var(--t-xs);
-  color: var(--ivory-3);
-  pointer-events: none;
-}
-
 /* On narrower tables put each portrait over its score, leaving the hand clear. */
 @media (min-width: 601px) and (max-aspect-ratio: 3/2) and (min-height: 541px),
        (min-height: 541px) and (max-width: 1050px) and (orientation: landscape) {
@@ -2826,6 +2925,24 @@ body[data-coach-point='plates'] .plate {
   .claim-context:not(.win) {
     display: none;
   }
+  .hud .notices {
+    top: 5px;
+    left: 200px;
+    right: 146px;
+    width: auto;
+    justify-items: center;
+    text-align: center;
+    z-index: 7;
+  }
+  .notice {
+    padding: 0.2rem 0.7rem;
+    font-size: var(--t-xs);
+  }
+  .autos {
+    right: 10px;
+    bottom: 10px;
+    grid-auto-flow: column;
+  }
   /* little room between the plates here: a tighter card */
   .hand-status {
     bottom: calc(100% + 6px);
@@ -2871,6 +2988,14 @@ body[data-coach-point='plates'] .plate {
     justify-items: start;
     gap: 0 0.6rem;
     padding: 0.4rem;
+  }
+  .hud .notices {
+    top: calc(min(136px, 23vh) + 6px);
+    left: 10px;
+    right: 10px;
+    width: auto;
+    justify-items: center;
+    text-align: center;
   }
   .hud .plate.rel0 { left: 6px; }
   .hud .plate.rel3 { left: calc(25% + 6px); }
@@ -2997,9 +3122,19 @@ body[data-coach-point='plates'] .plate {
   .prompt {
     bottom: 96px;
   }
-  .hud .rotate-hint {
-    display: block;
-    margin: 0;
+  /* the band between the scoreboard and the table */
+  .hud .notices {
+    top: 138px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    justify-items: center;
+    text-align: center;
+  }
+  .autos {
+    right: 10px;
+    bottom: 14px;
+    grid-auto-flow: column;
   }
 }
 @media (prefers-reduced-motion: reduce) {

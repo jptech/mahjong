@@ -13,6 +13,10 @@ export function HandStatus({ view }: { view: PlayerView }) {
   if (!st) return null;
   const { hint, note } = st;
   const dead = hint.ways === 'none';
+  // the way this tile came (a replacement, the last of the wall) can add what the hand lacked:
+  // with a win on offer, "it can't win yet" would be wrong
+  const o = view.options;
+  if (dead && ((o?.kind === 'turn' && o.tsumo) || (o?.kind === 'claim' && o.ron))) return null;
   // the heading carries the gist by itself: on a small screen it is all there is room for
   const head = dead
     ? 'One tile from complete, but it can’t win yet'

@@ -1,6 +1,6 @@
 import { KEYS } from './state/storage.ts';
 import { render } from 'preact';
-import { effect } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import { App } from './ui/App.tsx';
 import { buildAtlas } from './art/atlas.ts';
 import { atlas, screen, session } from './state/app.ts';
@@ -11,8 +11,12 @@ import { resumeOnline } from './ui/Online.tsx';
 render(<App />, document.getElementById('app')!);
 
 effect(() => {
-  sound.volume = settings.value.volume;
-  sound.muted = settings.value.muted;
+  sound.setLevel(settings.value.volume, settings.value.muted);
+});
+const awake = signal(!document.hidden);
+effect(() => {
+  // the rule book and settings open over the table, so the room goes on around them
+  sound.setAmbience(settings.value.ambience && awake.value && session.value !== null);
 });
 
 async function boot() {
@@ -53,5 +57,6 @@ void boot();
 
 // keep the table in sync after the tab sleeps
 document.addEventListener('visibilitychange', () => {
+  awake.value = !document.hidden;
   if (document.visibilityState === 'visible') session.value?.transport.resync();
 });

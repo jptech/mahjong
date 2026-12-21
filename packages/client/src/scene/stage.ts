@@ -8,7 +8,6 @@ import {
   LinearMipmapLinearFilter,
   PCFShadowMap,
   PerspectiveCamera,
-  PMREMGenerator,
   Quaternion,
   Scene,
   SRGBColorSpace,
@@ -17,10 +16,12 @@ import {
   WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat } from '@mahjong/engine';
+import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
 import type { Atlas } from '../art/atlas.ts';
+import { Celebration } from './celebrate.ts';
+import { Dice } from './dice.ts';
 import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
+import { roomEnvironment } from './room.ts';
 import { FrameBudget, QUALITY, renderRatio } from './quality.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
@@ -54,6 +55,8 @@ export interface StageCallbacks {
 }
 
 const EMPTY = new Set<number>();
+/** How long a winning tile takes to reach the winner (ms). */
+const WIN_FLIGHT = 460;
 const TINT_HOVER: [number, number, number] = [0.16, 0.11, 0.03];
 const TINT_KIND: [number, number, number] = [0.1, 0.075, 0.015];
 const TINT_INSPECT: [number, number, number] = [0.13, 0.1, 0.035];
@@ -65,10 +68,17 @@ interface Plan {
   origins: Map<string, { pos: Vector3; quat: Quaternion }>;
   exits: Map<string, { pos: Vector3; quat: Quaternion }>;
   delays: Map<string, number>;
+  /** Tiles that move in their own way rather than by distance (a winning tile, a hand laid open). */
+  moves: Map<string, { dur: number; arc: number }>;
   dealing: boolean;
   /** Timeline of sound cues (ms offset). */
   cues: { at: number; event: GameEvent }[];
 }
+
+/** How long the camera takes to lean in to a winner, and to sit back (ms). */
+const LEAN_MS = 1500;
+const SIT_BACK_MS = 700;
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Compose simultaneous key renames across a sequence of events. */
 class RenameTracker {
@@ -114,7 +124,12 @@ export class Stage {
   private resizeObs: ResizeObserver;
   private disposed = false;
   private lastDiscardKey: string | null = null;
-  private target = new Vector3(0, 0, 2.4);
+  private celebration = new Celebration();
+  private dice = new Dice();
+  /** Where the camera sits to frame the whole table. */
+  private seatPose = { pos: new Vector3(), target: new Vector3(0, 0, 2.4) };
+  /** The winner the camera leans toward, and how far along it is (0 = whole table, 1 = right in). */
+  private lean: { rel: number; from: number; to: number; at: number; start: number; dur: number } | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -134,20 +149,16 @@ export class Stage {
     this.renderer.domElement.className = 'stage-canvas';
     container.appendChild(this.renderer.domElement);
 
-    const pmrem = new PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04);
+    this.environment = roomEnvironment(this.renderer);
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = 0.34;
-    room.dispose();
-    pmrem.dispose();
 
     this.camera = new PerspectiveCamera(40, 1, 0.5, 200);
     this.atlasTex = this.makeAtlasTexture(atlas);
     this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!);
     this.scene.add(this.table.group);
     this.tiles = new TileField(this.atlasTex, THEMES[settings.tiles] ?? THEMES['jade']!);
-    this.scene.add(this.tiles.mesh, this.tiles.contacts);
+    this.scene.add(this.tiles.mesh, this.tiles.contacts, this.dice.mesh, this.celebration.group);
 
     const el = this.renderer.domElement;
     el.addEventListener('webglcontextrestored', this.requestFrame);
@@ -205,8 +216,54 @@ export class Stage {
     this.view = view;
     this.relayout(plan, snapshot || this.settings.reducedMotion);
     this.updateConsole();
+    this.flourish(view, events, plan, snapshot);
     const duration = plan.cues.length ? Math.max(...plan.cues.map((c) => c.at)) + 350 : 0;
     return { duration: duration / this.settings.speed, cues: plan.cues.map((c) => ({ at: c.at / this.settings.speed, event: c.event })) };
+  }
+
+  /** Everything around the tiles that marks a moment: the dice at the deal, and a win. */
+  private flourish(view: PlayerView, events: GameEvent[], plan: Plan, snapshot: boolean): void {
+    const now = performance.now();
+    const still = snapshot || this.settings.reducedMotion;
+    const speed = this.settings.speed;
+    if (snapshot || plan.dealing) this.dice.show(view.wall.dice, relSeat(view, view.wall.dealer), now, still ? 0 : undefined);
+    const over = view.phase === 'handEnd' || view.phase === 'gameEnd';
+    if (still) {
+      this.celebration.stop();
+      this.lean = null;
+      this.placeCamera();
+      return;
+    }
+    if (plan.dealing) this.celebration.stop();
+    if (!over) this.sitBack(now);
+    const wins = events.filter((e) => e.type === 'win').map((e) => e.win);
+    // of several winners on one tile, look at the viewer, else at the first
+    const w: WinRecord | undefined = wins.find((x) => x.seat === view.seat) ?? wins[0];
+    if (!w) return;
+    const cue = plan.cues.find((c) => c.event.type === 'win' && c.event.win === w)?.at ?? 0;
+    const rel = relSeat(view, w.seat);
+    this.celebration.play({
+      rel,
+      grade: w.evaluation.grade,
+      // blossom for your own wins, and for anyone's great hand; never at the cost of a slow machine
+      petals: this.budget.level !== 'saver' && (w.seat === view.seat || w.evaluation.grade >= 2),
+      at: now + (cue + WIN_FLIGHT) / speed,
+    });
+    // while others play on the table must stay in view
+    // your own win, or a great hand, is worth leaning right in for; an everyday one is a glance
+    if (over) this.leanTo(rel, w.seat === view.seat ? 1 : 0.4 + 0.2 * w.evaluation.grade, LEAN_MS / speed, now + cue / speed);
+  }
+
+  private leanTo(rel: number, to: number, dur: number, start: number): void {
+    this.lean = { rel, from: 0, to, at: 0, start, dur };
+    this.requestFrame();
+  }
+
+  private sitBack(now: number): void {
+    const l = this.lean;
+    if (!l || l.to === 0) return;
+    this.lean = { ...l, from: l.at, to: 0, start: now, dur: SIT_BACK_MS };
+    this.requestFrame();
   }
 
   setInteraction(i: Partial<Interaction>): void {
@@ -245,7 +302,7 @@ export class Stage {
           }
           if (d !== undefined) return { delay: d, dur: 380, arc: 0.9 };
         }
-        if (d !== undefined) return { delay: d };
+        if (d !== undefined) return { delay: d, ...plan.moves.get(key) };
         // tiles nudged by others moving (re-sorting, pond rows) follow shortly after
         return { delay: plan.cues.length ? 140 : 0, dur: 260, arc: 0 };
       },
@@ -268,7 +325,7 @@ export class Stage {
   }
 
   private plan(prev: PlayerView | null, view: PlayerView, events: GameEvent[], snapshot: boolean): Plan {
-    const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), dealing: false, cues: [] };
+    const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), moves: new Map(), dealing: false, cues: [] };
     if (snapshot || !prev) {
       // rebuild wins from the view (bloody battle) — tiles revealed only at hand end
       return plan;
@@ -418,18 +475,24 @@ export class Stage {
           } else if (me !== w.seat) takeHidden(w.seat, [w.tile], true);
           else count[w.seat]!--;
           mark(`id:${w.tile}`);
+          plan.moves.set(`id:${w.tile}`, { dur: WIN_FLIGHT, arc: 1.1 });
           plan.cues.push({ at: t, event: e });
           t += STEP * 2;
           break;
         }
         case 'handEnd': {
           for (const r of e.result.revealed) {
-            if (r.seat === me) continue;
-            const n = count[r.seat]!;
-            const batch: [string, string][] = [];
-            for (let i = 0; i < Math.min(n, r.tiles.length); i++) batch.push([hidden(r.seat, i), `id:${r.tiles[i]}`]);
-            tr.apply(batch);
-            for (const id of r.tiles) plan.delays.set(`id:${id}`, t + 120);
+            if (r.seat !== me) {
+              const n = count[r.seat]!;
+              const batch: [string, string][] = [];
+              for (let i = 0; i < Math.min(n, r.tiles.length); i++) batch.push([hidden(r.seat, i), `id:${r.tiles[i]}`]);
+              tr.apply(batch);
+            }
+            // pushed over from one end to the other, as a player lays down a finished hand
+            r.tiles.forEach((id, i) => {
+              plan.delays.set(`id:${id}`, t + 60 + i * 28);
+              plan.moves.set(`id:${id}`, { dur: 420, arc: 0.4 });
+            });
           }
           plan.cues.push({ at: t, event: e });
           t += 400;
@@ -567,10 +630,24 @@ export class Stage {
     this.tiles.setLift(key, this.isClickableKey(key) ? 0.5 : 0.18);
   }
 
-  /** Screen position of a seat's area (for HUD plates and call stamps). */
+  /**
+   * Screen position of a seat's area, for call stamps. Measured from where the camera is headed, so
+   * a stamp made as it starts to lean in ends up clear of the winner's tiles.
+   */
   seatAnchor(rel: number): { x: number; y: number } {
-    const local = [new Vector3(0, 0.5, 8.6), new Vector3(8.6, 0.5, 0), new Vector3(0, 0.5, -8.6), new Vector3(-8.6, 0.5, 0)][rel]!;
-    const p = local.clone().project(this.camera);
+    // on a phone the stamp is large beside the table, so it stands further in from the hands
+    const small = Math.min(this.container.clientWidth, this.container.clientHeight) <= 600;
+    const near = small ? 6 : 8.2;
+    const far = small ? -4.4 : -6.4;
+    const p = [new Vector3(0, 0.5, near), new Vector3(8.2, 0.5, 0), new Vector3(0, 0.5, far), new Vector3(-8.2, 0.5, 0)][rel]!;
+    const { position, quaternion } = this.camera;
+    const now = { pos: position.clone(), quat: quaternion.clone() };
+    this.poseCamera(this.lean?.to ?? 0);
+    this.camera.updateMatrixWorld();
+    p.project(this.camera);
+    position.copy(now.pos);
+    quaternion.copy(now.quat);
+    this.camera.updateMatrixWorld();
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
@@ -596,7 +673,8 @@ export class Stage {
   private frame(): void {
     const aspect = this.camera.aspect;
     const pitch = (aspect >= 1.3 ? 51 : aspect >= 0.9 ? 56 : 63) * (Math.PI / 180);
-    this.target.set(0, 0, aspect >= 1.3 ? 1.2 : 1.0);
+    const { pos, target } = this.seatPose;
+    target.set(0, 0, aspect >= 1.3 ? 1.2 : 1.0);
     const pts = [
       new Vector3(-9.5, 1.4, -12.8),
       new Vector3(9.5, 1.4, -12.8),
@@ -619,8 +697,8 @@ export class Stage {
     let hi = 140;
     for (let it = 0; it < 30; it++) {
       const d = (lo + hi) / 2;
-      this.camera.position.set(0, Math.sin(pitch) * d, this.target.z + Math.cos(pitch) * d);
-      this.camera.lookAt(this.target);
+      this.camera.position.set(0, Math.sin(pitch) * d, target.z + Math.cos(pitch) * d);
+      this.camera.lookAt(target);
       this.camera.updateMatrixWorld();
       this.camera.updateProjectionMatrix();
       let ok = true;
@@ -635,9 +713,40 @@ export class Stage {
       else lo = d;
     }
     const d = hi;
-    this.camera.position.set(0, Math.sin(pitch) * d, this.target.z + Math.cos(pitch) * d);
-    this.camera.lookAt(this.target);
+    pos.set(0, Math.sin(pitch) * d, target.z + Math.cos(pitch) * d);
+    this.placeCamera();
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Put the camera at its seat, or part of the way (`k`) toward the winner it is leaning in to. */
+  private poseCamera(k: number): void {
+    const { pos, target } = this.seatPose;
+    const look = target.clone();
+    const back = pos.clone().sub(target);
+    if (this.lean && k > 0) {
+      // a narrow screen already fits the table edge to edge: turn toward the winner, hardly nearer
+      const wide = this.camera.aspect >= 1.3;
+      const to = [new Vector3(0, 0, 5), new Vector3(4, 0, 3), new Vector3(0, 0, -3.4), new Vector3(-4, 0, 3)][this.lean.rel]!;
+      look.lerp(to, k * (wide ? 1 : 0.35));
+      back.multiplyScalar(1 - k * (wide ? 0.17 : 0.03));
+    }
+    this.camera.position.copy(look).add(back);
+    this.camera.lookAt(look);
+  }
+
+  private placeCamera(): void {
+    this.poseCamera(this.lean?.at ?? 0);
+  }
+
+  /** Returns true while the camera is on its way. */
+  private moveCamera(now: number): boolean {
+    const l = this.lean;
+    if (!l || l.at === l.to) return false;
+    const t = Math.max(0, Math.min(1, (now - l.start) / l.dur));
+    l.at = t >= 1 ? l.to : l.from + (l.to - l.from) * smooth(t);
+    this.placeCamera();
+    if (l.at === 0 && l.to === 0) this.lean = null;
+    return true;
   }
 
   // All scene mutations wake the stage. A settled hand costs no WebGL
@@ -651,7 +760,9 @@ export class Stage {
     if (this.disposed) return;
     const dt = this.last ? now - this.last : 16;
     if (this.last && this.budget.sample(dt)) this.resize();
-    const moving = this.tiles.update(now, Math.min(dt, 64));
+    const rolling = this.dice.update(now);
+    const moving = this.tiles.update(now, Math.min(dt, 64)) || rolling;
+    const passing = [this.moveCamera(now), this.celebration.update(now)].some(Boolean);
     if (moving && this.pointerInside) this.pickHover();
     // Let hints settle to a steady highlight instead of repainting a waiting table forever.
     const pulsing = this.interaction.emphasis.size > 0 && !this.settings.reducedMotion && now < this.pulseUntil;
@@ -662,8 +773,9 @@ export class Stage {
     if (tgt) m.position.set(tgt.pos.x, tgt.pos.y + 1.2, tgt.pos.z - 0.22);
     this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled && (moving || !this.table.keyLight.shadow.map);
     this.renderer.render(this.scene, this.camera);
-    this.last = moving || pulsing ? now : 0;
-    if (moving || pulsing) this.requestFrame();
+    const busy = moving || pulsing || passing;
+    this.last = busy ? now : 0;
+    if (busy) this.requestFrame();
   };
 
   private paint(pulse: number): void {
@@ -692,6 +804,8 @@ export class Stage {
     el.removeEventListener('click', this.onClick);
     this.table.dispose();
     this.tiles.dispose();
+    this.dice.dispose();
+    this.celebration.dispose();
     this.atlasTex.dispose();
     this.environment.dispose();
     this.renderer.dispose();

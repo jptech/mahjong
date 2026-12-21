@@ -23,16 +23,18 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 ## State
 
 - **`state/settings.ts`:** the `settings` signal, persisted under `KEYS.settings`. Change it with `updateSettings(patch)`. When you add a setting, give it a default in `DEFAULTS`; old saved settings are merged over the defaults.
-- **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `notices`, `handWins`, `showResult`, `connection` and `advice`.
+- **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `notices`, `handWins`, `showResult`, `connection`, `advice` and `autos`.
+- **`state/auto.ts`** (`autoMove`): the automatic-play switches (auto-win, no calls, auto-discard) as a pure function from a `PlayerView` to a move or null. It picks only from `view.options`, never passes or throws away a win, and also makes the one discard a player in riichi has left. `GameSession` plays the move through the transport, so the switches work online too, and hides the prompt of a decision it is about to pass on. Lessons never use it.
 - **`state/storage.ts`:** every storage key (`mahjong:*`). It migrates keys from older builds.
 - **`state/words.ts`** (`callWord`) and **`tiles/names.ts`** (`tileInfo`, `tileWords`) hold the words the UI uses for calls and tiles. Use them rather than writing names inline.
 - **`state/hints.ts`**: what a hand is waiting on and whether those tiles can win. `discardHint` powers the tile card and the coach, and `handStatus` powers the ready card. `waysNote` and `waitLabel` explain wait restrictions and availability. `discardField` compares the engine's legal discards. Hints are cached per view. The engine's `waitOutlook` scores current waits. `readyDrawCount` checks which unseen draws followed by a discard leave a legal wait with an unseen winning copy. Farther distances are lower bounds, with no draw count.
 
 ## The in-game HUD (`ui/game/`)
 
-- `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`), and the layout of everything below.
-- `Plates.tsx`: the four player plates (portrait, points, seat wind, missing suit, turn timer).
-- `HandStatus.tsx`: the ready card above your own plate. It shows your waits, how many are unseen, and why a wait cannot win. It is a child of the plate, so it follows the plate through every breakpoint.
+- `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`; they sit beside the table, clear of the hands and the stamps), and the layout of everything below.
+- `Plates.tsx`: the four player plates (portrait, points, seat wind, missing suit, turn timer). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
+- `Autos.tsx`: the automatic-play switches, with keys A, N and D. Hidden in lessons and for spectators.
+- `HandStatus.tsx`: the ready card above your own plate. It shows your waits, how many are unseen, and why a wait cannot win. It steps aside when a hand it calls stuck can win right now, because of how the tile came. It is a child of the plate, so it follows the plate through every breakpoint.
 - `Actions.tsx`:
   - `ActionBar`: call and win buttons. A win on offer gets its own note, and takes Space and Esc away from Pass, so a winning tile is never waved by with the key that skips calls.
   - `Prompts`: exchange and missing-suit choices.
@@ -53,16 +55,23 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
   - `update(view, events, snapshot)` turns an update into tile motion and returns `{ duration, cues }`.
   - `setInteraction` sets what is clickable, emphasised or dimmed.
   - Picking is limited to your own tiles for clicks. Any face-up tile can be hovered.
-  - The camera fits the table to the viewport at any aspect ratio.
-- **`layout.ts`:** a pure function from `PlayerView` to keyed placements. Keys follow a physical tile across updates: `w:<ringPos>` for a wall slot, `id:<tileId>` for a known tile, and `h:<seat>:<i>` for another player's hidden tile. Events rename keys (wall → hand → pond), so tiles fly along believable paths. Seats are laid out relative to the viewer: 0 bottom, 1 right, 2 across, 3 left.
+  - The camera fits the table to the viewport at any aspect ratio. When a hand ends in a win it leans toward the winner (`leanTo`): right in for your own win, less for an everyday win of another player's. Reduced motion keeps it still. While others play on (Sichuan) it stays put.
+  - `seatAnchor` places the call stamps. It measures from where the camera is headed, so a stamp stays clear of the hand it announces.
+- **`layout.ts`:** a pure function from `PlayerView` to keyed placements. Keys follow a physical tile across updates: `w:<ringPos>` for a wall slot, `id:<tileId>` for a known tile, and `h:<seat>:<i>` for another player's hidden tile. Events rename keys (wall → hand → pond), so tiles fly along believable paths. Seats are laid out relative to the viewer: 0 bottom, 1 right, 2 across, 3 left. At the end of a hand a winner's tiles lie open in the sets they were scored as (`rules/split.ts`, shared with the result sheet), winning tile included; hands shown at a draw lie in one sorted row. `test/layout.test.ts` checks that no tile goes missing.
 - **`tiles.ts` (`TileField`):** every tile is one `InstancedMesh` with a custom physical material (two-tone body, atlas face, painted glyphs).
   - `reconcile` moves tiles to new placements.
   - `paint` sets per-tile tint and dim.
   - `pick` raycasts.
-- **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles.
+- **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles. `room.ts` is the light the tiles, lacquer and brass reflect, rendered once.
+- **`dice.ts`:** the deal's two dice (`view.wall.dice`), thrown at the start of a hand and left by the dealer's corner.
+- **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win, sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
 - **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
 - **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it lowers the resolution and shadows (`full` → `balanced` → `saver`) for the rest of that table. The "low" quality setting starts in `saver`, which also simplifies tile bevels and lighting. `renderRatio` caps the canvas size. Tests are in `test/quality.test.ts`.
 - **Tile art** (`art/`): `faces.ts` draws every face as SVG from extracted glyph outlines (`glyphs.ts`, generated). `atlas.ts` renders them, plus the painted bird and bonus tiles, into one canvas atlas. The atlas is shared by WebGL and the DOM tiles, and is rebuilt when the "index marks" setting changes.
+
+## Sound (`audio/sfx.ts`)
+
+Everything is synthesized. `sound.play(kind, delayMs, { pan, soft, grade })` places a sound at its player's side of the table, plays other players' tiles softer, and sizes a win's fanfare by its `grade`. Tile sounds vary a little each time. `setAmbience` runs a quiet rain loop while a match is on screen and the tab is visible (the "Room ambience" setting). To check levels, render a sound through an `OfflineAudioContext` and compare peaks: the rain should stay below a discard.
 
 ## Styles
 

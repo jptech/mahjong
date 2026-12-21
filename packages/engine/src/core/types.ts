@@ -143,6 +143,11 @@ export interface WinEvaluation {
   fuDetails?: { name: string; value: number }[];
   /** Short title such as "Mangan", "Limit", "3 faan". */
   title: string;
+  /**
+   * How big a win this is by the ruleset's own standards, for how much is made of it at the table:
+   * 0 everyday, 1 big, 2 rare, 3 a limit hand.
+   */
+  grade: 0 | 1 | 2 | 3;
   /** Payment basis consumed by the variant's settlement. */
   basePoints: number;
   /** Comparable magnitude, used to choose among interpretations and by AI. */
@@ -182,7 +187,10 @@ export interface HandResult {
   abortive?: AbortiveReason;
   /** Seats in tenpai at an exhaustive draw. */
   tenpai: Seat[];
-  /** Hands revealed at the end (seat → concealed tiles). */
+  /**
+   * Hands laid open at the end: every winner's, and those the draw settlement shows. Concealed
+   * tiles in order. A winner's winning tile is not among them: it is in `wins`.
+   */
   revealed: { seat: Seat; tiles: TileId[] }[];
   /** End-of-hand settlement (draw payments, nagashi, flower pig...). */
   transfers: Transfer[];
