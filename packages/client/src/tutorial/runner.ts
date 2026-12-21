@@ -21,6 +21,7 @@ import {
   type Suit,
   type TileId,
   type TurnOptions,
+  type WinRecord,
 } from '@mahjong/engine';
 import type { MatchTransport } from '../net/transport.ts';
 import { pacingFor } from '../net/local.ts';
@@ -251,6 +252,8 @@ export class TutorialMatch implements MatchTransport {
   /** A gentle correction after a wrong move. */
   readonly nudge = signal<string | null>(null);
   readonly complete = signal(false);
+  /** In bloody battle the lesson freezes on our win, before the hand has a final result. */
+  win: WinRecord | null = null;
   readonly guide = signal<Guide>(NO_GUIDE);
   /** Decisions that reached the player with no beat expecting them (lesson authoring slips). */
   strays = 0;
@@ -436,6 +439,9 @@ export class TutorialMatch implements MatchTransport {
     }
     if (this.closed) return;
     this.raw = u;
+    for (const e of u.events) {
+      if (e.type === 'win' && e.win.seat === u.view.seat) this.win = e.win;
+    }
     const b = this.beat;
     const o = u.decisionId ? u.view.options : null;
     if (o?.kind === 'claim') {

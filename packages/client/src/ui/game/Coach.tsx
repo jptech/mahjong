@@ -3,6 +3,7 @@
  * ordinary game with the coach on, a suggestion for each decision.
  */
 import { useEffect, useState } from 'preact/hooks';
+import { screen, settingsOpen } from '../../state/app.ts';
 import type { GameSession } from '../../state/session.ts';
 import { updateSettings } from '../../state/settings.ts';
 import { leaveLesson, startLesson } from '../../tutorial/play.ts';
@@ -12,7 +13,7 @@ import { RichText } from '../Tile.tsx';
 
 export function Coach({ s }: { s: GameSession }) {
   const t = s.tutorial;
-  if (t) return <LessonCoach s={s} t={t} />;
+  if (t) return <LessonCoach t={t} />;
   return <PracticeCoach s={s} />;
 }
 
@@ -27,7 +28,7 @@ function usePoint(point: string | null) {
   }, [point]);
 }
 
-function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
+function LessonCoach({ t }: { t: TutorialMatch }) {
   const [min, setMin] = useState(false);
   const L = t.lesson;
   const beat = t.beat;
@@ -40,6 +41,7 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
   useEffect(() => {
     if (!isNext) return;
     const onKey = (e: KeyboardEvent) => {
+      if (screen.value !== 'game' || settingsOpen.value || e.target instanceof HTMLButtonElement && e.key === 'Enter') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Enter' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -51,11 +53,11 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
   }, [isNext, t]);
 
   // the result sheet carries the finish when there is one
-  if (complete && s.showResult.value) return null;
+  if (complete) return null;
   const track = TRACKS.find((x) => x.id === L.track);
-  const progress = complete ? 1 : Math.min(1, step / L.beats.length);
+  const progress = Math.min(1, step / L.beats.length);
 
-  if (min && !complete) {
+  if (min) {
     return (
       <button class="coach-pill plaque" onClick={() => setMin(false)} aria-label="Show the lesson">
         <span class="seal small" aria-hidden="true">
@@ -66,7 +68,7 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
     );
   }
   return (
-    <section class={`coach plaque${complete ? ' done' : ''}`} aria-label="Lesson" aria-live="polite">
+    <section class="coach plaque" aria-label="Lesson" aria-live="polite">
       <div class="coach-rail" aria-hidden="true">
         <span style={{ width: `${progress * 100}%` }} />
       </div>
@@ -77,9 +79,7 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
         </button>
       </header>
       <h2 class="coach-title">{L.title}</h2>
-      {complete ? (
-        <LessonDone t={t} />
-      ) : beat && active ? (
+      {beat && active ? (
         <>
           <p key={step} class="coach-say">
             <RichText text={beat.say} size={22} />
@@ -109,7 +109,7 @@ function LessonCoach({ s, t }: { s: GameSession; t: TutorialMatch }) {
   );
 }
 
-/** Finish buttons, shared by the coach card and the result sheet. */
+/** Finish buttons on the result sheet. */
 export function LessonDone({ t }: { t: TutorialMatch }) {
   const next = nextLesson(t.lesson.id);
   return (
@@ -125,7 +125,7 @@ export function LessonDone({ t }: { t: TutorialMatch }) {
           Again
         </button>
         {next ? (
-          <button class="btn small primary" onClick={() => startLesson(next)} autoFocus>
+          <button class="btn small primary" onClick={() => startLesson(next)}>
             Next: {next.title}
           </button>
         ) : null}

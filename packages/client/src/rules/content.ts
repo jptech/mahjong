@@ -59,8 +59,8 @@ export const BASICS: RuleSection[] = [
     id: 'tiles',
     title: 'The tiles',
     body: [
-      'There are three suits, each numbered 1 to 9: characters [123456789m], dots [123456789p] and bamboo [123456789s]. Every tile comes in four copies. In tile notation the letters m, p and s stand for the three suits.',
-      'Honors also come in four copies but have no numbers: the winds East, South, West and North [1234z], and the White, Green and Red dragons [567z].',
+      'Each suit runs from 1 to 9. In tile notation, m stands for characters, p for dots and s for bamboo. Honors have no numbers. There are four copies of each suited tile and honor.',
+      'The winds are East, South, West and North. The dragons are White, Green and Red, in that order.',
       'The 1s and 9s are terminals and the 2s to 8s are simples. Terminals and honors together matter for many scoring patterns.',
       'Hong Kong and Shanghai add eight bonus tiles, the flowers [1234f] and the seasons [1234y]. Riichi marks one five of each suit red by default ([0m], [0p], [0s]); a red five is still an ordinary five, but it is worth a bonus.',
     ],
@@ -441,7 +441,7 @@ const RIICHI: VariantGuide = {
         { name: 'White Dragon', native: '役牌 白', value: '1 han', description: 'A pung or kan of White Dragons [555z].', example: '123m456p78999s555z' },
         { name: 'Green Dragon', native: '役牌 發', value: '1 han', description: 'A pung or kan of Green Dragons [666z].', example: '123m456p78999s666z' },
         { name: 'Red Dragon', native: '役牌 中', value: '1 han', description: 'A pung or kan of Red Dragons [777z].', example: '123m456p78999s777z' },
-        { name: 'Seat Wind', native: '役牌 自風', value: '1 han', description: 'A pung or kan of your own seat wind. The example is for the South seat.', example: '123m456p78999s222z' },
+        { name: 'Seat Wind', native: '役牌 自風', value: '1 han', description: 'A pung or kan of your own seat wind. For South, this means [222z].', example: '123m456p78999s222z' },
         {
           name: 'Prevalent Wind',
           native: '役牌 場風',
@@ -565,9 +565,9 @@ const RIICHI: VariantGuide = {
       title: 'Dora (bonus han)',
       intro: 'Dora are not yaku: they only add to a hand that already has one.',
       items: [
-        { name: 'Dora', native: 'ドラ', value: '1 han each', description: 'Each tile matching a dora indicator, including indicators added by kans.' },
+        { name: 'Dora', native: 'ドラ', value: '1 han each', description: 'Each copy of the tile after an indicator earns one bonus han.' },
         { name: 'Red Five', native: '赤ドラ', value: '1 han each', description: 'Each red five [0m], [0p] or [0s] (on by default).', example: '234m406p78999s555z' },
-        { name: 'Ura Dora', native: '裏ドラ', value: '1 han each', description: 'For a riichi winner only: each tile matching an indicator hidden under a dora indicator.' },
+        { name: 'Ura Dora', native: '裏ドラ', value: '1 han each', description: 'After a riichi win, the hidden indicators also award one han for each copy of the next tile.' },
       ],
     },
   ],
@@ -715,7 +715,7 @@ const HK: VariantGuide = {
         { name: 'White Dragon', native: '白', value: '1 faan', description: 'A pung or kong of White Dragons [555z].', example: '123m456p78999s555z' },
         { name: 'Green Dragon', native: '發', value: '1 faan', description: 'A pung or kong of Green Dragons [666z].', example: '123m456p78999s666z' },
         { name: 'Red Dragon', native: '中', value: '1 faan', description: 'A pung or kong of Red Dragons [777z].', example: '123m456p78999s777z' },
-        { name: 'Seat Wind', native: '門風', value: '1 faan', description: 'A pung or kong of your own seat wind. The example is for the South seat.', example: '123m456p78999s222z' },
+        { name: 'Seat Wind', native: '門風', value: '1 faan', description: 'A pung or kong of your own seat wind. For South, this means [222z].', example: '123m456p78999s222z' },
         {
           name: 'Prevailing Wind',
           native: '圈風',

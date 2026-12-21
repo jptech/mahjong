@@ -77,6 +77,8 @@ export class GameSession {
   private stage: Stage | null = null;
   private queue: GameUpdate[] = [];
   private busyUntil = 0;
+  private updateNumber = 0;
+  private displayedUpdate = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private unsub: (() => void) | null = null;
   private latest: GameUpdate | null = null;
@@ -172,7 +174,12 @@ export class GameSession {
     }
     // HUD follows once the important motion has landed (prompts wait for the tiles)
     const hudDelay = snapshot ? 0 : Math.min(duration, 1100);
+    const update = ++this.updateNumber;
     const commit = () => {
+      // The next lesson prompt can arrive before a delayed animation callback.
+      // Never let that older callback erase a decision already on screen.
+      if (this.closed || update <= this.displayedUpdate) return;
+      this.displayedUpdate = update;
       batch(() => {
         this.view.value = u.view;
         this.decisionId.value = u.decisionId;
@@ -183,11 +190,11 @@ export class GameSession {
       });
       this.syncInteraction();
       // the result sheet waits for the seal stamp and the revealed hands to be seen
-      if (u.view.phase === 'handEnd' && !snapshot && !this.showResult.value) {
-        const result = u.view.lastResult;
+      const lessonWin = this.tutorial?.complete.value && this.tutorial.win && u.view.players[this.tutorial.win.seat]?.won;
+      if ((u.view.phase === 'handEnd' || lessonWin) && !this.showResult.value) {
         setTimeout(() => {
-          if (this.view.value?.phase === 'handEnd') this.showResult.value = true;
-        }, result?.kind === 'win' ? 1700 : 900);
+          if (this.view.value?.phase === 'handEnd' || lessonWin) this.showResult.value = true;
+        }, lessonWin || u.view.lastResult?.kind === 'win' ? 1700 : 900);
       }
       if (u.decisionId && u.view.options?.kind === 'turn' && !snapshot) sound.play('turn');
       if (u.decisionId && (globalThis as { __autoplay?: boolean }).__autoplay) this.autoplay(u);

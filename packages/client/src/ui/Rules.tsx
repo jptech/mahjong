@@ -1,23 +1,23 @@
-import { useEffect, useRef } from 'preact/hooks';
-import { VARIANT_LIST, type VariantId } from '@mahjong/engine';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { VARIANT_LIST } from '@mahjong/engine';
 import { BASICS, CONTROLS, GUIDES, SOURCES, type RuleSection, type ScoringGroup } from '../rules/content.ts';
-import { BACKDROP } from './art.ts';
-import { go, returnTo, rulesPage } from '../state/app.ts';
+import { KEYART } from './art.ts';
+import { go, returnTo, rulesPage, type RulesPage } from '../state/app.ts';
 import { RichText, TileString } from './Tile.tsx';
 
-function Section({ sec, level = 3 }: { sec: RuleSection; level?: 3 | 4 }) {
-  const H = level === 3 ? 'h3' : 'h4';
+function Section({ sec }: { sec: RuleSection }) {
   return (
     <section id={sec.id}>
-      <H>{sec.title}</H>
+      <h3>{sec.title}</h3>
+      {sec.id === 'tiles' && <SuitChart />}
       {sec.body.map((p, i) => (
         <p key={i}>
           <RichText text={p} />
         </p>
       ))}
       {sec.table ? (
-        <table>
-          {sec.table.caption ? <caption style={{ textAlign: 'left', color: 'var(--ivory-3)', paddingBottom: '0.3rem' }}>{sec.table.caption}</caption> : null}
+        <div class="rule-table"><table>
+          {sec.table.caption ? <caption>{sec.table.caption}</caption> : null}
           <thead>
             <tr>
               {sec.table.head.map((h, i) => (
@@ -38,15 +38,15 @@ function Section({ sec, level = 3 }: { sec: RuleSection; level?: 3 | 4 }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : null}
     </section>
   );
 }
 
-function Scoring({ group }: { group: ScoringGroup }) {
+function Scoring({ group, id }: { group: ScoringGroup; id: string }) {
   return (
-    <section>
+    <section id={id}>
       <h4>{group.title}</h4>
       {group.intro ? (
         <p>
@@ -65,7 +65,7 @@ function Scoring({ group }: { group: ScoringGroup }) {
           </p>
           {it.example ? (
             <div class="ex">
-              <TileString notation={it.example} size={22} />
+              <TileString notation={it.example} />
             </div>
           ) : null}
         </div>
@@ -74,97 +74,160 @@ function Scoring({ group }: { group: ScoringGroup }) {
   );
 }
 
+const shortNames: Record<string, string> = { basics: 'Basics', controls: 'Controls', hk: 'Hong Kong', sichuan: 'Sichuan' };
+const chapters: { id: RulesPage; name: string; native: string; art: string }[] = [
+  { id: 'basics', name: 'Mahjong basics', native: 'The essentials', art: '1m1s1p' },
+  ...VARIANT_LIST.map(({ id, name, native }) => ({
+    id, name, native, art: { riichi: '4m0m6m', hk: '1f2f3f', sichuan: '678s', shanghai: '777z' }[id],
+  })),
+  { id: 'controls', name: 'Playing in this app', native: 'Table controls', art: '123z' },
+];
+
+const tileRows = [
+  ['Characters', '123456789m'],
+  ['Dots', '123456789p'],
+  ['Bamboo', '123456789s'],
+  ['Winds', '1234z'],
+  ['Dragons', '567z'],
+] as const;
+
+function SuitChart() {
+  return (
+    <div class="suit-chart">
+      {tileRows.map(([title, tiles]) => (
+        <div key={title}>
+          <b>{title}</b>
+          <TileString notation={tiles} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Rules() {
   const page = rulesPage.value;
+  const chapter = chapters.find((c) => c.id === page)!;
+  const guide = page === 'basics' || page === 'controls' ? null : GUIDES[page];
+  const sections = guide?.sections ?? (page === 'basics' ? BASICS : CONTROLS);
   const article = useRef<HTMLElement>(null);
-  useEffect(() => {
-    article.current?.scrollTo({ top: 0 });
-  }, [page]);
-  const guide = GUIDES[page as VariantId];
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = (...parts: (string | undefined)[]) => parts.join(' ').toLowerCase().includes(term);
+  const visible = sections.filter((sec) => matches(sec.title, ...sec.body, sec.table?.caption,
+    ...(sec.table?.head ?? []), ...(sec.table?.rows.flat() ?? [])));
+  const groups = (guide?.scoring ?? []).map((group) => ({
+    ...group,
+    items: group.items.filter((it) => matches(group.title, group.intro, it.name, it.native, it.description, it.value)),
+  })).filter((g) => g.items.length);
+  const scoring = groups.length > 0 && (
+    <>
+      <h3>Scoring</h3>
+      {groups.map((g, i) => <Scoring key={g.title} group={g} id={`patterns-${i}`} />)}
+    </>
+  );
+  const house = guide?.houseRules.filter((h) => matches('House rules', h));
+  const facts = guide?.facts.filter((f) => matches(f));
+  const overview = guide && matches(guide.name, guide.native, guide.summary);
+  const sources = page === 'basics' ? SOURCES.filter((s) => matches('Further reading', s.label)) : [];
+  const empty = !visible.length && !groups.length && !house?.length && !facts?.length && !overview && !sources.length;
+  const changeChapter = (id: RulesPage) => {
+    rulesPage.value = id;
+    setQuery('');
+    article.current?.scrollTo(0, 0);
+  };
+  useLayoutEffect(() => {
+    article.current?.scrollTo(0, 0);
+  }, [page, term]);
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (query) setQuery('');
+      else go(returnTo.value);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [query]);
+
   return (
-    <div class="sheet-screen">
-      <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
-      <div class="sheet plaque" style={{ height: '100%' }} role="dialog" aria-labelledby="rules-title">
-        <div class="sheet-head">
-          <h2 id="rules-title">How to play</h2>
-          <span class="spacer" />
-          <button class="btn quiet small" onClick={() => go(returnTo.value)}>
-            {returnTo.value === 'game' ? 'Back to the table' : 'Back'}
+    <div class="sheet-screen book-screen">
+      <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
+      <div class="sheet plaque book" role="dialog" aria-labelledby="rules-title">
+        <header class="book-head">
+          <button class="icon-btn" aria-label={returnTo.value === 'game' ? 'Back to the table' : 'Back'} onClick={() => go(returnTo.value)}>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 4l-6 6 6 6M3 10h14" />
+            </svg>
           </button>
-        </div>
-        <div class="sheet-body" style={{ overflow: 'hidden' }}>
-          <div class="rules">
-            <nav aria-label="Rule books">
-              <button aria-current={page === 'basics'} onClick={() => (rulesPage.value = 'basics')}>
-                Mahjong basics
-              </button>
-              {VARIANT_LIST.map((v) => (
-                <button key={v.id} aria-current={page === v.id} onClick={() => (rulesPage.value = v.id)}>
-                  {v.name}
-                  <span class="native">{v.native}</span>
+          <h2 id="rules-title">Rule book</h2>
+          <select class="input chapter-select" aria-label="Chapter" value={page} onChange={(e) => changeChapter(chapters[e.currentTarget.selectedIndex]!.id)}>
+            {chapters.map((c) => <option key={c.id} value={c.id}>
+              {shortNames[c.id] ?? c.name}
+            </option>)}
+          </select>
+          <label class="book-search">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5" /><path d="M12 12l6 6" />
+            </svg>
+            <input type="search" placeholder="Search this chapter" aria-label="Search this chapter" value={query}
+              onInput={(e) => setQuery(e.currentTarget.value)} />
+          </label>
+          <select class="input book-jump" aria-label="Jump to section" value="" disabled={!!term}
+            onChange={(e) => {
+              const id = e.currentTarget.value;
+              const target = id === 'top' ? null : article.current?.querySelector(`#${id}`);
+              if (target) target.scrollIntoView({ block: 'start' });
+              else article.current?.scrollTo(0, 0);
+              e.currentTarget.value = '';
+            }}>
+            <option value="" disabled>Sections</option>
+            <option value="top">Top of chapter</option>
+            {sections.map((sec) => <option key={sec.id} value={sec.id}>{sec.title}</option>)}
+            {guide && <optgroup label="Scoring">
+              {guide.scoring.map((g, i) => <option key={i} value={`patterns-${i}`}>{g.title}</option>)}
+            </optgroup>}
+            {guide && <option value="house">House rules</option>}
+            {page === 'basics' && <option value="sources">Further reading</option>}
+          </select>
+        </header>
+        <div class="rules">
+          <nav aria-label="Rule books">
+            {chapters.map((c, i) => (
+              <div key={c.id}>
+                {i === 1 && <h3>Regional rules</h3>}
+                <button aria-current={page === c.id} onClick={() => changeChapter(c.id)}>
+                  <span aria-hidden="true"><TileString notation={c.art.slice(-2)} size={26} /></span>
+                  <span>{c.name}<small>{c.native}</small></span>
                 </button>
-              ))}
-              <button aria-current={page === 'controls'} onClick={() => (rulesPage.value = 'controls')}>
-                Playing in this app
-              </button>
-            </nav>
-            <article ref={article} tabIndex={-1}>
-              {page === 'basics' ? (
-                <>
-                  <h2>Mahjong basics</h2>
-                  {BASICS.map((s) => (
-                    <Section key={s.id} sec={s} />
-                  ))}
-                  <h3>Further reading</h3>
-                  <ul class="facts">
-                    {SOURCES.map((s) => (
-                      <li key={s.url}>
-                        <a href={s.url} target="_blank" rel="noreferrer" style={{ color: 'var(--brass-hi)' }}>
-                          {s.label}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : page === 'controls' ? (
-                <>
-                  <h2>Playing in this app</h2>
-                  {CONTROLS.map((s) => (
-                    <Section key={s.id} sec={s} />
-                  ))}
-                </>
-              ) : guide ? (
-                <>
-                  <h2>
-                    {guide.name} <span style={{ color: 'var(--ivory-3)', fontWeight: 500 }}>{guide.native}</span>
-                  </h2>
-                  <p>{guide.summary}</p>
-                  <ul class="facts">
-                    {guide.facts.map((f, i) => (
-                      <li key={i}>
-                        <RichText text={f} />
-                      </li>
-                    ))}
-                  </ul>
-                  {guide.sections.map((s) => (
-                    <Section key={s.id} sec={s} />
-                  ))}
-                  <h3>Scoring</h3>
-                  {guide.scoring.map((g, i) => (
-                    <Scoring key={i} group={g} />
-                  ))}
-                  <h3>Choices this table makes</h3>
-                  <ul class="facts">
-                    {guide.houseRules.map((h, i) => (
-                      <li key={i}>
-                        <RichText text={h} />
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-            </article>
-          </div>
+              </div>
+            ))}
+          </nav>
+          <article ref={article} tabIndex={0} aria-label={chapter.name}>
+            <div class="book-banner">
+              <div>
+                <small>{guide ? 'Regional rules' : chapter.native}</small>
+                <h2>{chapter.name}</h2>
+              </div>
+              <span aria-hidden="true"><TileString notation={chapter.art} /></span>
+            </div>
+            {term && <div class="search-note" role="status">
+              {empty ? 'No matches in this chapter.' : `Showing matches in ${chapter.name}`}
+              <button class="btn quiet small" onClick={() => setQuery('')}>Clear search</button>
+            </div>}
+            {term && scoring}
+            {overview && <p>{guide.summary}</p>}
+            {!!facts?.length && <ul class="facts">{facts.map((f) => <li key={f}><RichText text={f} /></li>)}</ul>}
+            {visible.map((sec) => <Section key={sec.id} sec={sec} />)}
+            {!term && scoring}
+            {!!house?.length && <section id="house">
+              <h3>House rules</h3>
+              <ul class="facts">{house.map((h) => <li key={h}><RichText text={h} /></li>)}</ul>
+            </section>}
+            {!!sources.length && <section id="sources">
+              <h3>Further reading</h3>
+              <ul class="facts">{sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></li>)}</ul>
+            </section>}
+          </article>
         </div>
       </div>
     </div>

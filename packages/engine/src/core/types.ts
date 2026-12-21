@@ -126,6 +126,8 @@ export interface WinEvaluation {
   items: ScoreItem[];
   /** Headline numbers, variant-specific (e.g. { han: 3, fu: 40 }). */
   summary: Record<string, number>;
+  /** Riichi minipoints for the selected reading, before rounding. */
+  fuDetails?: { name: string; value: number }[];
   /** Short title such as "Mangan", "Limit", "3 faan". */
   title: string;
   /** Payment basis consumed by the variant's settlement. */

@@ -3,6 +3,7 @@ import { INSTANT_PACING } from '@mahjong/host';
 import type { GameUpdate } from '@mahjong/protocol';
 import { kindOf, parseKinds, type Action } from '@mahjong/engine';
 import { LESSONS, TRACKS } from '../src/tutorial/lessons.ts';
+import { explainWin, patternDescription } from '../src/rules/scoring.ts';
 import { accepts, PausableScheduler, restrict, TutorialMatch } from '../src/tutorial/runner.ts';
 import { FakeClock, playLesson } from './drive.ts';
 
@@ -21,6 +22,15 @@ describe('lessons', () => {
       // the player won the hand
       expect(r.log.some((l) => l.includes('WIN by You'))).toBe(true);
       expect(r.log.some((l) => l.includes('WIN by') && !l.includes('WIN by You'))).toBe(false);
+      // Bloody battle freezes before handEnd, but must still have an explainable score.
+      expect(r.win?.seat).toBe(0);
+      const { config, dealer = 0 } = lesson;
+      for (const item of r.win!.evaluation.items) expect(patternDescription(config.variant, item)).toBeTruthy();
+      const explanation = explainWin({ config, variant: config.variant, dealer }, r.win!).join(' ');
+      expect(explanation).toContain(r.win!.evaluation.basePoints.toLocaleString('en-US'));
+      expect(explanation).not.toMatch(/undefined|NaN/);
+      if (lesson.id === 'sichuan-1') expect(explanation).toContain('plus 10 for the self-draw');
+      if (lesson.id === 'riichi-2') expect(explanation).toContain('26 rounded up');
     });
   }
 

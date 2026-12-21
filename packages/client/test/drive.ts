@@ -5,7 +5,7 @@
  */
 import { INSTANT_PACING, type Scheduler } from '@mahjong/host';
 import type { GameUpdate } from '@mahjong/protocol';
-import { kindOf, type GameEvent, type TileId } from '@mahjong/engine';
+import { kindOf, type GameEvent, type TileId, type WinRecord } from '@mahjong/engine';
 import { TutorialMatch } from '../src/tutorial/runner.ts';
 import { solve } from '../src/tutorial/solve.ts';
 import type { Lesson } from '../src/tutorial/types.ts';
@@ -73,6 +73,7 @@ function describe(e: GameEvent): string | null {
 
 export interface Run {
   complete: boolean;
+  win: WinRecord | null;
   strays: number;
   log: string[];
   beatsSeen: number;
@@ -139,7 +140,7 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
   }
   await flush();
   m.close();
-  return { complete: m.complete.value, strays: m.strays, log, beatsSeen, ...(error ? { error } : {}) };
+  return { complete: m.complete.value, win: m.win, strays: m.strays, log, beatsSeen, ...(error ? { error } : {}) };
 }
 
 if (import.meta.main) {

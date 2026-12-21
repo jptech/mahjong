@@ -312,7 +312,7 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
     ],
-    done: 'Mixed One Suit, a dragon pung, your own flower and season, the self-draw and a win on a bonus tile’s replacement. Each faan doubles the payment, up to the table’s limit.',
+    done: 'Your flower and season both matched your seat. Drawing the winning tile as a replacement earned another faan on top of the self-draw.',
   },
 
   // ───────────────────────────── sichuan ─────────────────────────────

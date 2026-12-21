@@ -46,6 +46,10 @@ function score(spec: HandSpec) {
 function check(spec: HandSpec, want: Want) {
   const r = score(spec);
   const keys = r.items.map((i) => i.key);
+  if (r.summary.fu !== undefined) {
+    const subtotal = r.fuDetails!.reduce((n, part) => n + part.value, 0);
+    expect(keys.includes('chiitoitsu') ? subtotal : Math.ceil(subtotal / 10) * 10).toBe(r.summary.fu);
+  }
   const got: Record<string, unknown> = { valid: r.valid };
   const exp: Record<string, unknown> = { valid: true };
   if (want.han !== undefined) (got.han = r.summary.han), (exp.han = want.han);
@@ -82,6 +86,16 @@ const OPEN_NOYAKU = { hand: '678p456s23s99p', win: '1s', melds: ['chi:234m'] };
 // ───────────────────────────── 1-han yaku ─────────────────────────────
 
 describe('1-han yaku', () => {
+  test('the result explains the 32 fu before rounding a closed inside wait to 40', () => {
+    const hand = score({ ...KANCHAN, ...NON_DEALER, riichi: true });
+    expect(hand.fuDetails).toEqual([
+      { name: 'Base', value: 20 },
+      { name: 'Closed discard win', value: 10 },
+      { name: 'Inside wait', value: 2 },
+    ]);
+    expect(hand.summary.fu).toBe(40);
+  });
+
   test('riichi alone, closed ron kanchan: 20+10+2 = 32 → 40 fu, 1 han 40 fu = 1300', () => {
     check({ ...KANCHAN, ...NON_DEALER, riichi: true }, { han: 1, fu: 40, value: 1300, has: ['riichi'], not: ['pinfu', 'tanyao'] });
   });

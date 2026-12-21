@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getVariant, kindOf, type HandResult, type Meld, type PlayerView, type WinRecord } from '@mahjong/engine';
+import { doraFromIndicator, getVariant, kindOf, type Transfer, type HandResult, type Meld, type PlayerView, type WinRecord } from '@mahjong/engine';
 import type { GameSession } from '../../state/session.ts';
 import { seatName } from '../../state/session.ts';
 import { portrait } from '../art.ts';
-import { Tile } from '../Tile.tsx';
+import { go, returnTo, rulesPage, screen } from '../../state/app.ts';
+import { settings } from '../../state/settings.ts';
+import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
+import { RichText, Tile } from '../Tile.tsx';
 import { LessonDone } from './Coach.tsx';
 
 const ABORT_TEXT: Record<string, string> = {
@@ -28,6 +31,16 @@ function MeldTiles({ m, redFives, owner }: { m: Meld; redFives: boolean; owner: 
           side={m.called === t && rel >= 0}
         />
       ))}
+    </span>
+  );
+}
+
+function Indicator({ id, redFives }: { id: number; redFives: boolean }) {
+  return (
+    <span class="tiles">
+      <Tile id={id} size={22} redFives={redFives} />
+      <span aria-label="indicates">→</span>
+      <Tile kind={doraFromIndicator(kindOf(id))} size={22} />
     </span>
   );
 }
@@ -59,22 +72,12 @@ function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
       </span>
       {w.doraIndicators.length ? (
         <div class="result-dora">
-          <span>Dora indicators</span>
-          <span class="tiles">
-            {w.doraIndicators.map((t) => (
-              <Tile key={t} id={t} size={24} redFives={redFives} />
-            ))}
-          </span>
-          {w.uraIndicators.length ? (
-            <>
-              <span class="ura">Ura dora indicators</span>
-              <span class="tiles">
-                {w.uraIndicators.map((t) => (
-                  <Tile key={t} id={t} size={24} redFives={redFives} />
-                ))}
-              </span>
-            </>
-          ) : null}
+          {[w.doraIndicators, w.uraIndicators].map((ids, i) => ids.length > 0 && (
+            <span class="tiles" key={i}>
+              {i === 0 ? 'Indicator → Dora' : 'Hidden → Ura dora'}
+              {ids.map((id) => <Indicator key={id} id={id} redFives={redFives} />)}
+            </span>
+          ))}
         </div>
       ) : null}
     </div>
@@ -83,16 +86,39 @@ function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
 
 function itemValue(value: number, unit: string, limit?: boolean): string {
   if (unit === '×') return value > 1 ? `Yakuman ×${value}` : 'Yakuman';
+  if (unit === 'flowers' && value === 1) return '1 flower';
   if (limit && unit === 'pts') return 'Limit';
   if (limit) return `${value} ${unit} (limit)`;
   return `${value} ${unit}`;
 }
 
+const reasons: Record<string, string> = {
+  tsumo: 'Self-draw', ron: 'Discard', 'self-drawn': 'Self-draw', discard: 'Discard', share: 'Shared payment',
+  pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
+  'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
+  'not ready': 'Not ready', 'kong refund': 'Kong refund',
+};
+
+function Transfers({ s, transfers, draw }: { s: GameSession; transfers: Transfer[]; draw?: boolean }) {
+  const name = (seat: Transfer['from']) => seat === 'pot' ? 'Table' : seatName(s, seat);
+  return (
+    <ul class="score-lines">
+      {transfers.map((t, i) => (
+        <li key={i}>
+          <span>{name(t.from)}{draw && ` → ${name(t.to)}`} <small>{reasons[t.reason] ?? t.reason}</small></span>
+          <b class="num">{points(t.amount)}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRecord }) {
   const v = getVariant(view.variant);
   const redFives = v.coreRules(view.config.opts).redFives;
+  const [expanded, setExpanded] = useState(!!s.tutorial || settings.value.coach);
   const gained = w.transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
-  const how = w.tsumo ? 'Self-drawn' : `On ${seatName(s, w.from!)}'s discard`;
+  const how = w.tsumo ? 'Self-drawn' : w.from === view.seat ? 'On your discard' : `On ${seatName(s, w.from!)}’s discard`;
   const fu = w.evaluation.summary['fu'];
   const han = w.evaluation.summary['han'];
   return (
@@ -103,28 +129,44 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
           <h2>{seatName(s, w.seat) === 'You' ? 'You win' : `${seatName(s, w.seat)} wins`}</h2>
           <p>
             {how}
-            {view.variant === 'riichi' && han !== undefined && fu !== undefined && !w.evaluation.items.some((i) => i.unit === '×') ? `, ${han} han ${fu} fu` : ''}
+            {view.variant === 'riichi' && han !== undefined && fu !== undefined && !w.evaluation.title.includes('han') ? ` · ${han} han ${fu} fu` : ''}
           </p>
         </div>
         <div class="value">
-          <b class="num">{gained.toLocaleString('en-US')}</b>
+          <b class="num">+{points(gained)}</b>
           <small>{w.evaluation.title}</small>
         </div>
       </div>
       <WinHand w={w} redFives={redFives} />
-      <dl class="yaku">
-        {w.evaluation.items.map((it) => (
-          <>
-            <dt key={`${it.key}-t`}>
-              <span>{it.name}</span>
-              {it.native ? <span class="native">{it.native}</span> : null}
-            </dt>
-            <dd key={`${it.key}-d`} class="num">
-              {itemValue(it.value, it.unit, it.limit)}
-            </dd>
-          </>
-        ))}
-      </dl>
+      <div class="score-guide">
+        <button class="score-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <span>How this hand scored</span>
+          <small>{expanded ? 'Hide details' : 'Show details'} <span aria-hidden="true">{expanded ? '−' : '+'}</span></small>
+        </button>
+        <div class={expanded ? 'score-columns' : ''}>
+          <ul class="score-lines patterns">
+            {w.evaluation.items.map((it) => {
+              const description = expanded && patternDescription(view.variant, it);
+              return (
+                <li key={it.key}>
+                  <span>{it.name} <small>{it.native}</small></span>
+                  <b class="num">{itemValue(it.value, it.unit, it.limit)}</b>
+                  {description && <p><RichText text={description} size={16} /></p>}
+                </li>
+              );
+            })}
+            {!w.evaluation.items.length && <li>Complete hand <b>0 faan</b></li>}
+          </ul>
+          {expanded && (
+            <div class="score-math">
+              {explainWin(view, w).map((line) => <p key={line}>{line}</p>)}
+              <h3>{w.seat === view.seat ? 'Payments to you' : `Payments to ${seatName(s, w.seat)}`}</h3>
+              <Transfers s={s} transfers={w.transfers} />
+              <div class="score-sum">Total received <b class="num">+{points(gained)}</b></div>
+            </div>
+          )}
+        </div>
+      </div>
     </>
   );
 }
@@ -153,6 +195,7 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
   const o = s.options.value;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (screen.value !== 'game' || e.target instanceof HTMLButtonElement) return;
       if ((e.key === 'Enter' || e.key === ' ') && s.options.value?.kind === 'continue') {
         e.preventDefault();
         s.act({ type: 'continue' });
@@ -163,21 +206,22 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
   }, [s]);
   if (o?.kind !== 'continue') return <span class="note">Waiting for the other players…</span>;
   return (
-    <button class="btn primary" autoFocus onClick={() => s.act({ type: 'continue' })}>
+    <button class="btn primary" onClick={() => s.act({ type: 'continue' })}>
       {label}
     </button>
   );
 }
 
 export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView }) {
-  const result = view.lastResult;
+  const result = view.phase === 'handEnd' ? view.lastResult : null;
+  const lessonWin = s.tutorial?.complete.value ? s.tutorial.win : null;
   const [tab, setTab] = useState(0);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     setTab(0);
     setHidden(false);
-  }, [result]);
-  if (!result || !s.showResult.value || view.phase !== 'handEnd') return null;
+  }, [result, s]);
+  if (!s.showResult.value || (!result && !lessonWin)) return null;
   if (hidden) {
     return (
       <div class="banner plaque" style={{ top: 'auto', bottom: '24px' }}>
@@ -187,31 +231,34 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
       </div>
     );
   }
-  const wins = result.wins;
+  const wins = result?.wins ?? (lessonWin ? [lessonWin] : []);
   const w = wins[Math.min(tab, wins.length - 1)];
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Hand result">
       <div class="result plaque">
-        {result.kind === 'win' && w ? (
+        {w && (
           <>
             {wins.length > 1 ? (
               <div class="result-tabs segmented" role="tablist">
                 {wins.map((x, i) => (
-                  <button key={i} role="tab" aria-pressed={i === tab} onClick={() => setTab(i)}>
+                  <button key={i} role="tab" aria-selected={i === tab} onClick={() => setTab(i)}>
                     {seatName(s, x.seat)}
                   </button>
                 ))}
               </div>
             ) : null}
-            <WinDetail s={s} view={view} w={w} />
+            <WinDetail key={w.seat} s={s} view={view} w={w} />
           </>
-        ) : (
+        )}
+        {result && result.kind !== 'win' && (
           <div class="result-head">
             <div>
               <h2>{result.kind === 'abortive' ? 'Hand abandoned' : 'Exhaustive draw'}</h2>
               <p>
                 {result.kind === 'abortive'
                   ? ABORT_TEXT[result.abortive ?? ''] ?? 'The hand ends without a winner.'
+                  : view.variant === 'hk' || view.variant === 'shanghai'
+                    ? 'The wall ran out. No points change hands.'
                   : result.tenpai.length
                     ? `Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
                     : 'Nobody was ready.'}
@@ -219,16 +266,35 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
             </div>
           </div>
         )}
-        {result.notes.length ? (
+        {result?.notes.length ? (
           <ul style={{ margin: 0, paddingLeft: '1.1rem', color: 'var(--ivory-2)' }}>
             {result.notes.map((n, i) => (
               <li key={i}>{n.seat !== null ? `${seatName(s, n.seat)}: ${n.text}` : n.text}</li>
             ))}
           </ul>
         ) : null}
-        <Payments s={s} view={view} result={result} />
+        {result && result.transfers.length > 0 && (
+          <div class="score-math">
+            <h3>Draw payments</h3>
+            {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
+            <Transfers s={s} transfers={result.transfers} draw />
+          </div>
+        )}
+        {result && (
+          <div class="hand-net">
+            <h3>Scores after the hand</h3>
+            {view.variant === 'riichi' && view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs 1,000 points. The hand totals below include that cost.</p>}
+            {view.variant === 'sichuan' && <p>Net changes include every win, kong payment and penalty this hand.</p>}
+            <Payments s={s} view={view} result={result} />
+          </div>
+        )}
         <div class="result-foot">
-          <span class="note">{result.dealerRepeats ? 'The dealer keeps the deal.' : ''}</span>
+          <span class="note">{result?.dealerRepeats ? 'The dealer keeps the deal.' : ''}</span>
+          <button class="btn quiet small" onClick={() => {
+            rulesPage.value = view.variant;
+            returnTo.value = 'game';
+            go('rules');
+          }}>Rule book</button>
           <button class="btn quiet small" onClick={() => setHidden(true)}>
             View table
           </button>

@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { screen, settingsOpen } from '../../state/app.ts';
 import { decide, persona, seenCounts } from '@mahjong/ai';
 import { getVariant, isRedId, kindOf, type Action, type ClaimOptions, type PlayerView, type TurnOptions } from '@mahjong/engine';
 import type { GameSession } from '../../state/session.ts';
@@ -76,6 +77,7 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (screen.value !== 'game' || settingsOpen.value) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
       const a = actions.find((x) => x.kbd === key);

@@ -60,6 +60,7 @@ interface Scored {
   items: ScoreItem[];
   han: number;
   fu: number;
+  fuDetails?: { name: string; value: number }[];
   yakuman: number;
   /** yakuman multiple attributable to a liable player */
   pao: { seat: Seat; mult: number } | null;
@@ -162,9 +163,14 @@ function scoreRegular(game: GameState, ctx: WinContext, r: Reading): Scored {
   if (prof.allYaochu) add('honroutou', 'All Terminals and Honors', '混老頭', 2);
 
   let fu = 0;
+  const fuDetails: { name: string; value: number }[] = [];
+  const addFu = (name: string, value: number) => {
+    fuDetails.push({ name, value });
+    fu += value;
+  };
   if (r.form === 'sevenPairs') {
     add('chiitoitsu', 'Seven Pairs', '七対子', 2);
-    fu = 25;
+    addFu('Seven pairs', 25);
   } else if (r.form === 'standard') {
     const sets = r.sets;
     const runs = sets.filter((s) => s.type === 'run');
@@ -227,21 +233,25 @@ function scoreRegular(game: GameState, ctx: WinContext, r: Reading): Scored {
     if (setLikes.filter((s) => isDragon(s.kind)).length === 2 && isDragon(r.pair)) add('shousangen', 'Little Three Dragons', '小三元', 2);
 
     // fu
-    if (pinfu && ctx.tsumo) fu = 20;
+    if (pinfu && ctx.tsumo) addFu('Pinfu self-draw', 20);
     else {
-      fu = 20;
-      if (closed && !ctx.tsumo) fu += 10;
-      if (ctx.tsumo) fu += 2;
+      addFu('Base', 20);
+      if (closed && !ctx.tsumo) addFu('Closed discard win', 10);
+      if (ctx.tsumo) addFu('Self-draw', 2);
       for (const s of setLikes) {
         let f = 2;
         if (isYaochu(s.kind)) f *= 2;
         if (!s.open) f *= 2;
         if (s.type === 'kan') f *= 4;
-        fu += f;
+        const group = s.type === 'kan' ? 'kan' : 'triplet';
+        const tiles = isHonor(s.kind) ? 'honor' : isYaochu(s.kind) ? 'terminal' : 'simple';
+        addFu(`${s.open ? 'Open' : 'Concealed'} ${tiles} ${group}`, f);
       }
-      fu += pairFu;
-      if (r.wait === 'kanchan' || r.wait === 'penchan' || r.wait === 'tanki') fu += 2;
-      if (!closed && fu === 20) fu = 30;
+      if (pairFu) addFu('Value pair', pairFu);
+      if (r.wait === 'kanchan') addFu('Inside wait', 2);
+      if (r.wait === 'penchan') addFu('Edge wait', 2);
+      if (r.wait === 'tanki') addFu('Pair wait', 2);
+      if (!closed && fu === 20) addFu('Open hand minimum', 10);
       fu = Math.ceil(fu / 10) * 10;
     }
   }
@@ -261,7 +271,7 @@ function scoreRegular(game: GameState, ctx: WinContext, r: Reading): Scored {
     }
   }
   const han = items.reduce((a, b) => a + b.value, 0);
-  return { items, han, fu, yakuman: 0, pao: null };
+  return { items, han, fu, fuDetails, yakuman: 0, pao: null };
 }
 
 const LIMITS: [number, string][] = [
@@ -323,6 +333,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     valid,
     ...(valid ? {} : { invalidReason: 'No yaku' }),
     items: b.s.items,
+    ...(b.s.fuDetails ? { fuDetails: b.s.fuDetails } : {}),
     summary: b.s.yakuman ? { yakuman: b.s.yakuman } : b.s.fixedLimit ? { han: b.s.han } : { han: b.s.han, fu: b.s.fu },
     title: b.title,
     basePoints: b.base,

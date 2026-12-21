@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { getVariant, type PlayerView } from '@mahjong/engine';
 import { persona } from '@mahjong/ai';
 import { Stage } from '../../scene/stage.ts';
-import { atlas, go, online, returnTo, rulesPage, session, settingsOpen } from '../../state/app.ts';
+import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
@@ -117,7 +117,10 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
         {s.tutorial ? 'Leave the lesson' : s.transport.kind === 'online' ? 'Leave the table' : 'Save and leave'}
       </button>
       {s.transport.kind === 'local' ? (
-        <button class="btn quiet" role="menuitem" aria-pressed={settings.value.coach} onClick={() => updateSettings({ coach: !settings.value.coach })}>
+        <button class="btn quiet" role="menuitem" aria-pressed={settings.value.coach} onClick={() => {
+          onClose();
+          updateSettings({ coach: !settings.value.coach });
+        }}>
           {settings.value.coach ? 'Turn the coach off' : 'Turn the coach on'}
         </button>
       ) : null}
@@ -163,8 +166,9 @@ export function Game() {
 
   // keyboard: move through your tiles with ←/→, discard with Enter
   useEffect(() => {
-    if (!s) return;
+    if (!s || menu) return;
     const onKey = (e: KeyboardEvent) => {
+      if (screen.value !== 'game' || settingsOpen.value || e.target instanceof HTMLButtonElement) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       const v = s.view.value;
       const opt = s.options.value;
@@ -186,7 +190,7 @@ export function Game() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [s, focus]);
+  }, [s, focus, menu]);
   useEffect(() => setFocus(-1), [o]);
 
   if (!s) return null;
@@ -227,7 +231,7 @@ export function Game() {
           <Plates s={s} view={view} />
           <Prompts s={s} view={view} />
           <ActionBar s={s} view={view} />
-          <Coach s={s} />
+          {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />
           <ResultOverlay s={s} view={view} />
