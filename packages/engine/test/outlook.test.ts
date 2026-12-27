@@ -11,6 +11,45 @@ function viewOf(config: RulesetConfig, hand: string, draw = '1z'): PlayerView {
 }
 const kinds = (s: string) => parseKinds(s);
 
+for (const variant of ['riichi', 'sanma'] as const) {
+  test(`${variant}: a plain five indicator can make the red five the only possible draw`, () => {
+    const config = { variant, opts: {} };
+    const wall = stackWall(config, {
+      hands: ['55p123p234s678s22z'], dora: '5p', draws: variant === 'sanma' ? '1z9s8s0p' : '1z9s8s7s0p',
+    });
+    const g = Game.create(config, 'red wait', { walls: [wall] });
+    g.start();
+    const v = projectView(g, 0);
+    const five = waitOutlook(v, v.hand).find(w => w.kind === kinds('5p')[0])!;
+    expect(five.tsumo?.summary).toEqual({ han: 2, fu: 30 });
+    expect(five.ron).toBeNull(); // The red bonus alone cannot supply a yaku.
+    for (const { seat } of v.players) {
+      g.act(seat, { type: 'discard', tile: g.hand.players[seat]!.drawn! });
+      for (const d of g.decisions()) if (d.options.kind === 'claim') g.act(d.seat, { type: 'pass' });
+    }
+    g.act(0, { type: 'tsumo' });
+    expect(g.hand.wins[0]!.evaluation.summary).toEqual(five.tsumo!.summary);
+  });
+}
+
+test('a proposed discard, pond or meld can account for the last plain five', () => {
+  const config = { variant: 'riichi', opts: {} } as const;
+  const wall = stackWall(config, { hands: ['46p123s678s999p22z'], draws: '5p', dora: '1m' });
+  const g = Game.create(config, 'public fives', { walls: [wall] });
+  g.start();
+  const v = projectView(g, 0);
+  const five = () => waitOutlook(v, v.hand).find(w => w.kind === kinds('5p')[0])!.tsumo!;
+  expect(five().summary.han).toBe(1); // A plain five might still arrive.
+  const opponent = v.players[1]!;
+  const used = new Set([...v.hand, v.drawn!]);
+  opponent.melds.push({ type: 'chi', tiles: parseTiles('345p', used) });
+  opponent.discards.push({ tile: parseTiles('5p', used)[0]!, claimed: false, riichi: false, tsumogiri: true, seq: 0 });
+  expect(five().summary.han).toBe(2);
+  // Even an exhausted wait matters for furiten. Keep the shape and a plain estimate.
+  opponent.discards.push({ tile: parseTiles('0p')[0]!, claimed: false, riichi: false, tsumogiri: true, seq: 1 });
+  expect(five().summary.han).toBe(1);
+});
+
 describe('riichi', () => {
   const config: RulesetConfig = { variant: 'riichi', opts: {} };
   test('a closed hand with no yaku can only self-draw, until it declares riichi', () => {
@@ -21,7 +60,15 @@ describe('riichi', () => {
     expect(w.every((x) => x.ron === null && x.tsumo !== null)).toBe(true);
     const r = waitOutlook(v, v.hand, { riichi: true });
     expect(r.every((x) => x.ron !== null)).toBe(true);
-    expect(r[0]!.ron!.items.map((i) => i.key)).toContain('riichi');
+    expect(r[0]!.ron!.items.map((i) => i.key)).toContain('double_riichi');
+
+    // An earlier call removes the double even before this player's first discard.
+    v.players[1]!.melds = [{ type: 'ankan', tiles: parseTiles('5555z') }];
+    const interrupted = waitOutlook(v, v.hand, { riichi: true });
+    expect(interrupted[0]!.ron!.items.map((i) => i.key)).toContain('riichi');
+    // A subsequent call cannot remove an already accepted Double Riichi.
+    v.players[0]!.riichi = { double: true, accepted: true, discardIndex: 0 };
+    expect(waitOutlook(v, v.hand)[0]!.ron!.items.map((i) => i.key)).toContain('double_riichi');
   });
 
   test('an open hand with no yaku cannot win at all, and says why', () => {

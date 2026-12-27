@@ -8,6 +8,8 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import {
   getVariant,
+  isSeasonKind,
+  isJoker,
   kindOf,
   type Action,
   type GameEvent,
@@ -17,6 +19,7 @@ import {
   type WinRecord,
 } from '@mahjong/engine';
 import type { DeadlineInfo, GameUpdate } from '@mahjong/protocol';
+import { realScheduler, type Scheduler } from '@mahjong/host';
 import type { MatchTransport } from '../net/transport.ts';
 import type { TutorialMatch } from '../tutorial/runner.ts';
 import { advise, type Advice } from '../tutorial/coach.ts';
@@ -70,6 +73,9 @@ const WIN_HOLD = [1500, 1800, 2200, 2700] as const;
 const DRAW_HOLD = 900;
 /** A beat before the table makes a move for you, so you see the tile it is about (ms). */
 const AUTO_BEAT = 420;
+type SessionStage = Pick<Stage, 'update' | 'setInteraction'>;
+const asSnapshot = (u: GameUpdate): GameUpdate => ({ ...u, events: [], snapshot: true });
+const startsHand = (u: GameUpdate) => u.events.some(e => e.type === 'handStart');
 
 export class GameSession {
   readonly transport: MatchTransport;
@@ -95,27 +101,25 @@ export class GameSession {
   readonly connection = signal<'ok' | 'reconnecting' | 'lost'>('ok');
   readonly options = computed(() => (this.decisionId.value ? (this.view.value?.options ?? null) : null));
 
-  private stage: Stage | null = null;
+  private stage: SessionStage | null = null;
   private queue: GameUpdate[] = [];
-  private busyUntil = 0;
-  private updateNumber = 0;
-  /** Counts hands begun (and snapshots), so a late timer can tell its hand is over. */
-  private handSerial = 0;
-  private displayedUpdate = 0;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private animating = false;
+  private timers = new Set<unknown>();
+  private resultPending = false;
   private unsub: (() => void) | null = null;
   private latest: GameUpdate | null = null;
   private closed = false;
   /** The last decision answered automatically: if the host refuses it, the player decides. */
   private autoTried: string | null = null;
 
-  constructor(transport: MatchTransport, seats: SeatDisplay[]) {
+  constructor(transport: MatchTransport, seats: SeatDisplay[], private clock: Scheduler = realScheduler) {
     this.transport = transport;
     this.seats.value = seats;
     this.unsub = transport.subscribe((u) => this.receive(u));
     // a lesson step, or the coach's suggestion, changes what the table points at
     const t = this.tutorial;
     this.unguide = effect(() => {
+      if (settings.value.reducedMotion && (this.animating || this.resultPending) && this.latest) this.receive(asSnapshot(this.latest));
       void t?.guide.value;
       void this.advice.value;
       this.syncInteraction();
@@ -137,126 +141,169 @@ export class GameSession {
 
   private unguide: (() => void) | null = null;
 
-  attach(stage: Stage): void {
+  attach(stage: SessionStage): void {
     this.stage = stage;
-    // catch up instantly with the newest state
-    if (this.latest) {
-      this.queue = [];
-      this.apply({ ...this.latest, snapshot: true, events: [] });
-    }
+    // Local games and lessons can deliver the deal before the first canvas mounts.
+    if (this.latest) this.receive(startsHand(this.latest) ? this.latest : asSnapshot(this.latest));
   }
 
   detach(): void {
     this.stage = null;
+    this.queue = [];
+    this.cancelTimeline();
+    this.decisionId.value = null;
+    this.deadline.value = null;
+    this.hover.value = null;
+    if (this.latest) this.latest = asSnapshot(this.latest);
   }
 
   close(): void {
     this.closed = true;
     this.unguide?.();
-    if (this.timer) clearTimeout(this.timer);
+    this.detach();
     this.unsub?.();
     this.transport.close();
   }
 
   // ───────────────────────────── update pipeline ─────────────────────────────
 
+  /** Cues, prompts and automatic actions all belong to the same cancellable timeline. */
+  private schedule(fn: () => void, ms = 0): void {
+    const handle = this.clock.setTimeout(() => {
+      if (this.timers.delete(handle) && !this.closed) fn();
+    }, Math.ceil(ms));
+    this.timers.add(handle);
+  }
+
+  private cancelTimeline(): void {
+    for (const handle of this.timers) this.clock.clearTimeout(handle);
+    this.timers.clear();
+    this.animating = false;
+    this.resultPending = false;
+  }
+
   private receive(u: GameUpdate): void {
     if (this.closed) return;
+    // A reconnect snapshot can restart the sequence. Lessons can redisplay the same step.
+    if (!u.snapshot && this.latest && u.seq < this.latest.seq) return;
+    // Several seats acknowledging the same phase need only one redraw. Keep
+    // the preceding deal, win or exchange and its animation intact.
+    if (!u.events.length && this.queue.at(-1)?.events.length === 0) this.queue.pop();
+    // A snapshot or a backlog after a sleeping tab must supersede even the
+    // update currently animating. Jump to the newest view in one step.
+    if (this.queue.length >= 3) u = asSnapshot(u);
     this.latest = u;
-    if (u.snapshot) this.queue = [];
+    if (!this.stage) return;
+    if (u.snapshot) {
+      this.queue = [];
+      this.cancelTimeline();
+    }
+    if (this.decisionId.value && this.decisionId.value !== u.decisionId) {
+      batch(() => {
+        this.decisionId.value = null;
+        this.deadline.value = null;
+        this.riichiMode.value = false;
+        this.selected.value = new Set();
+      });
+    }
     this.queue.push(u);
     this.pump();
   }
 
   private pump(): void {
-    if (this.timer || !this.queue.length) return;
-    const wait = this.busyUntil - performance.now();
-    if (wait > 0 && this.queue.length < 4) {
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.pump();
-      }, wait);
-      return;
-    }
+    if (!this.stage || this.animating || !this.queue.length) return;
     const u = this.queue.shift()!;
-    // fall behind (e.g. tab was hidden): skip animation
-    this.apply(this.queue.length >= 4 ? { ...u, snapshot: true } : u);
-    this.pump();
+    const snapshot = !!u.snapshot;
+    if (startsHand(u) || snapshot) {
+      if (!snapshot) this.cancelTimeline();
+      batch(() => {
+        this.handWins.value = snapshot ? (u.view.lastResult?.wins ?? []) : [];
+        this.showResult.value = false;
+        this.selected.value = new Set();
+        this.riichiMode.value = false;
+        this.decisionId.value = null;
+        this.deadline.value = null;
+        this.hover.value = null;
+        this.notices.value = [];
+        this.stamps.value = [];
+        this.announcement.value = '';
+        if (this.autos.value.discard && (!snapshot || u.view.handsPlayed !== this.view.value?.handsPlayed)) {
+          this.autos.value = { ...this.autos.value, discard: false };
+        }
+      });
+    }
+    const { duration, cues } = this.stage.update(u.view, snapshot ? [] : u.events, snapshot);
+    const instant = snapshot || settings.value.reducedMotion;
+    if (!snapshot) for (const c of cues) {
+      const fire = () => this.cue(c.event, u.view);
+      if (!instant && c.at > 0) this.schedule(fire, c.at);
+      else fire();
+    }
+    if (!instant && duration > 0) {
+      this.animating = true;
+      this.schedule(() => {
+        this.animating = false;
+        this.commit(u);
+        this.pump();
+      }, duration);
+    } else {
+      this.commit(u);
+      this.pump();
+    }
   }
 
-  private apply(u: GameUpdate): void {
+  private commit(u: GameUpdate): void {
     const snapshot = !!u.snapshot;
-    if (u.events.some((e) => e.type === 'handStart') || snapshot) {
-      this.handWins.value = snapshot ? (u.view.phase === 'handEnd' ? (u.view.lastResult?.wins ?? []) : []) : [];
-      this.showResult.value = false;
-      this.selected.value = new Set();
-      this.notices.value = [];
-      this.handSerial++;
-      if (!snapshot && this.autos.value.discard) this.autos.value = { ...this.autos.value, discard: false };
-    }
-    let duration = 0;
-    if (this.stage) {
-      const r = this.stage.update(u.view, snapshot ? [] : u.events, snapshot);
-      duration = r.duration;
-      if (!snapshot) for (const c of r.cues) this.cue(c.event, c.at, u.view);
-    }
-    // HUD follows once the important motion has landed (prompts wait for the tiles)
-    const hudDelay = snapshot ? 0 : Math.min(duration, 1100);
-    const update = ++this.updateNumber;
-    const commit = () => {
-      // The next lesson prompt can arrive before a delayed animation callback.
-      // Never let that older callback erase a decision already on screen.
-      if (this.closed || update <= this.displayedUpdate) return;
-      this.displayedUpdate = update;
-      // a call passed on for you never shows its buttons
-      const waved = u.decisionId !== null && this.autoTried !== u.decisionId && this.autoFor(u.view)?.type === 'pass';
-      batch(() => {
-        this.view.value = u.view;
-        this.decisionId.value = waved ? null : u.decisionId;
-        this.deadline.value = u.deadline;
-        if (!u.decisionId) this.riichiMode.value = false;
-        if (u.view.phase === 'gameEnd' || (u.view.phase === 'handEnd' && snapshot)) this.showResult.value = true;
-        if (u.view.options?.kind !== 'exchange' && !settings.value.confirmDiscard) this.selected.value = new Set();
-      });
-      this.syncInteraction();
-      // the result sheet waits for the seal stamp and the revealed hands to be seen
-      const lessonWin = this.tutorial?.complete.value && this.tutorial.win && u.view.players[this.tutorial.win.seat]?.won;
-      if ((u.view.phase === 'handEnd' || lessonWin) && !this.showResult.value) {
-        const hand = this.handSerial;
-        const grade = Math.max(-1, ...(u.view.lastResult?.wins ?? (lessonWin && this.tutorial?.win ? [this.tutorial.win] : [])).map((w) => w.evaluation.grade));
-        const last = u.view.lastResult?.kind;
-        const hold = lessonWin || last === 'win' ? WIN_HOLD[Math.max(0, grade) as 0 | 1 | 2 | 3] : DRAW_HOLD;
-        setTimeout(() => {
-          // with quick play the next hand may already have begun
-          if (this.handSerial !== hand) return;
+    // A timer or lesson may have advanced the decision while the tile was flying.
+    const id = this.latest === u ? u.decisionId : null;
+    // a call passed on for you never shows its buttons
+    const waved = id !== null && this.autoTried !== id && this.autoFor(u.view)?.type === 'pass';
+    batch(() => {
+      this.view.value = u.view;
+      this.decisionId.value = waved ? null : id;
+      this.deadline.value = id ? u.deadline : null;
+      if (!id) this.riichiMode.value = false;
+      if (u.view.phase === 'gameEnd' || (u.view.phase === 'handEnd' && snapshot)) this.showResult.value = true;
+      if (u.view.options?.kind !== 'exchange' && !settings.value.confirmDiscard) this.selected.value = new Set();
+    });
+    this.syncInteraction();
+    // the result sheet waits for the seal stamp and the revealed hands to be seen
+    const lessonWin = this.tutorial?.complete.value && this.tutorial.win && u.view.players[this.tutorial.win.seat]?.won;
+    if ((u.view.phase === 'handEnd' || lessonWin) && !this.showResult.value && !this.resultPending) {
+      const grade = Math.max(-1, ...(u.view.lastResult?.wins ?? (lessonWin && this.tutorial?.win ? [this.tutorial.win] : [])).map((w) => w.evaluation.grade));
+      const last = u.view.lastResult?.kind;
+      const hold = lessonWin || last === 'win' ? WIN_HOLD[Math.max(0, grade) as 0 | 1 | 2 | 3] : DRAW_HOLD;
+      if (snapshot || settings.value.reducedMotion) this.showResult.value = true;
+      else {
+        this.resultPending = true;
+        this.schedule(() => {
+          this.resultPending = false;
           if (this.view.value?.phase === 'handEnd' || lessonWin) this.showResult.value = true;
         }, hold / Math.min(1.6, Math.max(1, settings.value.speed)));
       }
-      if (waved) {
-        this.autoTried = u.decisionId;
-        setTimeout(() => {
-          if (!this.closed) this.transport.submit(u.decisionId!, { type: 'pass' });
-        });
-        return;
-      }
-      if (this.playAuto()) return;
-      if (u.decisionId && u.view.options?.kind === 'turn' && !snapshot) sound.play('turn');
-      if (u.decisionId && (globalThis as { __autoplay?: boolean }).__autoplay) this.autoplay(u);
-    };
-    if (hudDelay > 0) setTimeout(commit, hudDelay);
-    else commit();
-    this.busyUntil = performance.now() + (snapshot ? 0 : Math.min(duration, 1400));
+    }
+    if (!id) return;
+    if (waved) {
+      this.schedule(() => {
+        if (this.latest !== u) return;
+        this.autoTried = id;
+        this.transport.submit(id, { type: 'pass' });
+      });
+      return;
+    }
+    if (this.playAuto()) return;
+    if (u.view.options?.kind === 'turn' && !snapshot) sound.play('turn');
+    if ((globalThis as { __autoplay?: boolean }).__autoplay) this.autoplay(u);
   }
 
-  private cue(e: GameEvent, at: number, view: PlayerView): void {
+  private cue(e: GameEvent, view: PlayerView): void {
     const variant = view.variant;
     const me = view.seat;
-    const later = (fn: () => void) => (at > 0 ? setTimeout(fn, at) : fn());
     switch (e.type) {
       case 'handStart':
-        sound.play('shuffle', at);
-        sound.play('dice', at + 120 / settings.value.speed);
-        later(() => this.say(`${view.handLabel}. ${seatName(this, e.dealer)} deals.`));
+        sound.play('shuffle');
+        this.schedule(() => sound.play('dice'), 120 / settings.value.speed);
+        this.say(`${view.handLabel}. ${e.dealer === me ? 'You deal' : seatName(this, e.dealer) + ' deals'}.`);
         break;
       case 'exchangeDone': {
         if (me === null) break;
@@ -265,10 +312,14 @@ export class GameSession {
         const from = ((me - e.direction + 4) % 4) as Seat;
         if (got.length) {
           const tiles = got.map((t) => kindNotation(kindOf(t))).join(' ');
+          if (getVariant(variant).card) {
+            this.say(`You received ${got.map(t => tileWords(t, view)).join(', ')}.`);
+            break;
+          }
           const text = to === from
             ? `You swapped three tiles with ${seatName(this, to)} and received ${tiles}.`
             : `Your three tiles went to ${seatName(this, to)}. ${seatName(this, from)} passed you ${tiles}.`;
-          later(() => this.notify(text, 'info', 7000));
+          this.notify(text, 'info', 7000);
         }
         break;
       }
@@ -281,64 +332,77 @@ export class GameSession {
         const total = payers.reduce((a, t) => a + t.amount, 0);
         const mine = payers.find((t) => t.from === me);
         const each = payers.length > 1 ? `${payers[0]!.amount} from each player still in` : `${total} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
-        later(() => {
-          if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
-          else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${mine.amount}.`, 'loss');
-          else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
-        });
+        if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
+        else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${mine.amount}.`, 'loss');
+        else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
         break;
       }
       case 'draw':
-        sound.play('draw', at, { pan: this.pan(e.seat, me), soft: e.seat !== me });
+        sound.play('draw', 0, { pan: this.pan(e.seat, me), soft: e.seat !== me });
         break;
-      case 'discard':
-        sound.play('discard', at, { pan: this.pan(e.seat, me), soft: e.seat !== me });
+      case 'discard': {
+        sound.play('discard', 0, { pan: this.pan(e.seat, me), soft: e.seat !== me });
         if (e.riichi) {
-          sound.play('riichi', at);
-          later(() => this.stamp(e.seat, '立直', callWord(variant, 'riichi'), 'riichi'));
+          sound.play('riichi');
+          this.stamp(e.seat, '立直', callWord(variant, 'riichi'), 'riichi');
         }
-        later(() => this.say(`${seatName(this, e.seat)} discards ${tileWords(e.tile, this.view.value)}${e.riichi ? ' and declares riichi' : ''}.`));
-        break;
-      case 'call': {
-        const kind = e.meld.type === 'chi' ? 'chi' : e.meld.type === 'pon' ? 'pon' : 'kan';
-        sound.play('call', at);
-        later(() => {
-          this.stamp(e.seat, kind === 'chi' ? '吃' : kind === 'pon' ? '碰' : '槓', callWord(variant, kind), 'call');
-          this.say(`${seatName(this, e.seat)} calls ${callWord(variant, kind)}.`);
-        });
+        const who = e.seat === me ? 'You discard' : seatName(this, e.seat) + ' discards';
+        const declare = e.seat === me ? ' and declare riichi' : ' and declares riichi';
+        this.say(`${who} ${tileWords(e.tile, view)}${e.riichi ? declare : ''}.`);
         break;
       }
+      case 'call': {
+        if (e.meld.type === 'expose') {
+          sound.play('select');
+          this.stamp(e.seat, String(e.meld.tiles.length), 'Expose', 'call');
+          this.say(`${seatName(this, e.seat)} exposed a group of ${e.meld.tiles.length}.`);
+          break;
+        }
+        const kind = e.meld.type === 'chi' ? 'chi' : e.meld.type === 'pon' ? 'pon' : 'kan';
+        sound.play('call');
+        this.stamp(e.seat, kind === 'chi' ? '吃' : kind === 'pon' ? '碰' : '槓', callWord(variant, kind), 'call');
+        this.say(`${e.seat === me ? 'You call' : seatName(this, e.seat) + ' calls'} ${callWord(variant, kind)}.`);
+        break;
+      }
+      case 'redeem':
+        sound.play('select');
+        this.stamp(e.seat, 'J', 'Joker exchange', 'call');
+        this.say(`${seatName(this, e.seat)} exchanged ${tileWords(e.tile, view)} for a joker.`);
+        break;
+      case 'kita':
+        sound.play('select');
+        this.stamp(e.seat, '北', 'Kita', 'flower');
+        this.say(`${seatName(this, e.seat)} set North aside for a replacement tile.`);
+        break;
       case 'kan':
-        sound.play('call', at);
-        later(() => this.stamp(e.seat, '槓', callWord(variant, 'kan'), 'call'));
+        sound.play('call');
+        this.stamp(e.seat, '槓', callWord(variant, 'kan'), 'call');
         break;
-      case 'flower':
-        sound.play('clack', at);
-        later(() => this.stamp(e.seat, '花', 'Flower', 'flower'));
+      case 'flower': {
+        const season = isSeasonKind(kindOf(e.tile));
+        sound.play('clack');
+        this.stamp(e.seat, season ? '季' : '花', season ? 'Season' : 'Flower', 'flower');
         break;
+      }
       case 'win': {
         const w = e.win;
-        sound.play('slam', at + 430 / settings.value.speed, { pan: this.pan(w.seat, me) });
-        if (w.seat === me) sound.play('win', at + 200, { grade: w.evaluation.grade });
-        else sound.play('lose', at + 200, { grade: w.evaluation.grade });
-        later(() => {
-          const word = w.tsumo ? callWord(variant, 'tsumo') : callWord(variant, 'ron');
-          const glyph = variant === 'riichi' ? (w.tsumo ? '自摸' : '和') : w.tsumo ? '自摸' : '胡';
-          this.stamp(w.seat, glyph, word, 'win', { detail: w.evaluation.title, grade: w.evaluation.grade });
-          this.handWins.value = [...this.handWins.value, w];
-          this.say(`${seatName(this, w.seat)} wins${w.from !== null ? ` on ${seatName(this, w.from)}'s discard` : ' by self-draw'}: ${w.evaluation.title}.`);
-          this.notify(...this.winNotice(w, me, view.phase !== 'handEnd' && view.phase !== 'gameEnd'));
-        });
+        this.schedule(() => sound.play('slam', 0, { pan: this.pan(w.seat, me) }), 430 / settings.value.speed);
+        this.schedule(() => sound.play(w.seat === me ? 'win' : 'lose', 0, { grade: w.evaluation.grade }), 200 / settings.value.speed);
+        const word = w.tsumo ? callWord(variant, 'tsumo') : callWord(variant, 'ron');
+        const glyph = getVariant(variant).coreRules(view.config.opts).riichi ? (w.tsumo ? '自摸' : '和') : w.tsumo ? '自摸' : '胡';
+        this.stamp(w.seat, glyph, word, 'win', { detail: w.evaluation.title, grade: w.evaluation.grade });
+        this.handWins.value = [...this.handWins.value, w];
+        const notice = this.winNotice(w, view);
+        this.say(notice[0]);
+        this.notify(...notice);
         break;
       }
       case 'handEnd':
-        if (e.result.revealed.length) sound.play('reveal', at + 160);
-        later(() => {
-          if (e.result.kind !== 'win') sound.play('end');
-        });
+        if (e.result.revealed.length) this.schedule(() => sound.play('reveal'), 160 / settings.value.speed);
+        if (e.result.kind !== 'win') sound.play('end');
         break;
       case 'gameEnd':
-        sound.play('end', at + 400);
+        this.schedule(() => sound.play('end'), 400 / settings.value.speed);
         break;
       default:
         break;
@@ -347,13 +411,15 @@ export class GameSession {
 
   /** Where a seat's sounds come from, left to right. */
   private pan(seat: Seat, me: Seat | null): number {
+    if (this.seats.value.length === 3) return [0, 0.45, -0.45][(seat - (me ?? 0) + 3) % 3]!;
     return [0, 0.45, 0, -0.45][(seat - (me ?? 0) + 4) % 4]!;
   }
 
   private stamp(seat: Seat, glyph: string, label: string, tone: Stamp['tone'], win?: Pick<Stamp, 'detail' | 'grade'>): void {
     const s: Stamp = { id: stampId++, seat, glyph, label, tone, ...win };
-    this.stamps.value = [...this.stamps.value, s];
-    setTimeout(() => (this.stamps.value = this.stamps.value.filter((x) => x.id !== s.id)), tone === 'win' ? 2200 : 1500);
+    // Replacements and a win can follow a kong before its stamp has faded.
+    this.stamps.value = [...this.stamps.value.filter(x => x.seat !== seat), s];
+    this.schedule(() => (this.stamps.value = this.stamps.value.filter((x) => x.id !== s.id)), tone === 'win' ? 2200 : 1500);
   }
 
   private say(text: string): void {
@@ -364,37 +430,41 @@ export class GameSession {
   private notify(text: string, tone: Notice['tone'], ms = 5200): void {
     const n: Notice = { id: stampId++, text, tone };
     this.notices.value = [...this.notices.value.slice(-2), n];
-    setTimeout(() => (this.notices.value = this.notices.value.filter((x) => x.id !== n.id)), ms);
+    this.schedule(() => (this.notices.value = this.notices.value.filter((x) => x.id !== n.id)), ms);
   }
 
   /** Who won, off whom, and what it meant for the viewer's own points. */
-  private winNotice(w: WinRecord, me: Seat | null, handGoesOn: boolean): [string, Notice['tone'], number] {
+  private winNotice(w: WinRecord, view: PlayerView): [string, Notice['tone'], number] {
+    const me = view.seat;
+    const handGoesOn = view.phase !== 'handEnd' && view.phase !== 'gameEnd';
     const mine = w.seat === me;
-    const how =
-      w.from === null
-        ? 'by self-draw'
-        : w.from === me
-          ? 'on your discard'
-          : `on ${seatName(this, w.from)}’s discard`;
+    let how = 'by self-draw';
+    if (w.from !== null) {
+      const whose = w.from === me ? 'your' : `${seatName(this, w.from)}’s`;
+      how = w.robbedKita ? `on ${whose} North extraction` : w.robbedKong ? `by robbing ${whose} ${callWord(view.variant, 'kan').toLowerCase()}` : `on ${whose} discard`;
+    }
+    // In Classical a player can pay the winner and collect score differences from others.
     const paid = w.transfers.filter((t) => t.from === me).reduce((a, t) => a + t.amount, 0);
     const got = w.transfers.filter((t) => t.to === me).reduce((a, t) => a + t.amount, 0);
+    const net = got - paid;
     const n = (x: number) => x.toLocaleString('en-US');
-    let text = mine ? `You win ${how}: ${w.evaluation.title}.` : `${seatName(this, w.seat)} wins ${how}: ${w.evaluation.title}.`;
-    if (mine && got > 0) text += ` You collect ${n(got)}.`;
-    else if (!mine && paid > 0) text += ` You pay ${n(paid)}.`;
+    let text = `${mine ? 'You win' : seatName(this, w.seat) + ' wins'} ${how} (${w.evaluation.title}).`;
+    if (got && paid) text += net ? ` You ${net > 0 ? 'gain' : 'lose'} ${n(Math.abs(net))} overall.` : ' Your points stay the same.';
+    else if (net > 0) text += ` You collect ${n(net)}.`;
+    else if (net < 0) text += ` You pay ${n(-net)}.`;
     else if (!mine && me !== null) text += ' It costs you nothing.';
     if (handGoesOn) text += mine ? ' The others play on.' : ' The hand plays on.';
-    return [text, mine ? 'gain' : paid > 0 ? 'loss' : 'info', handGoesOn ? 6500 : 4000];
+    return [text, net > 0 ? 'gain' : net < 0 ? 'loss' : 'info', handGoesOn ? 6500 : 4000];
   }
 
   /** Debug / away mode: let the house AI decide for this seat. */
   private autoplay(u: GameUpdate): void {
     const id = u.decisionId;
-    setTimeout(() => {
+    this.schedule(() => {
       if (this.decisionId.value !== id || !u.view.options) return;
       if (u.view.options.kind === 'continue' && (globalThis as { __autoplayHold?: boolean }).__autoplayHold) return;
       void import('@mahjong/ai').then(({ decide, persona }) => {
-        if (this.decisionId.value !== id) return;
+        if (this.closed || this.latest !== u || this.decisionId.value !== id) return;
         this.act(decide(u.view, persona('owl'), Math.random));
       });
     }, 350);
@@ -418,7 +488,7 @@ export class GameSession {
     const id = this.decisionId.value;
     const view = this.view.value;
     if (!id || !view || this.autoTried === id || !this.autoFor(view)) return false;
-    setTimeout(() => {
+    this.schedule(() => {
       // the player may have acted, or turned the switch off, in the meantime
       if (this.closed || this.decisionId.value !== id || this.autoTried === id) return;
       const move = this.autoFor(view);
@@ -433,7 +503,7 @@ export class GameSession {
 
   act(action: Action): void {
     const id = this.decisionId.value;
-    if (!id) return;
+    if (this.closed || !id || this.latest?.decisionId !== id) return;
     this.decisionId.value = null;
     this.riichiMode.value = false;
     this.selected.value = new Set();
@@ -448,7 +518,7 @@ export class GameSession {
     if (!o) return;
     if (o.kind === 'exchange') {
       const only = this.tutorial?.guide.value.exchange;
-      if (only && !only.includes(tile)) {
+      if ((only && !only.includes(tile)) || isJoker(tile) || o.charleston?.stage === 'offer' || o.charleston?.stage === 'vote') {
         sound.play('deny');
         return;
       }
@@ -457,8 +527,8 @@ export class GameSession {
       else {
         // all three must share a suit: start over when switching suits
         const suit = Math.floor(kindOf(tile) / 9);
-        for (const t of sel) if (Math.floor(kindOf(t) / 9) !== suit) sel.delete(t);
-        if (sel.size >= 3) sel.delete(sel.values().next().value!);
+        if (!o.charleston) for (const t of sel) if (Math.floor(kindOf(t) / 9) !== suit) sel.delete(t);
+        if (sel.size >= o.count) sel.delete(sel.values().next().value!);
         sel.add(tile);
       }
       sound.play('select');
@@ -508,8 +578,10 @@ export class GameSession {
       dimmed = new Set(mine.filter((t) => !allowed.has(t)));
     } else if (o?.kind === 'exchange') {
       const only = this.tutorial?.guide.value.exchange;
-      clickable = new Set(mine.filter((t) => t < 108 && (!only || only.includes(t))));
-      if (only) dimmed = new Set(mine.filter((t) => !only.includes(t)));
+      if (o.charleston?.stage !== 'vote' && o.charleston?.stage !== 'offer') {
+        clickable = new Set(mine.filter((t) => (o.charleston ? !isJoker(t) : t < 108) && (!only || only.includes(t))));
+        dimmed = new Set(mine.filter((t) => !clickable.has(t)));
+      }
     }
     const h = this.hover.value;
     const emphasis = new Set<number>();
@@ -518,6 +590,7 @@ export class GameSession {
     if (view.phase === 'handEnd') for (const w of view.lastResult?.wins ?? []) emphasis.add(w.tile);
     const tip = this.advice.value;
     if (tip?.tile !== undefined && o?.kind === 'turn') emphasis.add(tip.tile);
+    if (o?.kind === 'exchange') for (const t of tip?.exchange ?? []) emphasis.add(t);
     stage.setInteraction({
       clickable,
       dimmed,

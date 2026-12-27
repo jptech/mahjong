@@ -24,6 +24,7 @@ export function autoMove(view: PlayerView, autos: Autos): Action | null {
   }
   if (o?.kind !== 'turn') return null;
   if (o.tsumo) return autos.win ? { type: 'tsumo' } : null;
+  if (o.kita?.length || o.redeem?.length) return null;
   const drawn = view.drawn;
   if (drawn === null || !o.discard.includes(drawn)) return null;
   // after riichi the drawn tile must go back, unless it can be a concealed kan

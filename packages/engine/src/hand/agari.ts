@@ -1,9 +1,10 @@
 /**
  * Winning-shape recognition and decomposition. All functions operate on 34-length count arrays
  * of the *concealed* part of a hand (melds already removed), so a hand with k melds has
- * 14 - 3k tiles here.
+ * 14 - 3k tiles here (17 - 3k at five-set tables).
  */
 import type { Kind } from '../tiles.ts';
+import { isKnitted } from '../variants/mcr-shapes.ts';
 
 export type BlockType = 'run' | 'set';
 
@@ -20,10 +21,14 @@ export interface Decomposition {
 
 /** Which special (non 4-sets-and-a-pair) shapes a ruleset recognizes. */
 export interface HandForms {
+  /** Sets in a standard hand, excluding the pair. Defaults to four. */
+  sets?: 4 | 5;
   sevenPairs: boolean;
   thirteenOrphans: boolean;
   /** Whether a seven-pairs hand may contain four of a kind counted as two pairs (Sichuan "dragon seven pairs"). */
   sevenPairsAllowQuad?: boolean;
+  /** A knitted straight plus a set and pair, or distinct honors and knitted tiles. */
+  knitted?: boolean;
 }
 
 export const ALL_FORMS: HandForms = { sevenPairs: true, thirteenOrphans: true };
@@ -105,6 +110,7 @@ export function isAgari(c: number[], forms: HandForms = ALL_FORMS): boolean {
   if (isStandardAgari(c)) return true;
   if (forms.sevenPairs && isSevenPairs(c, forms.sevenPairsAllowQuad)) return true;
   if (forms.thirteenOrphans && isThirteenOrphans(c)) return true;
+  if (forms.knitted && isKnitted(c)) return true;
   return false;
 }
 

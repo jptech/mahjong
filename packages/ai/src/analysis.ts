@@ -9,6 +9,8 @@ import {
   isWind,
   isYaochu,
   kindOf,
+  shantenKnitted,
+  shantenOrphans,
   shantenSevenPairs,
   shantenStandard,
   suitOf,
@@ -20,7 +22,7 @@ import {
 } from '@mahjong/engine';
 
 export interface Seen {
-  /** Copies of each kind not visible to us (0..4). */
+  /** Copies of each kind not visible to us (0..4, or 0..8 for card flowers and jokers). */
   unseen: number[];
 }
 
@@ -30,21 +32,29 @@ export interface Seen {
  */
 export function seenCounts(view: PlayerView): Seen {
   // by tile id, so a tile shown in two roles (a discard that was then won on) counts once
+  const rules = rulesOf(view);
   const ids = new Set<TileId>();
   const add = (t: TileId) => {
-    if (t >= 0 && t < 136) ids.add(t);
+    if (t >= 0 && (rules.cardHand || t < 136)) ids.add(t);
   };
   view.hand.forEach(add);
   if (view.drawn !== null) add(view.drawn);
   for (const p of view.players) {
+    p.flowers.forEach(add);
     for (const d of p.discards) if (!d.claimed) add(d.tile);
     for (const m of p.melds) m.tiles.forEach(add);
     if (p.winTile !== null) add(p.winTile);
   }
   view.doraIndicators.forEach(add);
-  const vis = new Array<number>(34).fill(0);
-  for (const t of ids) vis[kindOf(t)]!++;
-  return { unseen: vis.map((n) => Math.max(0, 4 - n)) };
+  const unseen = new Array<number>(rules.cardHand ? 43 : 34).fill(0);
+  unseen.fill(4, 0, rules.honors ? 34 : 27);
+  if (rules.cardHand) unseen[34] = unseen[42] = 8;
+  for (const k of rules.excludedKinds ?? []) unseen[k] = 0;
+  for (const t of ids) {
+    const k = t >= 136 && t < 144 ? 34 : kindOf(t);
+    if (unseen[k]) unseen[k]!--;
+  }
+  return { unseen };
 }
 
 export function rulesOf(view: PlayerView): CoreRules {
@@ -53,12 +63,14 @@ export function rulesOf(view: PlayerView): CoreRules {
 
 // ───────────────────────────── plans ─────────────────────────────
 
-export type PlanShape = 'standard' | 'pungs' | 'pairs';
+export type PlanShape = 'standard' | 'pungs' | 'pairs' | 'orphans' | 'knitted';
 
 export interface Plan {
   id: string;
   label: string;
   shape: PlanShape;
+  sets?: 4 | 5;
+  allowQuad?: boolean;
   /** Kinds allowed in the finished hand. */
   allowed: boolean[];
   /** Rough value of a win with this plan (variant points). */
@@ -71,18 +83,18 @@ export function kindsWhere(pred: (k: Kind) => boolean): boolean[] {
   return Array.from({ length: 34 }, (_, k) => pred(k));
 }
 
-/** All-pungs shanten: four sets of three and a pair. */
-export function shantenPungs(c: number[], melds: number): number {
+/** All-pungs shanten, with one more set required at a 16-tile table. */
+export function shantenPungs(c: number[], melds: number, target = 4): number {
   let sets = 0,
     pairs = 0;
   for (let k = 0; k < 34; k++) {
     if (c[k]! >= 3) sets++;
     else if (c[k] === 2) pairs++;
   }
-  const M = Math.min(4, melds + sets);
+  const M = Math.min(target, melds + sets);
   const extraSets = melds + sets - M; // surplus triples act as pairs
-  const P = Math.min(pairs + extraSets, 5 - M);
-  return 8 - 2 * M - P;
+  const P = Math.min(pairs + extraSets, target + 1 - M);
+  return 2 * target - 2 * M - P;
 }
 
 /**
@@ -97,13 +109,18 @@ export function planShanten(c: number[], melds: number, plan: Plan): number {
     f[k] = n;
     usable += n;
   }
+  const target = plan.sets ?? 4;
   let raw: number;
   if (plan.shape === 'pairs') {
     if (melds > 0) return 99;
-    raw = shantenSevenPairs(f);
-  } else if (plan.shape === 'pungs') raw = shantenPungs(f, melds);
-  else raw = shantenStandard(f, melds);
-  const need = 13 - 3 * melds;
+    raw = shantenSevenPairs(f, plan.allowQuad);
+  } else if (plan.shape === 'orphans') {
+    if (melds > 0) return 99;
+    raw = shantenOrphans(f);
+  } else if (plan.shape === 'knitted') raw = shantenKnitted(f, melds);
+  else if (plan.shape === 'pungs') raw = shantenPungs(f, melds, target);
+  else raw = shantenStandard(f, melds, target);
+  const need = 3 * (target - melds) + 1;
   const bound = need - usable;
   return Math.max(raw, bound);
 }
@@ -126,10 +143,11 @@ export function planUkeire(c: number[], melds: number, plan: Plan, seen: Seen, b
 }
 
 export function meldsCompatible(melds: Meld[], plan: Plan): boolean {
+  if (plan.shape === 'knitted' && melds.length > 1) return false;
   for (const m of melds) {
     for (const t of m.tiles) if (!plan.allowed[kindOf(t)]) return false;
     if (plan.shape === 'pungs' && m.type === 'chi') return false;
-    if (plan.shape === 'pairs') return false;
+    if (plan.shape === 'pairs' || plan.shape === 'orphans') return false;
   }
   return true;
 }
@@ -177,6 +195,7 @@ export function winChance(shanten: number, ukeire: number, tilesLeft: number, un
 
 export const yakuhaiKinds = (view: PlayerView, seat: number): Kind[] => {
   const p = view.players[seat]!;
+  if (view.variant === 'zungjung') return [31, 32, 33, 27 + p.wind];
   return [31, 32, 33, 27 + p.wind, 27 + view.roundWind];
 };
 

@@ -6,6 +6,7 @@ import { portrait } from '../art.ts';
 import { CountUp } from '../CountUp.tsx';
 import { SUIT_NAMES } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
+import { relSeat } from '../../scene/layout.ts';
 import { HandStatus } from './HandStatus.tsx';
 
 const SUIT_GLYPH = SUIT_NAMES.map((n) => n.glyph);
@@ -42,7 +43,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
   return (
     <>
       {view.players.map((p) => {
-        const rel = (p.seat - me + 4) % 4;
+        const rel = relSeat(view, p.seat);
         const d = seats[p.seat];
         const isYou = view.seat === p.seat;
         const active = (view.phase === 'turn' || view.phase === 'claim') && view.turn === p.seat;

@@ -1,7 +1,8 @@
+/** Full matches and transport behaviour under a deterministic clock. */
 import { describe, expect, test } from 'bun:test';
 import { MatchHost, type Scheduler, type SeatSetup, INSTANT_PACING } from '../src/index.ts';
 import { DEFAULT_TIMING, UNTIMED, type GameUpdate } from '@mahjong/protocol';
-import { HIDDEN, kindOf, parseKinds, stackWall } from '@mahjong/engine';
+import { HIDDEN, seatCount, kindOf, parseKinds, stackWall, VARIANT_LIST } from '@mahjong/engine';
 
 /** Deterministic virtual clock. */
 class FakeClock implements Scheduler {
@@ -26,13 +27,13 @@ class FakeClock implements Scheduler {
 const bots = (n = 4): SeatSetup[] => ['crane', 'fox', 'tiger', 'tortoise'].slice(0, n).map((p) => ({ kind: 'bot', name: p, avatar: p, persona: p }));
 
 describe('MatchHost', () => {
-  for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as const) {
-    test(`${variant}: four bots finish a match`, () => {
+  for (const { id: variant } of VARIANT_LIST) {
+    test(`${variant}: bots finish a match`, () => {
       const clock = new FakeClock();
       let over = false;
       const host = new MatchHost({
-        config: { variant, opts: variant === 'sichuan' ? { hands: 4 } : { length: 'east' } },
-        seats: bots(),
+        config: { variant, opts: {} },
+        seats: bots(seatCount({ variant, opts: {} })),
         seed: `host-${variant}`,
         timing: UNTIMED,
         pacing: INSTANT_PACING,
@@ -43,7 +44,7 @@ describe('MatchHost', () => {
       host.start();
       clock.runUntil(() => over);
       expect(host.over).toBe(true);
-      expect(host.game.state.standings?.length).toBe(4);
+      expect(host.game.state.standings?.length).toBe(seatCount({ variant, opts: {} }));
     });
   }
 

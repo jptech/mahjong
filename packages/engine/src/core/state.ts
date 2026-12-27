@@ -42,13 +42,13 @@ export interface PlayerState {
 }
 
 export interface CallContext {
-  type: 'chi' | 'pon';
+  type: 'chi' | 'pon' | 'expose';
   /** Kinds that may not be discarded this turn (swap-calling restriction). */
   forbidden: number[];
 }
 
 export type Phase =
-  | { t: 'exchange'; picks: (TileId[] | null)[] }
+  | { t: 'exchange'; picks: (TileId[] | null)[]; charleston?: { step: number; counts: number[] } }
   | { t: 'dingque'; picks: (Suit | null)[] }
   | {
       t: 'turn';
@@ -61,7 +61,7 @@ export type Phase =
       t: 'claim';
       from: Seat;
       tile: TileId;
-      source: 'discard' | 'kakan' | 'ankan';
+      source: 'discard' | 'kakan' | 'ankan' | 'kita';
       /** The discard was made right after a kan replacement draw. */
       afterKan: boolean;
       options: (ClaimOptions | null)[];

@@ -4,7 +4,7 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
-import { countIds, getVariant, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { countIds, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 
 export interface WaitHint {
@@ -21,10 +21,12 @@ export interface WaitHint {
 export type WinWays =
   /** every wait wins, drawn or discarded */
   | 'any'
-  /** some waits win and some do not */
+  /** different tiles have different winning conditions */
   | 'some'
   /** only tiles you draw yourself win */
   | 'selfDraw'
+  /** only a discard qualifies, as with Chicken Hand in Competition Rules */
+  | 'discard'
   /** complete in shape, but no tile would be a legal win */
   | 'none';
 
@@ -35,13 +37,17 @@ export interface DiscardHint {
   waits: WaitHint[];
   /** Unseen copies that can leave a live legal wait after the next draw and discard. */
   improving: number;
-  /** One of the waits is among your own discards, so no discard can win (Riichi rules). */
+  /** A discarded or passed wait currently bars a win by discard. */
   furiten: boolean;
+  /** Why a passed tile restricts this hand, including when that restriction expires. */
+  passedUntil?: 'draw' | 'discard' | 'hand';
   ways: WinWays;
   /** The scorer's reason when a wait cannot win, e.g. "No yaku". */
   reason?: string;
   /** A closed hand that wins on discards only once riichi is declared. */
   needsRiichi: boolean;
+  /** The scorer awards Double Riichi for this declaration. */
+  doubleRiichi?: boolean;
 }
 
 /** What holding `tiles` (the concealed hand after a discard or a call) amounts to. */
@@ -50,19 +56,28 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const me = view.players[view.seat]!;
   const rules = getVariant(view.variant).coreRules(view.config.opts);
   const melds = o.melds ?? me.melds;
-  const held = tiles.filter((t) => t < 136);
+  const card = getVariant(view.variant).card;
+  const held = card ? tiles : tiles.filter((t) => t < 136);
   const unseen = seenCounts(view).unseen;
-  const outlook = waitOutlook(view, held, { melds, ...(o.riichi ? { riichi: true } : {}) });
+  const outlook = waitOutlook(view, held, {
+    melds, ...(o.riichi ? { riichi: true } : {}),
+    ...(rules.lastCopy && o.discarding !== undefined ? { proposedDiscards: [kindOf(o.discarding)] } : {}),
+  });
   const own = new Set(me.discards.map((d) => kindOf(d.tile)));
   if (o.discarding !== undefined) own.add(kindOf(o.discarding));
-  // A passed win holds only until the next discard, so it matters for the hand as it stands but
-  // not for what a discard would leave; one passed after riichi lasts the whole hand.
-  const held13 = o.discarding === undefined && o.melds === undefined;
-  const furiten = outlook.length > 0 && ((rules.furiten === 'full' && outlook.some((w) => own.has(w.kind))) || view.furitenWhy === 'riichi' || (held13 && view.furiten));
+  // Temporary restrictions have expired by the next discard. Passing in riichi lasts all hand.
+  const currentHand = o.discarding === undefined && o.melds === undefined;
+  const passedUntil = view.furitenWhy === 'riichi' ? 'hand' :
+    currentHand && view.furitenWhy === 'passed' ? (rules.furiten === 'full' ? 'draw' : 'discard') : undefined;
+  const furiten = outlook.length > 0 && ((rules.furiten === 'full' && outlook.some((w) => own.has(w.kind))) || !!passedUntil);
   const waits: WaitHint[] = outlook.map((w) => ({ kind: w.kind, left: unseen[w.kind] ?? 0, ron: !furiten && !!w.ron, tsumo: !!w.tsumo }));
   const winning = waits.filter((w) => w.ron || w.tsumo);
-  const ways: WinWays = !winning.length ? 'none' : winning.every((w) => !w.ron) ? 'selfDraw' : waits.every((w) => w.ron && w.tsumo) ? 'any' : 'some';
+  const ways: WinWays = !winning.length ? 'none'
+    : winning.every((w) => !w.ron) ? 'selfDraw'
+    : winning.every((w) => !w.tsumo) ? 'discard'
+    : waits.every((w) => w.ron && w.tsumo) ? 'any' : 'some';
   const reason = outlook.find((w) => w.reason)?.reason;
+  const doubleRiichi = o.riichi && outlook.some((w) => w.ron?.items.some((item) => item.key === 'double_riichi'));
   // would declaring riichi let a discard win where it cannot now?
   const closed = melds.every((m) => m.type === 'ankan');
   let needsRiichi = false;
@@ -73,8 +88,8 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const improving = !ready && !o.riichi && o.discarding !== undefined
     ? readyDrawCount(view, held, unseen, { melds, discarding: o.discarding })
     : 0;
-  const distance = ready ? 0 : improving ? 1 : Math.max(2, shanten(countIds(held), melds.length, rules.forms));
-  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(reason && ways !== 'any' ? { reason } : {}) };
+  const distance = ready ? 0 : improving ? 1 : Math.max(2, card?.progress(held, melds) ?? shanten(countIds(held), melds.length, rules.forms));
+  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(doubleRiichi ? { doubleRiichi } : {}), ...(passedUntil ? { passedUntil } : {}), ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
 /** A view never changes once made, so what each discard leaves is worked out once per view. */
@@ -82,7 +97,9 @@ const memo = new WeakMap<PlayerView, Map<string, DiscardHint | null>>();
 
 /** What discarding `tile` leaves you with. */
 export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
-  if (view.seat === null || tile >= 136) return null;
+  if (view.seat === null) return null;
+  const opts = view.options;
+  if (opts?.kind !== 'turn' || !(o.riichi ? opts.riichi : opts.discard).includes(tile)) return null;
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   if (!ids.includes(tile)) return null;
   let byTile = memo.get(view);
@@ -90,8 +107,7 @@ export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolea
   const key = `${tile}${o.riichi ? 'r' : ''}`;
   if (byTile.has(key)) return byTile.get(key) ?? null;
   // riichi can be suggested only where the engine offers it with this very tile
-  const opts = view.options;
-  const canRiichi = opts?.kind === 'turn' && opts.riichi.includes(tile);
+  const canRiichi = opts.riichi.includes(tile);
   const hint = handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, ...(o.riichi ? { riichi: true } : {}) });
   byTile.set(key, hint);
   return hint;
@@ -103,8 +119,10 @@ export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolea
  */
 export function waitLabel(h: DiscardHint, w: WaitHint): string {
   if (!w.ron && !w.tsumo) return 'no win';
-  if (w.left === 0) return 'none left';
-  if (h.ways === 'some' && !w.ron) return 'self-draw';
+  if (w.left === 0) return '0 unseen';
+  if (w.kind === 34) return `${w.left} unseen · any flower`;
+  if (!w.tsumo) return `${w.left} unseen · discard`;
+  if (h.ways === 'some' && !w.ron) return `${w.left} unseen · draw`;
   return `${w.left} unseen`;
 }
 
@@ -165,21 +183,33 @@ const lower = (reason: string | undefined) => (reason ? reason.charAt(0).toLower
  * One plain sentence on how a ready hand can and cannot win, or null when every wait simply wins.
  * Shared by the tile tip and the coach so they never disagree.
  */
-export function waysNote(h: DiscardHint, why: PlayerView['furitenWhy'] = null): string | null {
+export function waysNote(h: DiscardHint): string | null {
+  if (!h.waits.length) return null;
   if (h.waits.length && h.ways !== 'none' && winningLeft(h) === 0) return 'Every winning copy is already in view.';
-  if (h.furiten && why === 'passed') return 'You let a winning tile pass, so you cannot win on a discard until you have discarded again.';
-  if (h.furiten && why === 'riichi') return 'You let a winning tile pass after declaring riichi: for the rest of this hand only a tile you draw yourself wins.';
+  if (h.furiten && h.passedUntil === 'draw') return 'You passed a tile that completes your hand. You cannot win on a discard until your next draw or call.';
+  if (h.furiten && h.passedUntil === 'discard') return 'You passed a winning tile. You cannot win on a discard until you discard again.';
+  if (h.furiten && h.passedUntil === 'hand') return 'You passed a winning tile after declaring riichi. Only a self-draw wins for the rest of this hand.';
   if (h.furiten) {
     return h.ways === 'none'
       ? 'Furiten: one of these is among your own discards, so no discard can win.'
       : 'Furiten: one of these is among your own discards, so you can win only by drawing the tile yourself.';
   }
+  if (h.waits.some(w => w.kind === JOKER && w.tsumo)) {
+    return 'You can draw a joker or trade for one. A discarded joker cannot be claimed.';
+  }
   switch (h.ways) {
     case 'any':
       return null;
+    case 'discard':
+      return 'You need another player’s discard. An ordinary self-draw falls short.';
     case 'some':
-      return `Not all of these win (${lower(h.reason)}).`;
+      if (h.waits.some((w) => w.ron && !w.tsumo)) return 'Tiles marked “discard” win only on another player’s discard.';
+      return h.waits.every((w) => w.tsumo)
+        ? `Some tiles win only on a self-draw (${lower(h.reason)}).`
+        : `Some tiles complete the shape without winning (${lower(h.reason)}).`;
     case 'selfDraw':
+      if (h.reason === 'Self-draw or rob a kong') return 'Draw the tile yourself or rob an added kong. Ordinary discards cannot win.';
+      if (h.reason === 'Self-draw only') return 'You must draw the winning tile yourself at this table.';
       return `A discard would not win (${lower(h.reason)}): only a tile you draw yourself does.${h.needsRiichi ? ' Declare riichi and a discard wins too.' : ''}`;
     case 'none':
       return `None of these would be a legal win yet (${lower(h.reason)}).`;
@@ -187,15 +217,21 @@ export function waysNote(h: DiscardHint, why: PlayerView['furitenWhy'] = null): 
 }
 
 /**
- * The hand as it stands between turns (the 13 tiles, without a tile just drawn): what it waits on
+ * The hand as it stands between turns (without a tile just drawn): what it waits on
  * and whether those tiles can win. Null when it is not one tile from complete.
  */
 export function handStatus(view: PlayerView): { hint: DiscardHint; note: string | null } | null {
   if (view.seat === null || (view.phase !== 'turn' && view.phase !== 'claim')) return null;
   if (view.players[view.seat]!.won) return null;
+  // The winning tile is already in view. The action bar explains this win, including any
+  // situational exception such as the last tile of the wall or a replacement draw.
+  const o = view.options;
+  if ((o?.kind === 'turn' && o.tsumo) || (o?.kind === 'claim' && o.ron)) return null;
   // straight after a call the hand holds its discard too, with no drawn tile to set apart
-  if (view.hand.filter((t) => t < 136).length % 3 !== 1) return null;
+  if (getVariant(view.variant).card) {
+    if (view.hand.length + view.players[view.seat]!.melds.flatMap((m) => m.tiles).length !== 13) return null;
+  } else if (view.hand.filter((t) => t < 136).length % 3 !== 1) return null;
   const hint = handHint(view, view.hand);
   if (!hint || !hint.waits.length) return null;
-  return { hint, note: waysNote(hint, view.furitenWhy) };
+  return { hint, note: waysNote(hint) };
 }

@@ -58,6 +58,7 @@ const ERROR_TEXT: Record<string, string> = {
   room_not_found: 'No room has that code. Check it with the host.',
   room_full: 'That room is full.',
   seat_taken: 'Someone else took that seat.',
+  too_many_players: 'Four people are seated. Open a seat before switching to three-player rules.',
   not_ready: 'Everyone seated needs to be ready first.',
   not_host: 'Only the host can do that.',
   rate_limited: 'Slow down a little — too many messages.',

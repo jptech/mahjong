@@ -1,5 +1,5 @@
 import { useMemo } from 'preact/hooks';
-import { getVariant } from '@mahjong/engine';
+import { getVariant, VARIANT_LIST } from '@mahjong/engine';
 import { KEYART } from './art.ts';
 import { go, returnTo, rulesPage, session, settingsOpen } from '../state/app.ts';
 import { loadSave, LocalMatch } from '../net/local.ts';
@@ -53,7 +53,7 @@ export function Title() {
         </div>
         <h1>Mahjong</h1>
         <div class="title-variants">
-          <span>Riichi</span><span>Hong Kong Old Style</span><span>Sichuan</span><span>Shanghai</span>
+          <span>Riichi</span><span>Hong Kong</span><span>Taiwanese</span><span>{VARIANT_LIST.length - 3} more styles</span>
         </div>
       </header>
       <nav class="title-menu" aria-label="Main menu">

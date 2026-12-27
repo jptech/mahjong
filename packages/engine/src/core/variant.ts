@@ -1,4 +1,4 @@
-import type { Suit, TileId } from '../tiles.ts';
+import type { Kind, Suit, TileId } from '../tiles.ts';
 import type { GameState } from './state.ts';
 import type {
   CoreRules,
@@ -40,6 +40,8 @@ export interface WinContext {
   haitei: boolean;
   /** Won on the very last discard. */
   houtei: boolean;
+  /** The other three copies were face up before this win. */
+  lastCopy?: boolean;
   /** Won on a discard made right after the discarder's kan. */
   afterKanDiscard: boolean;
   /** The discarder's kan payments transfer on such a win (Sichuan). */
@@ -90,6 +92,13 @@ export interface Variant {
   pointsLabel: string;
   coreRules(opts: Record<string, OptionValue>): CoreRules;
 
+  /** An exact card replaces conventional set/pair decomposition for this table. */
+  card?: {
+    waits(tiles: readonly TileId[], melds: readonly Meld[]): Kind[];
+    progress(tiles: readonly TileId[], melds: readonly Meld[]): number;
+    exposures(tiles: readonly TileId[], melds: readonly Meld[], called: TileId): TileId[][];
+  };
+
   /** Score a hand. Returns null when the tiles are not a complete hand. */
   evaluate(game: GameState, ctx: WinContext): WinEvaluation | null;
 
@@ -98,6 +107,9 @@ export interface Variant {
 
   /** Exhaustive draw settlement. */
   exhaustiveDraw(game: GameState): DrawSettlement;
+
+  /** Rules where the first win or simultaneous winners decide who deals next. */
+  dealerRepeatsAfterWin?(game: GameState): boolean;
 
   /** Immediate kan payments (Sichuan "wind and rain"). */
   kanTransfers?(game: GameState, seat: Seat, meld: Meld): Transfer[];

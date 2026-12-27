@@ -12,6 +12,8 @@ import {
   IllegalActionError,
   projectView,
   randomSeed,
+  seatCount,
+  isJoker,
   redactEvent,
   Rng,
   type Action,
@@ -137,7 +139,7 @@ export class MatchHost {
   private handIndex = -1;
 
   constructor(opts: HostOptions, restoreLog?: LoggedAction[]) {
-    if (opts.seats.length !== 4) throw new Error('a match needs four seats');
+    if (opts.seats.length !== seatCount(opts.config)) throw new Error('wrong seat count for this ruleset');
     this.opts = opts;
     this.pacing = opts.pacing ?? DEFAULT_PACING;
     this.sched = opts.scheduler ?? realScheduler;
@@ -406,7 +408,7 @@ export class MatchHost {
 
   private broadcast(events: GameEvent[], snapshot: boolean): void {
     this.seq++;
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < this.seats.length; s++) {
       const rt = this.seats[s]!;
       if (rt.setup.kind === 'human' && rt.connected) this.sendTo(s, events, snapshot);
     }
@@ -439,6 +441,10 @@ export function timeoutAction(view: PlayerView, ai: (() => Action) | null): Acti
         }
       }
       const tiles = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+      if (o.charleston) {
+        if (o.charleston.stage === 'vote' || o.charleston.stage === 'offer') return { type: 'exchange', tiles: [], count: 0 };
+        return { type: 'exchange', tiles: tiles.filter(t => !isJoker(t)).slice(0, o.count) };
+      }
       for (let suit = 0; suit < 3; suit++) {
         const ts = tiles.filter((t) => t < 108 && Math.floor((t >> 2) / 9) === suit);
         if (ts.length >= 3) return { type: 'exchange', tiles: [ts[0]!, ts[1]!, ts[2]!] };

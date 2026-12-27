@@ -1,3 +1,4 @@
+/** DOM tiles and compact notation for the rule book, action buttons, hints and the coach. */
 import { isRedId, kindOf } from '@mahjong/engine';
 import { atlas } from '../state/app.ts';
 import { tileInfo } from '../tiles/names.ts';
@@ -39,12 +40,12 @@ export function parseNotation(s: string): { kind: number; red: boolean }[] {
   for (const ch of s.replace(/\s+/g, '')) {
     if (/[0-9]/.test(ch)) digits.push(ch);
     else {
-      const base = { m: 0, p: 9, s: 18, z: 27, f: 34, y: 38 }[ch as 'm'];
+      const base = { m: 0, p: 9, s: 18, z: 27, f: 34, y: 38, j: 42 }[ch as 'm'];
       if (base === undefined) continue;
       for (const d of digits) {
         const n = Number(d);
         if (ch === 'm' || ch === 'p' || ch === 's') out.push({ kind: base + (n === 0 ? 4 : n - 1), red: n === 0 });
-        else out.push({ kind: base + n - 1, red: false });
+        else if (n > 0 && n <= (ch === 'j' ? 1 : ch === 'z' ? 7 : 4)) out.push({ kind: base + n - 1, red: false });
       }
       digits = [];
     }
@@ -69,7 +70,7 @@ export function TileString({ notation, size }: { notation: string; size?: number
 
 /** Render text with [notation] segments as inline tiles. */
 export function RichText({ text, size = 22 }: { text: string; size?: number }) {
-  const parts = text.split(/(\[[0-9mpszfy ]+\])/g);
+  const parts = text.split(/(\[[0-9mpszfyj ]+\])/g);
   return (
     <>
       {parts.map((p, i) => (p.startsWith('[') && p.endsWith(']') ? <TileString key={i} notation={p.slice(1, -1)} size={size} /> : p))}

@@ -1,5 +1,7 @@
-import { useEffect } from 'preact/hooks';
-import { screen, settingsOpen } from '../state/app.ts';
+/** Mount the active screens and apply the same motion preference to the HUD and table. */
+import { useEffect, useLayoutEffect } from 'preact/hooks';
+import { settings } from '../state/settings.ts';
+import { returnTo, screen, settingsOpen } from '../state/app.ts';
 import { Title } from './Title.tsx';
 import { Setup } from './Setup.tsx';
 import { Game } from './game/Game.tsx';
@@ -10,6 +12,10 @@ import { TileNameLayer } from './TileNames.tsx';
 import { Learn } from './Learn.tsx';
 
 export function App() {
+  const still = settings.value.reducedMotion;
+  useLayoutEffect(() => {
+    document.body.toggleAttribute('data-still', still);
+  }, [still]);
   useEffect(() => {
     document.body.dataset['screen'] = screen.value;
   }, [screen.value]);
@@ -17,8 +23,11 @@ export function App() {
     <>
       {screen.value === 'loading' ? <div class="loading">Setting out the tiles…</div> : null}
       {screen.value === 'title' ? <Title /> : null}
-      {screen.value === 'setup' ? <Setup /> : null}
-      {screen.value === 'online' ? <Online /> : null}
+      {/* Reading a chapter must preserve the pending setup or open room editor. */}
+      {screen.value === 'setup' || (screen.value === 'rules' && returnTo.value === 'setup') ?
+        <div style={{ display: screen.value === 'setup' ? 'contents' : 'none' }}><Setup /></div> : null}
+      {screen.value === 'online' || (screen.value === 'rules' && returnTo.value === 'online') ?
+        <div style={{ display: screen.value === 'online' ? 'contents' : 'none' }}><Online /></div> : null}
       {screen.value === 'learn' ? <Learn /> : null}
       {screen.value === 'rules' ? <Rules /> : null}
       {/* the game stays mounted under the rules page so the table keeps its state */}

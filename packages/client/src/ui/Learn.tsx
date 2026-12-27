@@ -12,11 +12,21 @@ const examples: Record<string, string> = {
   'basics-1': '1m1s1p',
   'basics-2': '345p',
   'basics-3': '7777z',
+  'sanma-1': '4z',
+  'american-1': '1f',
+  'american-2': '1j',
+  'mcr-1': '1s',
+  'mcr-2': '6z',
   'riichi-1': '0m',
   'riichi-2': '1z',
   'hk-1': '1f',
+  'hk-2': '3s',
   'sichuan-1': '8s',
   'shanghai-1': '3f',
+  'taiwan-1': '1y',
+  'guangdong-1': '7p',
+  'zungjung-1': '3p',
+  'classical-1': '5z',
 };
 
 function LessonButton({ lesson, number, next }: { lesson: Lesson; number: number; next: boolean }) {

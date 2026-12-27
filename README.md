@@ -1,25 +1,34 @@
 # Mahjong
 
-Four-player mahjong in the browser, at a 3D table. Play against the house or with friends online, or learn from scratch with guided lessons. Four rulesets share one engine:
+Play three- or four-player mahjong in the browser at a 3D table. Join friends online, play against the house, or learn from scratch with guided lessons. Eleven rulesets and 33 presets share one engine.
 
 | Ruleset | What makes it different |
 | --- | --- |
-| **Riichi** 立直麻雀 | The Japanese game: yaku, riichi, dora and ura dora, furiten, han and fu scoring, uma and oka. Presets: Standard (hanchan), Quick (east only), Classic. |
-| **Hong Kong Old Style** 香港古典麻雀 | Cantonese faan scoring with flowers and seasons, a minimum faan, self-draw doubling and the limit hands. |
+| **Riichi** 立直麻雀 | The Japanese game with yaku, riichi, dora and ura dora, furiten, han and fu, uma and oka. Choose Standard (hanchan), Quick (East only), Classic or Tournament. |
+| **Hong Kong Old Style** 香港古典麻雀 | Cantonese faan scoring, flowers and seasons, limit hands and a three-faan minimum by default. Choose Standard, Quick, Club or Casual, or set your own minimum, payout table and liability rules. |
 | **Sichuan Bloody Battle** 四川血战到底 | 108 suit tiles. You pass three tiles, give up one suit, and winners leave while play goes on until three have won. Kongs pay at once, and settlement at a draw covers flower pigs and players who aren't ready. |
 | **Shanghai** 上海麻将 | Flower-heavy scoring with a fence (a cap on every win). By default a win needs a pure or mixed one-suit hand, all pungs, or seven pairs. See the note below. |
+| **Taiwanese 16-Tile** 台灣十六張 | Make five sets and a pair. Score a base plus tai, with bonuses for East and consecutive deals. |
+| **Guangdong Push Down** 廣東推倒胡 | 108 suit tiles. No chows. Kongs pay immediately. Win by self-draw or, when enabled, by robbing an added kong. |
+| **Zung Jung** 中庸麻雀 | Alan Kwan’s additive scoring system. East rotates after every hand. Who pays for a high-scoring hand can depend on an earlier discard. |
+| **Chinese Classical** 中國古典麻將 | Count points and doubles on all four hands. The other players pay the winner and settle differences among themselves. Payments involving East double. |
+| **Three-player Riichi** 三人麻雀 | Sanma. Play with two opponents, no Chi and no 2–8 Characters. Keep North or extract it for a bonus and a replacement draw. |
+| **Mahjong Competition Rules** 國標麻將 | Combine 81 fan patterns including knitted hands. Reach eight fan before flowers. The full sixteen-hand game awards 4/2/1/0 table points, with ties shared. |
+| **American Mahjong** 美式麻將 | Play the Charleston, trade jokers and match a 14-tile hand on the original 26-line Garden card. Open the card during play to see patterns and a rack suggestion. |
 
-Each ruleset has options (17 for Riichi), presets, and an in-game rule book with worked examples. Every hand in those examples was scored by the real engine.
+The Garden card is independent of annual league cards. Sanma uses tsumo loss with two opponents paying their regular shares. Competition Rules keep the physical seats fixed while winds rotate and omit tournament clock penalties. See [the ruleset notes](docs/rulesets.md) for the scoring conventions and references, and [the audit](docs/audit-eleven-rulesets.md) for what was tested.
+
+Open the rule book from setup to check the table’s conventions and worked scoring examples. The tests score the diagrams with the same engine that runs the table. Regional rules vary, and the presets, including Tournament, describe the choices this game implements.
 
 ## Learning to play
 
-- **Lessons** (*Learn to play* on the title screen). Each lesson is one short hand at the real table, with a coach card that explains each step and waits for you. The basics come first: tiles and turns, pung, chow and winning on a discard, and kongs. Then there are lessons for each ruleset: yaku, dora and riichi, then calling and furiten, for Riichi; flowers and faan for Hong Kong; exchange, missing suit and the bloody battle for Sichuan; flowers and the fence for Shanghai. The walls are stacked so every lesson plays out as written. The other players follow a script, and the coach highlights the tile or button it is talking about. A wrong move gets a gentle nudge and isn't played. Finished lessons are ticked off.
-- **Coached game**. A normal game against the house, where the coach suggests a move at every decision and gives the reason in one sentence. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on in Settings, from the in-game menu, or with *Coached game* on the Learn screen.
-- **Tile names**. Hover over any tile, or tap it on a touch screen, to see its name, its Chinese name and its kind: in your hand, in a discard pile, in a meld, on the result sheet or in the rule book. On your turn the same card also shows the discard hint, if hints are on. Turn it off with *Name tiles* in Settings.
+- **Learn to play** offers 18 short hands. Start with tiles, turns, calls and winning. Then try a lesson for any ruleset, from deciding when to pass a chow in Hong Kong to making a fifth set in Taiwan. The coach highlights the tile or button for each step, waits for you and gives a nudge if you go astray. The other players follow a script and finished lessons are ticked off.
+- **Coached game**. A normal game against the house, where the coach suggests a move at every decision and explains why. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on in Settings, from the in-game menu, or with *Coached game* on the Learn screen.
+- **Tile names and hints** appear when you hover. On a touch screen, hold a tile in your hand to inspect it, slide across the rack to compare discards and lift to finish. Tap a tile to play it. Turn on *Confirm discards* in Settings to require a second tap. You can also tap tiles on the table, result sheet or rule book to see their names.
 
 ## At the table
 
-- **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
+- **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends, pausing for a joker exchange or North extraction. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
 - **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
 - **Reading the discards**. A shaded discard was drawn and thrown straight back; an unshaded one came out of the hand. Turn the shading off with *Shade drawn discards* in Settings.
 - **Room ambience**. Quiet rain while you play. Turn it off in Settings.
@@ -36,6 +45,7 @@ bun run build      # static build in dist/ (plays offline against the house on a
 bun test           # engine, AI, host, server and lesson tests
 bun run typecheck
 bun run sim all 5  # bot-vs-bot games for every ruleset, with stats
+bun run sim presets 1  # play and replay a full match for every preset, checking point totals
 ```
 
 Server environment variables: `PORT` (default 3000), `HOST`, `DATA_DIR` (default `./data`; running matches are saved there and survive restarts), `PERSIST=0`, `GRACE_SECONDS` (how long a disconnected player keeps their seat; default 90).
@@ -46,7 +56,9 @@ Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson hea
 
 ## How to play online
 
-Choose **Play online with friends**, then **Create a room**, and share the code or the invite link. The house fills empty seats. The host picks the ruleset, the seats and the turn timer. If a player closes the tab or loses their connection, the house plays safe moves for them until they return. Reloading the page puts them back in their seat.
+Choose **Play online with friends**, then **Create a room**, and share the code or the invite link. Guests choose **Sit here** on an open seat and then **I'm ready**. The host picks the ruleset, seats and turn timer. Changing the rules clears the ready checks. The house fills empty seats and plays for disconnected players. Reloading the page restores a seat during the reconnect window.
+
+Sanma rooms have three seats. Switch back to another style to reopen a fourth seat. Everyone must use protocol 3, so reload older browser tabs when updating the server. The current engine replays saved action logs and may discard an older save if its moves are no longer legal.
 
 ## Architecture
 
@@ -54,7 +66,7 @@ Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGE
 
 ```
 packages/
-  engine/    rules: tiles, hand analysis, the deterministic game loop, four variant plugins
+  engine/    rules: tiles, hand analysis, the deterministic game loop, eleven variant plugins
   ai/        the house players: eight personas over a shared shanten / efficiency / defence core
   protocol/  wire messages and validators shared by client and server
   host/      MatchHost: engine + bots + timers + autoplay; transport-agnostic, runs in browser and server
@@ -83,7 +95,17 @@ Shanghai mahjong has no single standard: flower counts, fan values, bases and fe
 
 Rules were checked against these references. Where traditions disagree, the rule book says which choice this table makes.
 
+- [American Mahjong and the Charleston, Yellow Mountain Imports](https://www.ymimports.com/pages/how-to-play-american-mahjong)
+- [Three-player Riichi, Tenhou](https://tenhou.net/man/)
+- [Mahjong Competition Rules, World Mahjong Organization](https://www.mindmahjong.com/adobe/MCR2021.pdf)
 - [Japanese mahjong](https://en.wikipedia.org/wiki/Japanese_mahjong)
+- [Hong Kong Mahjong Association rules](https://www.hkmahjong.org/rules?lang=en)
+- [Bloody Mahjong, Mahjong International League](https://mahjong-mil.org/wp-content/uploads/2024/08/Brief_Introduction_to_Bloody_Mahjong-1.pdf)
+- [Shanghai table rules, Pook](https://www.pook.com/games/shmaj.html)
+- [Taiwanese scoring variations](https://mahjong.wikidot.com/rules%3Ataiwanese-scoring)
+- [Guangdong Push Down, Mahjong Pros](https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong)
+- [Zung Jung v3.3, Alan Kwan](https://www.zj-mahjong.info/zj33_rules_eng.html)
+- [Chinese Classical, Four Winds](https://www.4windsmj.com/kb/rules/chinese_classical/rules05.htm)
 - [Hong Kong mahjong scoring rules](https://en.wikipedia.org/wiki/Hong_Kong_mahjong_scoring_rules)
 - [Scoring in mahjong](https://en.wikipedia.org/wiki/Scoring_in_Mahjong)
 - [Mahjong](https://en.wikipedia.org/wiki/Mahjong)

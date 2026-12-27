@@ -4,7 +4,7 @@
  */
 import { MatchHost, DEFAULT_PACING, type Pacing, type SavedMatch, type SeatSetup } from '@mahjong/host';
 import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
-import type { Action, RulesetConfig } from '@mahjong/engine';
+import { seatCount, type Action, type RulesetConfig } from '@mahjong/engine';
 import type { MatchTransport } from './transport.ts';
 import { KEYS } from '../state/storage.ts';
 
@@ -40,7 +40,7 @@ export class LocalMatch implements MatchTransport {
   static start(o: LocalMatchOptions): LocalMatch {
     const seats: SeatSetup[] = [
       { kind: 'human', name: o.me.name, avatar: o.me.avatar },
-      ...o.opponents.map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
+      ...o.opponents.slice(0, seatCount(o.config) - 1).map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
     ];
     const m = new LocalMatch(
       (send, pacing) =>
@@ -80,7 +80,7 @@ export class LocalMatch implements MatchTransport {
   }
 
   get seats(): SeatSetup[] {
-    return [0, 1, 2, 3].map((s) => this.host.seatSetup(s));
+    return Array.from({ length: seatCount(this.host.game.state.config) }, (_, s) => this.host.seatSetup(s));
   }
 
   private deliver(u: GameUpdate): void {

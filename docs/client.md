@@ -14,11 +14,11 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 | setup | `ui/Setup.tsx` | Ruleset, preset, options (built from `optionDefs`), opponents |
 | online | `ui/Online.tsx` | Create or join a room, seats, room settings, chat |
 | learn | `ui/Learn.tsx` | Lesson tracks; coached game |
-| rules | `ui/Rules.tsx` | The rule book, rendered from `rules/content.ts` |
+| rules | `ui/Rules.tsx` | The rule book, rendered from `rules/content.ts` and the per-ruleset guides it imports |
 | game | `ui/game/Game.tsx` | The 3D table plus the HUD |
 | (overlay) | `ui/Settings.tsx` | Opened with the `settingsOpen` signal from anywhere |
 
-`ui/TileNames.tsx` is mounted once and names any DOM tile on hover or tap.
+`ui/TileNames.tsx` is mounted once and names any DOM tile on hover or tap. The local and online setup screens use the same ruleset picker, with a native select on narrow screens. Opening the rule book keeps the originating editor mounted so returning preserves the current choices.
 
 ## State
 
@@ -32,12 +32,13 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 ## The in-game HUD (`ui/game/`)
 
 - `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`; they sit beside the table, clear of the hands and the stamps), and the layout of everything below.
-- `Plates.tsx`: the four player plates (portrait, points, seat wind, missing suit, turn timer). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
+- `Plates.tsx`: the three or four player plates (portrait, points, seat wind, missing suit, turn timer). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
+- `GardenCard.tsx` shows the American card and, with coaching or hints, a recommended pattern for the current rack. Opening the card keeps the match clock running.
 - `Autos.tsx`: the automatic-play switches, with keys A, N and D. Hidden in lessons and for spectators.
 - `HandStatus.tsx`: the ready card above your own plate. It shows your waits, how many are unseen, and why a wait cannot win. It steps aside when a hand it calls stuck can win right now, because of how the tile came. It is a child of the plate, so it follows the plate through every breakpoint.
 - `Actions.tsx`:
   - `ActionBar`: call and win buttons. A win on offer gets its own note, and takes Space and Esc away from Pass, so a winning tile is never waved by with the key that skips calls.
-  - `Prompts`: exchange and missing-suit choices.
+  - `Prompts` handles the Charleston (including votes and courtesy offers), Sichuan exchange and missing-suit choices. `ActionBar` includes Kita (B), exposure (P) and trading a joker (J).
   - `TileTip`: the card for a hovered table tile, with its name, unseen count and discard hint, and for a discard whether it was thrown back as drawn or came from the hand.
 - `Result.tsx`: the hand result sheet and game over screen. A winning hand is drawn in the sets it was scored as (`evaluation.groups`), with the winning tile outlined in the set it completed; without a split (Thirteen Orphans) the tiles are in a row with the winning tile apart.
 - `Coach.tsx`: the lesson coach card and the practice coach.
@@ -54,20 +55,21 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
 - **`stage.ts` (`Stage`):** owns the renderer, camera, table and tiles.
   - `update(view, events, snapshot)` turns an update into tile motion and returns `{ duration, cues }`.
   - `setInteraction` sets what is clickable, emphasised or dimmed.
-  - Picking is limited to your own tiles for clicks. Any face-up tile can be hovered.
+  - Clicks act only on your own legal tiles. Any face-up tile can be inspected. A touch held for 300 ms or moved more than 8 px inspects without playing a tile. A tap can play only the same legal tile in the same view on release. Suppress the synthetic click after touch.
   - The camera fits the table to the viewport at any aspect ratio. When a hand ends in a win it leans toward the winner (`leanTo`): right in for your own win, less for an everyday win of another player's. Reduced motion keeps it still. While others play on (Sichuan) it stays put.
   - `seatAnchor` places the call stamps. It measures from where the camera is headed, so a stamp stays clear of the hand it announces.
-- **`layout.ts`:** a pure function from `PlayerView` to keyed placements. Keys follow a physical tile across updates: `w:<ringPos>` for a wall slot, `id:<tileId>` for a known tile, and `h:<seat>:<i>` for another player's hidden tile. Events rename keys (wall → hand → pond), so tiles fly along believable paths. Seats are laid out relative to the viewer: 0 bottom, 1 right, 2 across, 3 left. At the end of a hand a winner's tiles lie open in the sets they were scored as (`rules/split.ts`, shared with the result sheet), winning tile included; hands shown at a draw lie in one sorted row. `test/layout.test.ts` checks that no tile goes missing. Discards lie at `POND_SCALE`, in rows whose length and start depend on the ruleset (`POND_SHAPE`): the four sets interlock like a pinwheel and three rows fit in front of the wall, so check any change to them with that test, which fails if a discard touches another tile.
+- **`layout.ts`:** a pure function from `PlayerView` to keyed placements. Keys follow a physical tile across updates: `w:<ringPos>` for a wall slot, `id:<tileId>` for a known tile, and `h:<seat>:<i>` for another player's hidden tile. Events rename keys (wall → hand → pond), so tiles fly along believable paths. Seats are laid out relative to the viewer: 0 bottom, 1 right, 2 across, 3 left. Sanma leaves the far side empty. The wall still has four sides. A hidden kong uses anonymous `k:<seat>:<meld>:<i>` keys. At the end of a hand a winner's tiles lie open in the sets they were scored as (`rules/split.ts`, shared with the result sheet), winning tile included; hands shown at a draw lie in one sorted row. `test/layout.test.ts` checks that no tile goes missing. Discards lie at `POND_SCALE`, in rows whose length and start depend on the ruleset (`POND_SHAPE`): the four sets interlock like a pinwheel and three rows fit in front of the wall, so check any change to them with that test, which fails if a discard touches another tile.
 - **`tiles.ts` (`TileField`):** every tile is one `InstancedMesh` with a custom physical material (two-tone body, atlas face, painted glyphs).
   - `reconcile` moves tiles to new placements.
-  - `paint` sets per-tile tint and dim. A discard thrown straight back as drawn (`tsumogiri` in the view) is dimmed, unless the `discardMarks` setting is off.
-  - `pick` raycasts.
+  - `paint` uploads tint and dim attributes only when they change at GPU precision. A discard thrown straight back as drawn (`tsumogiri` in the view) is dimmed, unless the `discardMarks` setting is off.
+  - `pick` checks nearby tiles in their local space, raycasting the original geometry at bevels. `test/tile-field.test.ts` checks the hits against full mesh raycasts.
 - **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles. `room.ts` is the light the tiles, lacquer and brass reflect, rendered once.
 - **`dice.ts`:** the deal's two dice (`view.wall.dice`), thrown at the start of a hand and left by the dealer's corner.
 - **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win, sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
 - **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
 - **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it lowers the resolution and shadows (`full` → `balanced` → `saver`) for the rest of that table. The "low" quality setting starts in `saver`, which also simplifies tile bevels and lighting. `renderRatio` caps the canvas size. Tests are in `test/quality.test.ts`.
-- **Tile art** (`art/`): `faces.ts` draws every face as SVG from extracted glyph outlines (`glyphs.ts`, generated). `atlas.ts` renders them, plus the painted bird and bonus tiles, into one canvas atlas. The atlas is shared by WebGL and the DOM tiles, and is rebuilt when the "index marks" setting changes.
+- The Reduce motion setting also sets `data-still` on the body to suppress HUD and overlay motion. CSS respects the system preference independently.
+- **Tile art** (`art/`): `faces.ts` draws every face as SVG from extracted glyph outlines (`glyphs.ts`, generated). `atlas.ts` renders them, plus the painted bird and bonus tiles, into one canvas atlas. Red fives use cells 42–44, backs use 45 and the joker (kind 42) uses 46. The atlas is shared by WebGL and the DOM tiles, and is rebuilt when the "index marks" setting changes.
 
 ## Sound (`audio/sfx.ts`)
 

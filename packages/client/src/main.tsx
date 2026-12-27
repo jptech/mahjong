@@ -1,3 +1,4 @@
+/** Boot the UI and keep the tile atlas, audio and active match in sync. */
 import { KEYS } from './state/storage.ts';
 import { render } from 'preact';
 import { effect, signal } from '@preact/signals';
@@ -35,7 +36,9 @@ async function boot() {
     const want = settings.value.labels;
     if (want !== labels) {
       labels = want;
-      void buildAtlas({ labels: want }).then((a) => (atlas.value = a));
+      void buildAtlas({ labels: want }).then((a) => {
+        if (labels === want) atlas.value = a;
+      });
     }
   });
   const params = new URLSearchParams(location.search);

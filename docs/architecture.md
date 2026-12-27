@@ -32,21 +32,23 @@ The same `MatchHost` runs single-player games in the browser and online games on
 
 **State.** `GameState` (`core/state.ts`) is plain data: config, seed, RNG state, points, round, dealer, the current `HandState` (wall, players, phase) and optional prepared `walls`. It serializes to JSON as it is.
 
-**Phases.** A hand moves through `exchange` → `dingque` (Sichuan only) → `turn` ⇄ `claim` → `handEnd`, and the game ends in `gameEnd`. `turn` records how its tile arrived (live draw, kan replacement, flower replacement, or none after a call). `claim` holds each seat's claim options and responses until every seat has answered. Claims are then resolved by priority, and `multiWin` decides how many players may win on one discard.
+**Phases.** Sichuan begins with an optional `exchange` followed by `dingque`. American Mahjong uses successive `exchange` phases for the Charleston when enabled, unless East wins on the deal. Play follows `turn` ⇄ `claim` → `handEnd`, and the game ends in `gameEnd`. The turn records how its tile arrived (live draw, Kan or North replacement, flower replacement, or none after a call). A claim window can follow a discard, Kan or Kita. It holds the eligible seats' responses until everyone has answered. Claims resolve by priority, and `multiWin` decides how many players may win on one tile.
 
 **Decisions.** `Game.decisions()` returns `{ seat, options }` for every seat that must act now: one seat on a turn, several during a claim or a simultaneous choice. `Options` is one of `turn`, `claim`, `exchange`, `dingque` or `continue` (acknowledging a hand result). `Game.act(seat, action)` applies an action, returns the resulting `GameEvent[]`, and throws `IllegalActionError` for anything not offered.
 
-**Events.** `handStart`, `exchangeDone`, `dingque`, `draw`, `flower`, `discard`, `riichi`, `call`, `kan`, `dora`, `payment`, `win`, `handEnd`, `gameEnd` (see `GameEvent` in `core/types.ts`). The client animates from events and renders from views.
+**Events.** `handStart`, `exchangeDone`, `dingque`, `draw`, `flower`, `kita`, `redeem`, `discard`, `riichi`, `call`, `kan`, `dora`, `payment`, `win`, `handEnd`, `gameEnd` (see `GameEvent` in `core/types.ts`). The client animates from events and renders from views.
 
 **Views.** `projectView(game, seat)` builds a `PlayerView`. It contains your own hand (`hand`, plus `drawn` separately), every player's public state (melds, discards, flowers, riichi, missing suit, points), the visible wall, the options for `seat` if it must act, and the last result. Other players' concealed tiles are `HIDDEN` (−1). Pass `seat: null` for a spectator. `redactEvent` does the same for events (other players' draws become hidden, and so do the concealed tiles of a player who wins while the hand plays on, along with the scored split that would name them: only `players[seat].winTile`, the tile laid face up beside them, is public until the hand ends). These two functions are the only way state leaves the engine. When the hand ends, `lastResult.revealed` lists the hands laid open: every winner's, and those the ruleset shows at a draw, sorted and without the winning tile (which is in the win record). Every other hand stays hidden.
 
-**The wall.** The deal takes ring positions 0–51 (dealer first, three rounds of four tiles, then one each). Live draws continue from 52. Replacement draws come from the tail in `tailPosition(n, k)` order, and dora indicators sit near the tail. `stackWall` (`core/stack.ts`) inverts this: given the hands and draws you want, it builds a full valid wall for any dealer seat. Lessons and some tests use it. `Game.create(config, seed, { walls })` deals prepared walls in place of shuffled ones, one per hand.
+Competition rules set `hiddenKongs`. Other seats and spectators see four hidden tiles for each concealed kong until the hand ends. The engine marks its declaration event with `hidden` so redaction applies on both live updates and reconnect snapshots. In Sanma an extracted North is visible to everyone in the public bonus row (`flowers`). American flowers and jokers remain private rack tiles until shown. An exchange event reveals the viewer's own given and received tiles only.
 
-**Determinism.** `Rng` (`rng.ts`, sfc32) is seeded from the match seed and its state lives in `GameState`. Shuffles, dice and the Sichuan exchange direction all draw from it. `Game.replay(config, seed, log, opts)` replays an action log to the identical state.
+**The wall.** The engine, prepared walls and table animation share `dealOrder(dealer, size, players)` in `core/deal.ts`. Starting with the dealer, each player gets packets of four followed by a final single tile when needed. The dealer's first live draw is at index 39 in Sanma, 64 in Taiwanese play and 52 elsewhere. Replacements come from the tail in `tailPosition(n, k)` order. `doraPosition` leaves room for four replacements in Riichi or eight in Sanma. `stackWall` (`core/stack.ts`) builds a valid wall for any dealer seat from the same tile set as a shuffled game. `Game.create(config, seed, { walls })` deals these prepared walls in order for lessons and tests.
+
+**Determinism.** `Rng` (`rng.ts`, sfc32) is seeded from the match seed and its state lives in `GameState`. Shuffles, dice, blind Charleston passes and the Sichuan exchange direction all draw from it. `Game.replay(config, seed, log, opts)` replays an action log to the identical state.
 
 ## Host (`packages/host`)
 
-`MatchHost` owns one `Game` and four seats (`human` or `bot`, each with a persona).
+`MatchHost` owns one `Game` and exactly `seatCount(config)` seats (`human` or `bot`). Sanma uses three seats. Other tables use four.
 
 - After every change it computes the open decisions and gives each one an id, `${phaseId}:${seat}`. It sends each human a `GameUpdate`: `{ seq, events (redacted), view, decisionId, deadline, snapshot? }`.
 - `submit(seat, decisionId, action)` checks the id (a stale id is rejected), applies the action, and broadcasts the resulting updates synchronously, before returning.
@@ -61,15 +63,21 @@ Tests drive a host with a fake scheduler and instant pacing. See `packages/host/
 
 `packages/protocol` holds the wire types (`ClientMessage`, `ServerMessage`, `GameUpdate`, `RoomInfo`, `TimingConfig`), `PROTOCOL_VERSION`, and validators for everything that arrives from a client (`parseClientMessage`, `validAction`, `validConfig`). The server never trusts a client value it has not validated. It also passes configs through `sanitizeConfig`, which keeps only known options with legal values.
 
+`PROTOCOL_VERSION` is 3. The previous client cannot represent a three-seat room or the new American and Kita actions. Reload older tabs when updating the server. A room can shrink only if everyone seated still fits. Switching to four seats adds an open place.
+
 `packages/server`:
 - `rooms.ts` holds the `Lobby`, with its sessions, rooms, seats and one `MatchHost` per running room. Its header comment documents the whole client–server conversation: hello and token, create or join, seats, start, actions, resync, disconnects and the grace period. Read it before touching online play.
 - `server.ts` holds `Bun.serve`, with the WebSocket upgrade, static assets and the client bundle.
-- `persist.ts` holds `FileStore`, which writes `$DATA_DIR/matches`; running matches survive a restart.
+- `persist.ts` holds `FileStore`, which writes running matches to `$DATA_DIR/matches`. On restart it checks the stored config and requires both the seats and human session map to match the table size. The WebSocket restart test in `packages/server/test/server.test.ts` resumes a Sanma turn after a North extraction for both a player and a spectator.
 - `main.ts` reads the environment: `PORT`, `HOST`, `DATA_DIR`, `PERSIST=0`, `GRACE_SECONDS`.
 
 The lobby state survives `bun --hot` reloads. Edits to the lobby code itself need a restart.
 
+`bun test packages/server/test/matches.test.ts` plays every preset on localhost with one WebSocket per player and another for a spectator. On every move it compares the views and events received over the wire to the corresponding projections of a local game with the same seed. It also checks the final state against replay.
+
 A new client message type needs four things: the type in `ClientMessage`, a branch in `parseClientMessage`, handling in `Lobby`, and a test in `packages/server/test/lobby.test.ts`. Bump `PROTOCOL_VERSION` if old clients would misbehave.
+
+Protocol 3 covers variable seat counts, North extraction and the optional `WinRecord.robbedKita` marker, concealed kong privacy, Charleston passes, exposures and joker trades. `HandResult.kongPayments` records transfers already settled during play. The result sheet shows these separately from wins and draw payments, including any refunds. Deploy the client and server together. Reload old tabs after deployment. Saves still use seeds and actions, so changes to claims or scoring can invalidate earlier games.
 
 ## Client session (`packages/client/src/state/session.ts`)
 

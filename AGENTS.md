@@ -1,6 +1,6 @@
 # Working on this repo
 
-Browser mahjong: four rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. The notes in `docs/` go deeper: read the one for your area before you change it.
+Browser mahjong has eleven rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
 
 | Changing | Read first |
 | --- | --- |
@@ -23,14 +23,15 @@ Use Bun 1.5+ for everything JS/TS (not npm, node or yarn). Use `uv run --with <p
 bun install
 bun run dev                     # server + client with hot reload on :3000 (PORT=4600 bun run dev for another port)
 bun run typecheck               # ~0.2 s (TypeScript 7)
-bun test                        # ~2 s, every package; or bun test packages/engine
-bun run sim all 4               # bot-vs-bot games for each ruleset with stats; fails on any engine error (~2 s)
+bun test                        # every package, or bun test packages/engine
+bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
+bun run sim presets 1           # full match per preset with point conservation and exact replay checks
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
 bun run build                   # static client in dist/ (offline play only)
 ```
 
-Typecheck, tests and the simulation take seconds, so run all three after every meaningful change.
+Run typecheck, tests and the simulation after every meaningful change. The full suite needs loopback sockets for its online matches.
 
 ## Map
 
@@ -42,8 +43,11 @@ packages/engine    rules only, no I/O
   core/view.ts       projectView / redactEvent: what one seat may see
   core/outlook.ts    waitOutlook / previewWin: which waits could really win, by the variant's scorer
   core/stack.ts      stackWall: prepared walls for lessons and tests
+  core/card.ts       Charleston phases and joker exchanges
+  core/last-copy.ts  public evidence for Last Tile
+  core/deal.ts       shared deal order for the engine, prepared walls and animation
   core/variant.ts    the Variant interface every ruleset implements
-  variants/          riichi.ts, hk.ts, sichuan.ts, shanghai.ts, shared.ts (hand readings, helpers)
+  variants/          one entry per ruleset, index.ts (registry), shared.ts and traditional.ts (helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
 packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts
 packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
@@ -55,7 +59,7 @@ packages/client    Preact + @preact/signals + three.js
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts
   net/               transport.ts (interface), local.ts (single-player + save), online.ts
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
-  rules/             content.ts (the rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
+  rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
   styles.css         all styles
@@ -106,11 +110,15 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 ## Gotchas
 
 - `view.hand` excludes the drawn tile, which is in `view.drawn`.
+- Use `forms.sets` (default 4) to size hands. Taiwanese play starts with 16 tiles, needs five sets and a pair, and can have a 17th tile on the rack.
 - The host's `botPolicy` is asked about every seat, humans included (lessons use it to script a timed-out player). Return null for seats it should leave alone.
 - Decision ids are `${phaseId}:${seat}`. A stale id is ignored (online, the server answers with error `rejected`).
 - The HUD shows the view only after the 3D stage has animated it (`GameSession`), so prompts never appear before the tiles land. A snapshot update discards queued updates.
 - The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.
-- Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), and 136–143 are flowers and seasons. Hand-analysis count arrays have 34 entries and never include bonus tiles.
+- Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), 136–143 are flowers and seasons, and 144–151 are jokers (kind 42, notation `1j`). Conventional hand analysis uses 34 kinds. Card analysis treats all flowers and seasons as kind 34 and keeps jokers separate.
+- Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma uses three seats and an 18-tile reserve. Extracted Norths sit in `flowers`.
+- American `exchange` includes passes, votes and offers. Use `options.charleston` and the supplied count. Card wins and exposures must match a Garden card line.
+- Competition Rules conceal all four tiles of another player’s concealed kong until settlement. The UI must not assume every meld has visible tile ids.
 - Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
 - Shanghai rules vary from table to table. This game plays one documented house ruleset (README, rule book).
 - The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`.

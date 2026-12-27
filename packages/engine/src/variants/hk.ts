@@ -1,15 +1,15 @@
 /**
  * Hong Kong Old Style (香港古典麻雀).
  *
- * 144 tiles with flowers and seasons. Faan-based scoring with a minimum faan to win (default 3) and
+ * 144 tiles with flowers and seasons, or 136 without. Faan-based scoring with a minimum to win (default 3) and
  * a faan limit (default 13). Faan convert to points by the "half-spicy" (半辣) or "full-spicy" (全辣)
  * table. The discarder pays for a discard win; everyone pays half for a self-draw.
  */
 import type { GameState } from '../core/state.ts';
-import type { CoreRules, HandResult, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
+import type { CoreRules, HandResult, Meld, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { bonusNumber, isDragon, isFlowerKind, isSeasonKind, isWind, kindOf } from '../tiles.ts';
-import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading } from './shared.ts';
+import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface HkOpts {
   length: 'east' | 'full';
@@ -17,6 +17,9 @@ interface HkOpts {
   maxFaan: number;
   table: 'half' | 'full';
   payment: 'all' | 'half';
+  flowers: 'count' | 'bonus' | 'off';
+  liability: boolean;
+  honorLimits: boolean;
   sevenPairs: boolean;
   dealerRepeatsOnDraw: boolean;
   startingPoints: number;
@@ -33,28 +36,27 @@ export function hkTableValue(faan: number, table: 'half' | 'full'): number {
   return table === 'full' ? 2 ** f : HALF_TABLE[f]!;
 }
 
-function limitItems(game: GameState, ctx: WinContext, r: Reading): ScoreItem[] {
+function limitItem(game: GameState, ctx: WinContext, r: Reading, prof: SuitProfile): ScoreItem | null {
   const op = o(game);
-  const L = op.maxFaan;
-  const out: ScoreItem[] = [];
-  const counts = countAll(ctx);
-  const prof = suitProfile(counts);
-  const lim = (key: string, name: string, native: string) => out.push(item(key, name, native, L, F, true));
-  if (r.form === 'thirteenOrphans') lim('thirteen_orphans', 'Thirteen Orphans', '十三么');
-  if (ctx.tenhou) lim('heavenly', 'Heavenly Hand', '天糊');
+  const lim = (key: string, name: string, native: string) => item(key, name, native, op.maxFaan, F, true);
+  if (r.form === 'thirteenOrphans') return lim('thirteen_orphans', 'Thirteen Orphans', '十三么');
+  if (ctx.tenhou) return lim('heavenly', 'Heavenly Hand', '天糊');
   const h = game.hand!;
-  if (ctx.renhou && ctx.from === h.dealer && h.players[h.dealer]!.discards.length === 1) lim('earthly', 'Earthly Hand', '地糊');
-  if (prof.allHonors) lim('all_honors', 'All Honors', '字一色');
+  if (ctx.renhou && ctx.from === h.dealer && h.players[h.dealer]!.discards.length === 1) return lim('earthly', 'Earthly Hand', '地糊');
+  if (prof.allHonors) return lim('all_honors', 'All Honors', '字一色');
   if (r.form === 'standard') {
     const sets = r.sets;
-    if (sets.filter((s) => isSetLike(s) && isWind(s.kind)).length === 4) lim('great_winds', 'Great Winds', '大四喜');
-    if (prof.allTerminals) lim('all_terminals', 'All Terminals', '清么九');
-    if (sets.filter((s) => s.type === 'kan').length === 4) lim('four_kongs', 'Eighteen Arhats (Four Kongs)', '十八羅漢');
-    if (isClosedHand(ctx) && sets.filter((s) => isSetLike(s) && !s.open).length === 4) lim('concealed_pungs', 'All Concealed Pungs', '坎坎糊');
+    const winds = sets.filter((s) => isWind(s.kind)).length;
+    if (winds === 4) return lim('great_winds', 'Great Winds', '大四喜');
+    if (op.honorLimits && winds === 3 && isWind(r.pair)) return lim('small_winds', 'Small Winds', '小四喜');
+    if (op.honorLimits && sets.filter((s) => isDragon(s.kind)).length === 3) return lim('great_dragons', 'Great Dragons', '大三元');
+    if (prof.allTerminals) return lim('all_terminals', 'All Terminals', '清么九');
+    if (sets.filter((s) => s.type === 'kan').length === 4) return lim('four_kongs', 'Eighteen Arhats (Four Kongs)', '十八羅漢');
+    if (isClosedHand(ctx) && sets.filter((s) => isSetLike(s) && !s.open).length === 4) return lim('concealed_pungs', 'All Concealed Pungs', '坎坎糊');
   }
-  if (nineGates(ctx).yes) lim('nine_gates', 'Nine Gates', '九子連環');
-  if (ctx.flowers.length === 8) lim('eight_immortals', 'Eight Immortals (All Bonus Tiles)', '八仙過海');
-  return out.length ? [out[0]!] : out;
+  if (prof.pure && nineGates(ctx).yes) return lim('nine_gates', 'Nine Gates', '九子連環');
+  if (game.rules.bonusTiles && ctx.flowers.length === 8) return lim('eight_immortals', 'Eight Immortals (All Bonus Tiles)', '八仙過海');
+  return null;
 }
 
 function flowerItems(ctx: WinContext): ScoreItem[] {
@@ -77,11 +79,9 @@ function flowerItems(ctx: WinContext): ScoreItem[] {
   return out;
 }
 
-function regularItems(game: GameState, ctx: WinContext, r: Reading): ScoreItem[] {
+function regularItems(ctx: WinContext, r: Reading, prof: SuitProfile): ScoreItem[] {
   const out: ScoreItem[] = [];
   const add = (key: string, name: string, native: string, v: number) => out.push(item(key, name, native, v, F));
-  const counts = countAll(ctx);
-  const prof = suitProfile(counts);
   const closed = isClosedHand(ctx);
 
   if (r.form === 'sevenPairs') add('seven_pairs', 'Seven Pairs', '七對子', 4);
@@ -110,7 +110,6 @@ function regularItems(game: GameState, ctx: WinContext, r: Reading): ScoreItem[]
   if (prof.pure) add('pure_suit', 'All One Suit', '清一色', 7);
   else if (prof.mixed) add('mixed_suit', 'Mixed One Suit', '混一色', 3);
   if (prof.allYaochu) add('mixed_orphans', 'Mixed Orphans', '花么九', 1);
-  if (game.rules.bonusTiles) out.push(...flowerItems(ctx));
   if (ctx.tsumo) add('self_drawn', 'Self-Drawn', '自摸', 1);
   if (closed) add('concealed', 'Concealed Hand', '門前清', 1);
   if (ctx.chankan) add('robbing_kong', 'Robbing the Kong', '搶槓', 1);
@@ -121,31 +120,52 @@ function regularItems(game: GameState, ctx: WinContext, r: Reading): ScoreItem[]
   return out;
 }
 
+/** A later call can replace earlier liability. A concealed kong counts as a set but has no supplier. */
+function liableSeat(melds: Meld[]): Seat | undefined {
+  let dragons = 0;
+  let liable: Seat | undefined;
+  for (const [i, meld] of melds.entries()) {
+    const thirdDragon = isDragon(kindOf(meld.tiles[0]!)) && ++dragons === 3;
+    if ((thirdDragon || i === 3) && meld.from !== undefined) liable = meld.from;
+  }
+  return liable;
+}
+
 function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   const op = o(game);
   const rs = readings(ctx, game.rules.forms);
   if (!rs.length) return null;
-  let best: { items: ScoreItem[]; faan: number; limit: boolean; r: Reading } | null = null;
+  const prof = suitProfile(countAll(ctx));
+  const bonus = game.rules.bonusTiles ? flowerItems(ctx) : [];
+  const flowerFaan = bonus.reduce((sum, i) => sum + i.value, 0);
+  // The same flower points apply to every regular reading. Compare the patterns before capping.
+  let best: { items: ScoreItem[]; raw: number; limit: boolean; r: Reading } | null = null;
   for (const r of rs) {
-    const lim = limitItems(game, ctx, r);
-    const items = lim.length ? lim : regularItems(game, ctx, r);
+    const lim = limitItem(game, ctx, r, prof);
+    if (lim) {
+      best = { items: [lim], raw: op.maxFaan, limit: true, r };
+      break;
+    }
+    const items = regularItems(ctx, r, prof);
     const raw = items.reduce((a, b) => a + b.value, 0);
-    const faan = Math.min(op.maxFaan, raw);
-    if (!best || faan > best.faan) best = { items, faan, limit: lim.length > 0, r };
+    if (!best || raw > best.raw) best = { items, raw, limit: false, r };
   }
   const b = best!;
-  const valid = b.faan >= op.minFaan;
-  const points = hkTableValue(b.faan, op.table) * STAKE;
+  const faan = Math.min(op.maxFaan, b.raw + (b.limit ? 0 : flowerFaan));
+  const valid = (op.flowers === 'bonus' ? b.raw : faan) >= op.minFaan;
+  const points = hkTableValue(faan, op.table) * STAKE;
+  const liable = op.liability ? (ctx.chankan ? ctx.from : ctx.tsumo ? liableSeat(ctx.melds) : undefined) : undefined;
   return {
     valid,
-    ...(valid ? {} : { invalidReason: `Needs at least ${op.minFaan} faan` }),
-    items: b.items,
+    ...(valid ? {} : { invalidReason: `Needs at least ${op.minFaan} faan${op.flowers === 'bonus' ? ' before flower bonuses' : ''}` }),
+    items: b.limit ? b.items : [...b.items, ...bonus],
     ...withGroups(ctx, b.r),
-    summary: { faan: b.faan },
-    title: b.limit || b.faan >= op.maxFaan ? 'Limit Hand' : `${b.faan} Faan`,
-    grade: b.limit || b.faan >= op.maxFaan ? 3 : b.faan >= 7 ? 2 : b.faan >= 5 ? 1 : 0,
+    summary: { faan },
+    title: faan >= op.maxFaan ? 'Limit Hand' : `${faan} Faan`,
+    grade: faan >= op.maxFaan ? 3 : faan >= 7 ? 2 : faan >= 5 ? 1 : 0,
     basePoints: points,
-    value: ctx.tsumo ? (points / 2) * 3 : points,
+    value: ctx.tsumo || liable != null ? (points / 2) * 3 : points,
+    ...(liable != null ? { extra: { paoSeat: liable } } : {}),
   };
 }
 
@@ -153,6 +173,8 @@ function winTransfers(game: GameState, w: WinSettlement): Transfer[] {
   const op = o(game);
   const T = w.evaluation.basePoints;
   const t: Transfer[] = [];
+  const liable = w.evaluation.extra?.paoSeat;
+  if (typeof liable === 'number') return [{ from: liable, to: w.seat, amount: w.evaluation.value, reason: 'pao' }];
   if (w.tsumo) {
     for (let s = 0; s < 4; s++) if (s !== w.seat) t.push({ from: s, to: w.seat, amount: T / 2, reason: 'self-drawn' });
   } else if (op.payment === 'all') {
@@ -211,6 +233,17 @@ const optionDefs: OptionDef[] = [
   { key: 'minFaan', label: 'Minimum faan to win', type: 'select', default: 3, choices: [0, 1, 2, 3].map((v) => ({ value: v, label: `${v} faan` })) },
   { key: 'maxFaan', label: 'Faan limit', type: 'select', default: 13, choices: [8, 10, 13].map((v) => ({ value: v, label: `${v} faan` })) },
   {
+    key: 'flowers',
+    label: 'Flowers and seasons',
+    type: 'select',
+    default: 'count',
+    choices: [
+      { value: 'count', label: 'Count toward the minimum' },
+      { value: 'bonus', label: 'Score only after qualifying' },
+      { value: 'off', label: 'Play without flowers (136 tiles)' },
+    ],
+  },
+  {
     key: 'table',
     label: 'Payout table',
     type: 'select',
@@ -231,6 +264,14 @@ const optionDefs: OptionDef[] = [
     ],
   },
   { key: 'sevenPairs', label: 'Seven Pairs (4 faan)', description: 'Not part of strict Old Style; a common modern addition.', type: 'bool', default: false },
+  { key: 'honorLimits', label: 'Great Dragons and Small Winds score the limit', type: 'bool', default: false },
+  {
+    key: 'liability',
+    label: 'Liability payments (包牌)',
+    description: 'Feed a fourth meld or third dragon set and you cover a self-draw. A robbed kong also costs all three shares.',
+    type: 'bool',
+    default: false,
+  },
   { key: 'dealerRepeatsOnDraw', label: 'Dealer keeps the deal on a draw', type: 'bool', default: true },
   { key: 'startingPoints', label: 'Starting points', type: 'select', default: 2000, choices: [1000, 2000, 5000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
@@ -247,13 +288,14 @@ export const hk: Variant = {
   presets: [
     { id: 'standard', name: 'Standard (Full game)', description: 'Four wind rounds, 3-faan minimum, half-spicy payouts.', opts: {} },
     { id: 'quick', name: 'Quick (East round)', description: 'A single wind round.', opts: { length: 'east' } },
+    { id: 'club', name: 'Club', description: 'No flowers, 10-faan limit and liability payments. The deal passes on a draw.', opts: { flowers: 'off', maxFaan: 10, liability: true, dealerRepeatsOnDraw: false } },
     { id: 'casual', name: 'Casual', description: 'No minimum faan, Seven Pairs allowed.', opts: { minFaan: 0, sevenPairs: true, length: 'east' } },
   ],
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as HkOpts;
     return {
       honors: true,
-      bonusTiles: true,
+      bonusTiles: op.flowers !== 'off',
       redFives: false,
       deadWall: 0,
       forms: { sevenPairs: !!op.sevenPairs, thirteenOrphans: true },

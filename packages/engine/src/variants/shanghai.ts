@@ -16,23 +16,22 @@ import type { CoreRules, OptionDef, OptionValue, ScoreItem, Transfer, WinEvaluat
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { isDragon, isFlowerKind, isHonor, isSeasonKind, isWind, kindOf } from '../tiles.ts';
 import { simpleStandings, windRoundAdvance } from './hk.ts';
-import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading } from './shared.ts';
+import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface ShanghaiOpts {
   length: 'east' | 'full';
   base: number;
   fence: number;
-  requirement: 'qhp' | 'any';
+  requirement: 'qhp' | 'strict' | 'any';
   noFlowerBonus: boolean;
+  robKongPaysAll: boolean;
   dealerRepeatsOnDraw: boolean;
   startingPoints: number;
 }
 
 const o = (g: GameState) => g.config.opts as unknown as ShanghaiOpts;
 
-function limitItem(ctx: WinContext, r: Reading, fence: number): ScoreItem | null {
-  const counts = countAll(ctx);
-  const prof = suitProfile(counts);
+function limitItem(ctx: WinContext, r: Reading, fence: number, prof: SuitProfile): ScoreItem | null {
   const lim = (key: string, name: string, native: string) => item(key, name, native, fence, 'pts', true);
   if (r.form === 'thirteenOrphans') return lim('thirteen_orphans', 'Thirteen Orphans', '十三幺');
   if (ctx.tenhou) return lim('heavenly', 'Heavenly Hand', '天和');
@@ -47,7 +46,7 @@ function limitItem(ctx: WinContext, r: Reading, fence: number): ScoreItem | null
     if (sets.filter((s) => s.type === 'kan').length === 4) return lim('four_kongs', 'Four Kongs', '十八罗汉');
     if (isClosedHand(ctx) && sets.filter((s) => isSetLike(s) && !s.open).length === 4) return lim('four_concealed', 'Four Concealed Pungs', '四暗刻');
   }
-  if (nineGates(ctx).yes) return lim('nine_gates', 'Nine Gates', '九莲宝灯');
+  if (prof.pure && nineGates(ctx).yes) return lim('nine_gates', 'Nine Gates', '九莲宝灯');
   return null;
 }
 
@@ -59,14 +58,12 @@ interface Tally {
   qhp: boolean;
 }
 
-function tally(game: GameState, ctx: WinContext, r: Reading): Tally {
+function tally(game: GameState, ctx: WinContext, r: Reading, prof: SuitProfile): Tally {
   const op = o(game);
   const flowerItems: ScoreItem[] = [];
   const fanItems: ScoreItem[] = [];
   const fl = (key: string, name: string, native: string, v: number) => flowerItems.push(item(key, name, native, v, 'flowers'));
   const fan = (key: string, name: string, native: string, v: number) => fanItems.push(item(key, name, native, v, 'fan'));
-  const counts = countAll(ctx);
-  const prof = suitProfile(counts);
   let qhp = false;
 
   // flowers
@@ -128,31 +125,33 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   const op = o(game);
   const rs = readings(ctx, game.rules.forms);
   if (!rs.length) return null;
+  const prof = suitProfile(countAll(ctx));
+  const shares = ctx.tsumo || (ctx.chankan && op.robKongPaysAll) ? 3 : 1;
   let best: WinEvaluation | null = null;
+  let bestRaw = -1;
   for (const r of rs) {
-    const lim = limitItem(ctx, r, op.fence);
-    let ev: WinEvaluation;
+    const lim = limitItem(ctx, r, op.fence, prof);
     if (lim) {
-      ev = { valid: true, items: [lim], ...withGroups(ctx, r), summary: { points: op.fence }, title: 'Limit Hand', grade: 3, basePoints: op.fence, value: 0 };
-    } else {
-      const t = tally(game, ctx, r);
-      const raw = (op.base + t.flowers) * 2 ** t.fan;
-      const pts = Math.min(op.fence, raw);
-      const valid = op.requirement === 'any' || t.qhp;
-      ev = {
-        valid,
-        ...(valid ? {} : { invalidReason: 'Needs a flush, All Pungs or Seven Pairs' }),
-        items: [item('base', 'Base', '底花', op.base, 'flowers'), ...t.flowerItems, ...t.fanItems],
-        ...withGroups(ctx, r),
-        summary: { flowers: op.base + t.flowers, fan: t.fan, points: pts },
-        title: pts >= op.fence ? 'Fence (Limit)' : `${pts} points`,
-        grade: pts >= op.fence ? 2 : pts * 2 >= op.fence ? 1 : 0,
-        basePoints: pts,
-        value: 0,
-      };
+      return { valid: true, items: [lim], ...withGroups(ctx, r), summary: { points: op.fence }, title: 'Limit Hand', grade: 3, basePoints: op.fence, value: shares * op.fence };
     }
-    ev.value = ctx.tsumo ? ev.basePoints * 3 : ev.basePoints;
-    if (!best || (ev.valid && !best.valid) || (ev.valid === best.valid && ev.basePoints > best.basePoints)) best = ev;
+    const t = tally(game, ctx, r, prof);
+    const raw = (op.base + t.flowers) * 2 ** t.fan;
+    const valid = op.requirement === 'any' || t.qhp;
+    // Prefer a legal reading, then the highest score before the fence is applied.
+    if (best && (best.valid === valid ? bestRaw >= raw : best.valid)) continue;
+    const pts = Math.min(op.fence, raw);
+    bestRaw = raw;
+    best = {
+      valid,
+      ...(valid ? {} : { invalidReason: op.requirement === 'strict' ? 'Needs a flush or All Pungs' : 'Needs a flush, All Pungs or Seven Pairs' }),
+      items: [item('base', 'Base', '底花', op.base, 'flowers'), ...t.flowerItems, ...t.fanItems],
+      ...withGroups(ctx, r),
+      summary: { flowers: op.base + t.flowers, fan: t.fan, points: pts },
+      title: pts >= op.fence ? 'Fence (Limit)' : `${pts} points`,
+      grade: pts >= op.fence ? 2 : pts * 2 >= op.fence ? 1 : 0,
+      basePoints: pts,
+      value: pts * shares,
+    };
   }
   return best;
 }
@@ -160,7 +159,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
 function winTransfers(game: GameState, w: WinSettlement): Transfer[] {
   const v = w.evaluation.basePoints;
   if (w.tsumo) return [0, 1, 2, 3].filter((s) => s !== w.seat).map((s) => ({ from: s, to: w.seat, amount: v, reason: 'self-drawn' }));
-  return [{ from: w.from!, to: w.seat, amount: v, reason: 'discard' }];
+  return [{ from: w.from!, to: w.seat, amount: w.evaluation.value, reason: w.evaluation.value > v ? 'pao' : 'discard' }];
 }
 
 function exhaustiveDraw(game: GameState): DrawSettlement {
@@ -189,10 +188,12 @@ const optionDefs: OptionDef[] = [
     default: 'qhp',
     choices: [
       { value: 'qhp', label: 'Qing-Hun-Peng: flush, All Pungs or Seven Pairs (清混碰)' },
+      { value: 'strict', label: 'Strict Qing-Hun-Peng (four sets and a pair)' },
       { value: 'any', label: 'Any complete hand' },
     ],
   },
   { key: 'noFlowerBonus', label: 'No bonus tiles counts as 10 flowers (无花果)', type: 'bool', default: true },
+  { key: 'robKongPaysAll', label: 'Robbed kong costs three shares', description: 'The player whose kong was robbed pays the full self-draw amount.', type: 'bool', default: false },
   { key: 'dealerRepeatsOnDraw', label: 'Dealer keeps the deal on a draw', type: 'bool', default: true },
   { key: 'startingPoints', label: 'Starting points', type: 'select', default: 1000, choices: [500, 1000, 2000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
@@ -203,12 +204,13 @@ export const shanghai: Variant = {
   native: '上海麻将',
   tagline: 'Flowers and fences; win with a flush or all pungs',
   description:
-    'A lively Shanghai table rule. Count flowers — bonus tiles, honor pungs and kongs — then double for every fan such as a flush, All Pungs or a concealed hand. Under Qing-Hun-Peng only flushes, All Pungs or Seven Pairs may win, so pick your suit early. Scores are capped at the fence.',
+    'Count flowers for bonus tiles, honor pungs and kongs. Each fan doubles your points up to the fence. By default, aim for one suit, All Pungs, Seven Pairs or a limit hand.',
   optionDefs,
   pointsLabel: 'pts',
   presets: [
     { id: 'standard', name: 'Qing-Hun-Peng (Full game)', description: 'Four wind rounds; flush, All Pungs or Seven Pairs required.', opts: {} },
     { id: 'quick', name: 'Quick (East round)', description: 'A single wind round.', opts: { length: 'east' } },
+    { id: 'strict', name: 'Strict', description: 'No Seven Pairs or Thirteen Orphans. A robbed kong costs three shares.', opts: { requirement: 'strict', robKongPaysAll: true } },
     { id: 'open', name: 'Open hands', description: 'Any complete hand may win.', opts: { requirement: 'any', length: 'east' } },
   ],
   coreRules(opts: Record<string, OptionValue>): CoreRules {
@@ -218,7 +220,7 @@ export const shanghai: Variant = {
       bonusTiles: true,
       redFives: false,
       deadWall: 0,
-      forms: { sevenPairs: true, thirteenOrphans: true },
+      forms: { sevenPairs: op.requirement !== 'strict', thirteenOrphans: op.requirement !== 'strict' },
       chi: true,
       pon: true,
       kan: true,

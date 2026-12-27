@@ -47,10 +47,17 @@ const POND_ROWS = 3;
  * short of the next player's: the four sets of discards lie like a pinwheel around the console.
  */
 const POND_SHAPE: Record<VariantId, { cols: number; left: number }> = {
+  sanma: { cols: 7, left: -4.94 },
+  mcr: { cols: 8, left: -5.72 },
+  american: { cols: 8, left: -5.72 },
   riichi: { cols: 6, left: -3.72 },
   sichuan: { cols: 7, left: -4.55 },
   hk: { cols: 8, left: -5.72 },
   shanghai: { cols: 8, left: -5.72 },
+  taiwan: { cols: 6, left: -3.72 },
+  guangdong: { cols: 6, left: -3.72 },
+  zungjung: { cols: 7, left: -4.55 },
+  classical: { cols: 7, left: -4.55 },
 };
 /** Where a riichi stick lies: against the console, in front of its owner's discards. */
 export const STICK_Z = CONSOLE_HALF + 0.22;
@@ -157,16 +164,26 @@ export function wallSlot(g: WallGeometry, ringPos: number): { seat: Seat; local:
     seat = ((seat + 3) % 4) as Seat; // next wall clockwise belongs to the player on the left
   }
   const n = g.sides[seat]!;
-  const x = ((n - 1) / 2 - idx) * (TW + 0.012);
+  const scale = wallScale(g);
+  const x = ((n - 1) / 2 - idx) * (TW + 0.012) * scale;
   const y = layer === 0 ? TD * 1.5 + 0.004 : TD * 0.5;
   // a little gap at the break so the dead wall reads as separate
   const breakGap = ringPos >= g.stacks * 2 - 14 && seat === g.owner && idx < g.breakAt ? 0.18 : 0;
-  return { seat, local: new Vector3(x + breakGap, y, WALL_Z) };
+  return { seat, local: new Vector3(x + breakGap, y * scale, WALL_Z) };
 }
 
 // ───────────────────────────── main layout ─────────────────────────────
 
+const wallScale = (g: WallGeometry) => g.stacks > 72 ? 0.94 : 1;
+
 export function relSeat(view: PlayerView, seat: Seat): number {
+  const n = view.players.length;
+  const relative = (seat - (view.seat ?? 0) + n) % n;
+  return n === 3 && relative === 2 ? 3 : relative;
+}
+
+// Even a three-player table has four sides of wall.
+function wallSide(view: PlayerView, seat: Seat): number {
   return (seat - (view.seat ?? 0) + 4) % 4;
 }
 
@@ -187,7 +204,7 @@ function meldOrder(m: Meld, ownerRel: number, fromRel: number | null): { id: num
   const tiles = m.tiles.slice();
   if (m.type === 'ankan') {
     const sorted = tiles.slice().sort((a, b) => a - b);
-    return sorted.map((id, i) => ({ id, side: false, down: i === 0 || i === 3 }));
+    return sorted.map((id, i) => ({ id, side: false, down: id === HIDDEN || i === 0 || i === 3 }));
   }
   const called = m.called;
   const rest = tiles.filter((t) => t !== called && t !== m.added).sort((a, b) => a - b);
@@ -224,10 +241,10 @@ export function layout(input: LayoutInput): Placement[] {
     if (taken.has(pos)) continue;
     const { seat, local } = wallSlot(g, pos);
     const ind = dora.get(pos);
-    const rel = relSeat(view, seat);
+    const rel = wallSide(view, seat);
     const faceUp = ind !== undefined && ind !== HIDDEN;
     const { pos: p, quat } = toWorld(rel, local, faceUp ? Q_UP : Q_DOWN);
-    push(ctx, { key: `w:${pos}`, cell: faceUp ? cellFor(ind) : -1, pos: p, quat, seat: null, region: 'wall', id: faceUp ? ind : null });
+    push(ctx, { key: `w:${pos}`, cell: faceUp ? cellFor(ind) : -1, pos: p, quat, seat: null, region: 'wall', scale: wallScale(g), id: faceUp ? ind : null });
   }
 
   const winTiles = new Set<number>();
@@ -246,8 +263,8 @@ export function layout(input: LayoutInput): Placement[] {
     // your own stay inside what a narrow screen shows of the near edge
     let meldX = rel === 0 ? 12.2 : 13.4;
     const meldZ = rel === 0 ? 12.3 : HAND_Z + 0.1;
-    for (const m of pl.melds) {
-      const order = meldOrder(m, pl.seat, m.from ?? null);
+    for (const [mi, m] of pl.melds.entries()) {
+      const order = meldOrder(m, rel, m.from === undefined ? null : relSeat(view, m.from));
       // lay right to left
       for (let i = order.length - 1; i >= 0; i--) {
         const t = order[i]!;
@@ -258,7 +275,8 @@ export function layout(input: LayoutInput): Placement[] {
         const local = new Vector3(cx, TD / 2, z);
         const q = t.down ? Q_DOWN : t.side ? Q_UP_SIDE : Q_UP;
         const { pos, quat } = toWorld(rel, local, q);
-        push(ctx, { key: `id:${t.id}`, cell: t.down ? -1 : cellFor(t.id), pos, quat, seat: pl.seat, region: 'meld', id: t.id });
+        const key = t.id === HIDDEN ? `k:${pl.seat}:${mi}:${i}` : `id:${t.id}`;
+        push(ctx, { key, cell: t.down ? -1 : cellFor(t.id), pos, quat, seat: pl.seat, region: 'meld', id: t.id === HIDDEN ? null : t.id });
         // added (kakan) tile stacked toward the centre on the sideways tile
         const added = order[i + 1];
         if (t.side && added?.stacked) {
@@ -285,7 +303,7 @@ export function layout(input: LayoutInput): Placement[] {
     const handRight = meldX - 0.45;
     if (open) {
       // face up for everyone to read, a winning hand in its sets
-      const scale = isOwn ? OWN_OPEN_SCALE : 1;
+      const scale = isOwn ? Math.min(OWN_OPEN_SCALE, 16 / open.flat().length) : 1;
       // two players can win on one tile: it lies with the first of them
       const sets = open.map((set) => set.filter((id) => !ctx.keys.has(`id:${id}`))).filter((set) => set.length);
       const count = sets.reduce((a, set) => a + set.length, 0);
@@ -305,15 +323,17 @@ export function layout(input: LayoutInput): Placement[] {
       const tiles = winTile === null ? view.hand : view.hand.filter((t) => t !== winTile);
       const drawn = view.drawn;
       const n = tiles.length + (drawn !== null ? 1 : 0);
-      const span = n * (TW * OWN_SCALE + GAP) + (drawn !== null ? 0.4 : 0);
-      // centre the hand on screen unless the melds push it left
-      let x0 = Math.min(-span / 2, handRight - span);
+      // Keep long hands within the camera's near edge. Melds sit in a separate
+      // row beyond the player's tiles, so they needn't push the rack off screen.
+      const scale = Math.min(OWN_SCALE, (20 - n * GAP) / n);
+      const span = n * (TW * scale + GAP) + (drawn !== null ? 0.4 : 0);
+      let x0 = -span / 2;
       const stand = (id: number, region: Region) => {
         const lift = input.selected?.has(id) ? 0.42 : 0;
-        const local = new Vector3(x0 + (TW * OWN_SCALE) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
+        const local = new Vector3(x0 + (TW * scale) / 2, OWN_HAND_Y + lift, OWN_HAND_Z - lift * 0.4);
         const { pos, quat } = toWorld(0, local, Q_OWN);
-        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region, id, scale: OWN_SCALE });
-        x0 += TW * OWN_SCALE + GAP;
+        push(ctx, { key: `id:${id}`, cell: cellFor(id), pos, quat, seat: pl.seat, region, id, scale });
+        x0 += TW * scale + GAP;
       };
       for (const id of tiles) stand(id, 'hand');
       if (drawn !== null) {
@@ -379,7 +399,7 @@ export function layout(input: LayoutInput): Placement[] {
 export function wallSlotWorld(view: PlayerView, ringPos: number): { pos: Vector3; quat: Quaternion } {
   const g = wallGeometry(view.wall.size, view.wall.dealer, view.wall.dice);
   const { seat, local } = wallSlot(g, ringPos);
-  return toWorld(relSeat(view, seat), local, Q_DOWN);
+  return toWorld(wallSide(view, seat), local, Q_DOWN);
 }
 
 /** World transform of the middle of a seat's concealed hand (for exchange animations). */

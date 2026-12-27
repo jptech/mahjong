@@ -1,0 +1,40 @@
+/** The rule book's illustrated hands must be legal and score the pattern printed beside them. */
+import { expect, test } from 'bun:test';
+import { parseTiles, scoreHand, tileToString, VARIANT_LIST, type ScoreItem, type VariantId } from '@mahjong/engine';
+import { GUIDES } from '../src/rules/content.ts';
+import { patternDescription } from '../src/rules/scoring.ts';
+
+/** Diagrams show the completed hand. Try each possible finish, including pair and inside waits. */
+function scoreExample(variant: VariantId, name: string, notation: string): ScoreItem | undefined {
+  const tiles = parseTiles(notation).map((id) => tileToString(id));
+  const opts = variant === 'hk' && name === 'Seven Pairs' ? { sevenPairs: true } : undefined;
+  for (const win of new Set(tiles)) {
+    const rest = tiles.slice();
+    rest.splice(rest.indexOf(win), 1);
+    for (const tsumo of [false, true]) {
+      // The illustrated seat wind is South and the prevailing wind is East.
+      const ev = scoreHand({ variant, hand: rest.join(''), win, seatWind: 1, roundWind: 0, tsumo, opts });
+      if (!ev?.valid) continue;
+      const item = ev.items.find((i) => i.name === name);
+      if (item) return item;
+    }
+  }
+}
+
+for (const { id, name } of VARIANT_LIST) {
+  test(`${name} rule book examples agree with the scorer and result sheet`, () => {
+    const guide = GUIDES[id];
+    expect(guide.id).toBe(id);
+    const examples = guide.scoring.flatMap((g) => g.items).filter((i) => i.example);
+    expect(examples.length).toBeGreaterThan(0);
+    for (const e of examples) {
+      const message = `${e.name} (${e.example})`;
+      const item = scoreExample(id, e.name, e.example!);
+      if (!item) throw new Error(`No legal finish scores ${message}`);
+      expect(patternDescription(id, item), message).toBe(e.description);
+      if (/yakuman/i.test(e.value)) expect(item.value, message).toBe(e.value === 'Double yakuman' ? 2 : 1);
+      else if (/limit|fence/i.test(e.value)) expect(item.limit, message).toBe(true);
+      else expect(item.value, message).toBe(parseInt(e.value, 10));
+    }
+  });
+}

@@ -1,6 +1,7 @@
 /** Explain the engine's scores and settlements alongside the tiles that earned them. */
 import type { PlayerView, ScoreItem, Transfer, VariantId, WinRecord } from '@mahjong/engine';
 import { GUIDES } from './content.ts';
+import { callWord } from '../state/words.ts';
 
 export const points = (n: number) => n.toLocaleString('en-US');
 
@@ -30,17 +31,64 @@ export function patternDescription(variant: VariantId, item: ScoreItem): string 
 export function explainWin(view: Pick<PlayerView, 'variant' | 'config' | 'dealer'>, w: WinRecord): string[] {
   const { basePoints, summary, items, title, fuDetails } = w.evaluation;
   const base = points(basePoints);
+  const provider = w.robbedKita ? 'The player who set North aside' : w.robbedKong ? `The player whose ${callWord(view.variant, 'kan').toLowerCase()} was robbed` : 'The discarder';
   const raw = items.reduce((sum, item) => sum + item.value, 0);
   switch (view.variant) {
+    case 'american':
+      return [
+        summary.jokerless ? `The ${summary.card}-point card line doubles to ${base} for a jokerless hand.` : `The card line is worth ${base} points.`,
+        w.tsumo ? `Each player pays double for a self-draw, or ${points(2 * basePoints)}.` : `The discarder pays ${points(2 * basePoints)}. Each other opponent pays ${base}.`,
+      ];
+    case 'mcr':
+      return [
+        `${summary.fan} fan qualifies before flowers.${summary.flowers ? ` Add ${summary.flowers} for flowers to reach ${base}.` : ''}`,
+        w.tsumo ? `Everyone pays 8 plus ${base}, or ${points(8 + basePoints)} each.` : `${provider} pays 8 plus ${base}, or ${points(8 + basePoints)}. The other two pay 8 each.`,
+      ];
+    case 'taiwan': {
+      const extra = Math.max(0, ...w.transfers.map(t => t.amount - basePoints));
+      const payer = w.tsumo ? 'Each opponent pays' : `${provider} pays`;
+      return [
+        `Base ${summary.base} + ${summary.tai} tai = ${base} points.`,
+        `${payer} the hand value.` + (extra ? ` Each payment involving East includes another ${extra} for the dealer and any repeats.` : ''),
+      ];
+    }
+    case 'guangdong':
+      return [
+        `The patterns are worth ${base} ${basePoints === 1 ? 'point' : 'points'} per share.`,
+        w.tsumo ? 'Each opponent pays one share. Any kong payments were settled during play.' : 'The player whose kong was robbed pays all three shares.',
+      ];
+    case 'zungjung': {
+      const liable = w.transfers.find(t => t.reason === 'responsibility');
+      return [
+        (raw > basePoints ? `The combined score stops at ${base}. ` : '') + `Three shares of ${base} give the winner ${points(3 * basePoints)} points.`,
+        liable ? `Two players pay 25 each. The responsible player pays the remaining ${points(liable.amount)}.` +
+          (liable.from !== w.from ? ' They discarded the same tile earlier this turn.' : '')
+          : !w.tsumo && basePoints > 25 ? 'The winner discarded the same tile first this turn, so everyone pays equally.'
+          : 'Each opponent pays one share.',
+      ];
+    }
+    case 'classical': {
+      const { points: mini, doubles } = summary;
+      return [
+        mini === undefined || doubles === undefined ? `A limit hand scores ${base} points.` :
+          `${mini} points × ${points(2 ** doubles)} = ${points(mini * 2 ** doubles)}` +
+          (mini * 2 ** doubles > basePoints ? `, capped at ${base}.` : '.'),
+        'Everyone pays the winner. The other three settle the differences between their scores. Double each payment involving East.',
+      ];
+    }
     case 'hk': {
       const faan = summary.faan!;
       const table = view.config.opts.table === 'full' ? 'full-spicy' : 'half-spicy';
       const cap = raw > faan ? `The table caps ${raw} faan at ${faan}. ` : '';
       return [
         `${cap}On the ${table} table, ${faan} faan is worth ${base} points.`,
-        w.tsumo ? 'Each opponent pays half the table value for a self-draw.'
-          : w.transfers.some((t) => t.reason === 'share') ? 'The discarder pays half. The other two players each pay a quarter.'
-          : 'The discarder pays the full table value.',
+        w.transfers.some((t) => t.reason === 'pao')
+          ? w.tsumo
+            ? 'The player who supplied the fourth meld or third dragon set pays all three half-shares.'
+            : 'The player whose kong was robbed pays all three half-shares, as for a self-draw.'
+          : w.tsumo ? 'Each opponent pays half the table value for a self-draw.'
+          : w.transfers.some((t) => t.reason === 'share') ? `${provider} pays half. The other two players each pay a quarter.`
+          : `${provider} pays the full table value.`,
       ];
     }
     case 'shanghai': {
@@ -49,7 +97,12 @@ export function explainWin(view: Pick<PlayerView, 'variant' | 'config' | 'dealer
         ? `A limit hand pays the full fence of ${base} points.`
         : `${flowers} flowers × ${points(2 ** fan)} (${fan} fan) = ${points(flowers * 2 ** fan)} points.` +
           (flowers * 2 ** fan > basePoints ? ` The fence caps this at ${base}.` : '');
-      return [value, w.tsumo ? 'Each opponent pays the hand value.' : 'The discarder alone pays.'];
+      return [
+        value,
+        w.tsumo ? 'Each opponent pays the hand value.'
+          : w.transfers.some((t) => t.reason === 'pao') ? 'The player whose kong was robbed pays three times the hand value.'
+          : `${provider} alone pays.`,
+      ];
     }
     case 'sichuan': {
       const fan = summary.fan!;
@@ -57,9 +110,10 @@ export function explainWin(view: Pick<PlayerView, 'variant' | 'config' | 'dealer
       return [
         (raw > fan ? `The table caps ${raw} fan at ${fan}. ` : '') + `10 points × ${points(2 ** fan)} (${fan} fan) = ${base} points.`,
         w.tsumo ? `Each remaining opponent pays ${base}${extra ? ` plus ${extra} for the self-draw` : ''}.`
-          : w.transfers.some((t) => t.reason === 'call transfer') ? 'The discarder also gives up the income from the last kong.' : 'The discarder alone pays.',
+          : w.transfers.some((t) => t.reason === 'call transfer') ? `${provider} also gives up the income from the last kong.` : `${provider} alone pays.`,
       ];
     }
+    case 'sanma':
     case 'riichi': {
       const lines: string[] = [];
       const { han, fu } = summary;
@@ -74,8 +128,9 @@ export function explainWin(view: Pick<PlayerView, 'variant' | 'config' | 'dealer
       const dealer = w.seat === view.dealer;
       const rule = w.evaluation.extra?.paoSeat !== undefined ? 'Liability shifts part or all of the payment to the responsible player'
         : w.tsumo ? (dealer ? 'Each opponent pays twice the base because the dealer won' : 'The dealer pays double the base and the others pay the base')
-        : `The discarder pays ${dealer ? '6× the base for a dealer win' : '4× the base'}`;
+        : `${provider} pays ${dealer ? '6× the base for a dealer win' : '4× the base'}`;
       lines.push(`${rule}. Round each payment up to the next 100.`);
+      if (view.variant === 'sanma' && w.tsumo) lines.push('Only two opponents pay. The missing share stays unpaid.');
       return lines;
     }
   }

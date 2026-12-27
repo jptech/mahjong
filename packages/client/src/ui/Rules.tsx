@@ -4,6 +4,7 @@ import { BASICS, CONTROLS, GUIDES, SOURCES, type RuleSection, type ScoringGroup 
 import { KEYART } from './art.ts';
 import { go, returnTo, rulesPage, type RulesPage } from '../state/app.ts';
 import { RichText, TileString } from './Tile.tsx';
+import { RULE_ART } from './ruleArt.ts';
 
 function Section({ sec }: { sec: RuleSection }) {
   return (
@@ -78,7 +79,7 @@ const shortNames: Record<string, string> = { basics: 'Basics', controls: 'Contro
 const chapters: { id: RulesPage; name: string; native: string; art: string }[] = [
   { id: 'basics', name: 'Mahjong basics', native: 'The essentials', art: '1m1s1p' },
   ...VARIANT_LIST.map(({ id, name, native }) => ({
-    id, name, native, art: { riichi: '4m0m6m', hk: '1f2f3f', sichuan: '678s', shanghai: '777z' }[id],
+    id, name, native, art: RULE_ART[id],
   })),
   { id: 'controls', name: 'Playing in this app', native: 'Table controls', art: '123z' },
 ];

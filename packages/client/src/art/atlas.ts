@@ -1,6 +1,6 @@
 /**
  * Renders every tile face into one canvas atlas (used as a WebGL texture and as the source for
- * small DOM tile images). Cells: kinds 0–41, then red 5m / 5p / 5s.
+ * small DOM tile images). Cells: kinds 0–41, then red 5m / 5p / 5s, back and joker.
  */
 import { FACE_H, FACE_W, faceSvg, indexLabel, paintingRect, INK, RED, BLUE } from './faces.ts';
 import birdUrl from '../../../../assets/img/tile-bird.webp';
@@ -37,6 +37,7 @@ const PAINTINGS: Record<number, string> = {
 
 /** Atlas cell of a tile kind (red = red-five variant). */
 export function cellOf(kind: number, red = false): number {
+  if (kind === 42) return 46;
   if (red && kind < 27 && kind % 9 === 4) return 42 + Math.floor(kind / 9);
   return kind;
 }
@@ -91,7 +92,7 @@ export async function buildAtlas(options: AtlasOptions): Promise<Atlas> {
   ctx.fillRect(0, 0, ATLAS_W, ATLAS_H);
 
   const jobs: { cell: number; kind: number; red: boolean }[] = [];
-  for (let k = 0; k < 42; k++) jobs.push({ cell: k, kind: k, red: false });
+  for (let k = 0; k <= 42; k++) jobs.push({ cell: cellOf(k), kind: k, red: false });
   for (let s = 0; s < 3; s++) jobs.push({ cell: 42 + s, kind: s * 9 + 4, red: true });
 
   const images = await Promise.all(

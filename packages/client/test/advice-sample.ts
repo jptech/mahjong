@@ -21,7 +21,7 @@ const only = args.includes('--variant') ? args[args.indexOf('--variant') + 1] : 
 
 /** Tiles as compact notation: 123m45p7z. */
 function notation(tiles: readonly TileId[]): string {
-  const ks = tiles.filter((t) => t < 136).map(kindOf).sort((a, b) => a - b);
+  const ks = tiles.filter((t) => t >= 0).map(kindOf).sort((a, b) => a - b);
   let out = '';
   for (let i = 0; i < ks.length; i++) {
     const s = kindToString(ks[i]!);
@@ -35,6 +35,7 @@ function notation(tiles: readonly TileId[]): string {
 function context(view: PlayerView): string {
   const me = view.players[view.seat!]!;
   const parts = [`hand ${notation(view.hand)}${view.drawn !== null ? ` + ${notation([view.drawn])}` : ''}`];
+  if (me.flowers.length) parts.push(`set aside ${notation(me.flowers)}`);
   if (me.melds.length) parts.push(`melds ${me.melds.map((m) => `${m.type}:${notation(m.tiles)}`).join(' ')}`);
   if (me.discards.length) parts.push(`discarded ${me.discards.map((d) => notation([d.tile])).join('')}`);
   if (view.claimTile !== null) parts.push(`offered ${notation([view.claimTile])}`);

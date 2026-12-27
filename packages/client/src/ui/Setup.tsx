@@ -1,8 +1,11 @@
-import { useState } from 'preact/hooks';
-import { defaultsOf, VARIANT_LIST, type OptionDef, type VariantId } from '@mahjong/engine';
+/** Configure a table for the house or a room with friends. */
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { defaultsOf, seatCount, VARIANT_LIST, type OptionDef, type VariantId } from '@mahjong/engine';
 import { PERSONAS, persona } from '@mahjong/ai';
 import { BACKDROP, portrait } from './art.ts';
-import { go, returnTo, rulesPage, session } from '../state/app.ts';
+import { go, returnTo, rulesPage, screen, session } from '../state/app.ts';
+import { TileString } from './Tile.tsx';
+import { RULE_ART } from './ruleArt.ts';
 import { settings, updateSettings } from '../state/settings.ts';
 import { LocalMatch, clearSave } from '../net/local.ts';
 import { GameSession } from '../state/session.ts';
@@ -61,13 +64,11 @@ export function OptionControl({ def, value, onChange, disabled }: { def: OptionD
 export function RulesetEditor({
   variant,
   opts,
-  onVariant,
   onOpts,
   disabled,
 }: {
   variant: VariantId;
   opts: Opts;
-  onVariant: (v: VariantId) => void;
   onOpts: (o: Opts) => void;
   disabled?: boolean;
 }) {
@@ -80,17 +81,18 @@ export function RulesetEditor({
   const rest = v.optionDefs.filter((d) => !primary.includes(d));
   return (
     <>
-      <section>
-        <h3>
-          {v.name} <span style={{ fontFamily: 'var(--display)', color: 'var(--ivory-3)', fontWeight: 500 }}>{v.native}</span>
-        </h3>
+      <section class="table-intro">
+        <div class="table-name">
+          <h3>{v.name} <small lang="zh-Hant">{v.native}</small></h3>
+          <span aria-hidden="true"><TileString notation={RULE_ART[variant]} size={27} /></span>
+        </div>
         <p class="lede">{v.description}</p>
         <p class="preset-note">
           <button
             class="link"
             onClick={() => {
               rulesPage.value = variant;
-              returnTo.value = 'setup';
+              returnTo.value = screen.value;
               go('rules');
             }}
           >
@@ -118,7 +120,7 @@ export function RulesetEditor({
         </div>
       ) : null}
       <details class="more">
-        <summary>All {rest.length} rule options</summary>
+        <summary>{rest.length === 1 ? 'One more rule option' : `${rest.length} more rule options`}</summary>
         <div class="options-grid">
           {rest.map((d) => (
             <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
@@ -127,22 +129,37 @@ export function RulesetEditor({
       </details>
     </>
   );
-  void onVariant;
 }
 
 export function VariantList({ variant, onPick, disabled }: { variant: VariantId; onPick: (v: VariantId) => void; disabled?: boolean }) {
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const selected = el.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (selected && el.clientHeight) {
+      const delta = selected.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      el.scrollTop += Math.min(0, delta) + Math.max(0, delta + selected.offsetHeight - el.clientHeight);
+    }
+    if (el.nextElementSibling) el.nextElementSibling.scrollTop = 0;
+  }, [variant]);
   return (
-    <div class="ruleset-list" role="group" aria-label="Rulesets">
+    <>
+    <label class="ruleset-select">Ruleset
+      <select class="input" value={variant} disabled={disabled} onChange={e => onPick(VARIANT_LIST[e.currentTarget.selectedIndex]!.id)}>
+        {VARIANT_LIST.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+      </select>
+    </label>
+    <div class="ruleset-list" ref={list} role="group" aria-label="Rulesets">
       {VARIANT_LIST.map((v) => (
         <button key={v.id} aria-pressed={variant === v.id} disabled={disabled} onClick={() => onPick(v.id)}>
-          <span class="glyph" aria-hidden="true">
-            {v.native.slice(0, 4)}
-          </span>
+          <span class="glyph" aria-hidden="true"><TileString notation={RULE_ART[v.id].slice(-2)} size={27} /></span>
           <b>{v.name}</b>
           <small>{v.tagline}</small>
         </button>
       ))}
     </div>
+    </>
   );
 }
 
@@ -159,24 +176,27 @@ function Skill({ value }: { value: number }) {
 
 export function Setup() {
   const s = settings.value;
-  const [variant, setVariant] = useState<VariantId>((s.lastVariant as VariantId) || 'riichi');
+  const [variant, setVariant] = useState<VariantId>(VARIANT_LIST.find(v => v.id === s.lastVariant)?.id ?? 'riichi');
+  const [coach, setCoach] = useState(s.coach);
   const [allOpts, setAllOpts] = useState<Record<string, Opts>>(s.lastOpts ?? {});
   const [opponents, setOpponents] = useState<string[]>(s.lastOpponents?.length === 3 ? s.lastOpponents : ['fox', 'tiger', 'crane']);
   const [editing, setEditing] = useState<number | null>(null);
   const opts = allOpts[variant] ?? {};
+  const guests = opponents.slice(0, seatCount({ variant, opts }) - 1);
+  const places = guests.length === 2 ? ['Right', 'Left'] : SEAT_NAMES;
 
   const start = () => {
-    updateSettings({ lastVariant: variant, lastOpts: allOpts, lastOpponents: opponents });
+    updateSettings({ lastVariant: variant, lastOpts: allOpts, lastOpponents: opponents, coach });
     clearSave();
     const m = LocalMatch.start({
       config: { variant, opts },
       me: { name: s.name || 'You', avatar: s.avatar },
-      opponents,
+      opponents: guests,
       speed: s.speed,
     });
     session.value = new GameSession(m, [
       { name: 'You', avatar: s.avatar, kind: 'human', connected: true, you: true },
-      ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
+      ...guests.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
     ]);
     go('game');
   };
@@ -184,7 +204,7 @@ export function Setup() {
   return (
     <div class="sheet-screen">
       <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
-      <div class="sheet plaque" role="dialog" aria-labelledby="setup-title">
+      <div class="sheet plaque setup" role="dialog" aria-labelledby="setup-title">
         <div class="sheet-head">
           <h2 id="setup-title">New game</h2>
           <span class="spacer" />
@@ -194,18 +214,22 @@ export function Setup() {
         </div>
         <div class="sheet-body">
           <div class="setup-grid">
-            <VariantList variant={variant} onPick={setVariant} />
+            <VariantList variant={variant} onPick={id => { setEditing(null); setVariant(id); }} />
             <div class="setup-detail">
-              <RulesetEditor variant={variant} opts={opts} onVariant={setVariant} onOpts={(o) => setAllOpts({ ...allOpts, [variant]: o })} />
+              <RulesetEditor key={variant} variant={variant} opts={opts} onOpts={(o) => setAllOpts({ ...allOpts, [variant]: o })} />
+              <label class="switch setup-coach">
+                <input type="checkbox" checked={coach} onChange={e => setCoach(e.currentTarget.checked)} />
+                <span class="text"><b>Play with a coach</b><small>Get a suggested move and a reason at every decision.</small></span>
+              </label>
               <section>
                 <h3>Opponents</h3>
                 <div class="opponents">
-                  {opponents.map((p, i) => {
+                  {guests.map((p, i) => {
                     const per = persona(p);
                     return (
                       <button key={i} class="opponent" aria-expanded={editing === i} onClick={() => setEditing(editing === i ? null : i)}>
                         <img src={portrait(p)} alt="" />
-                        <span class="seat-label">{SEAT_NAMES[i]}</span>
+                        <span class="seat-label">{places[i]}</span>
                         <b>{per.name}</b>
                         <small>
                           {per.title} <Skill value={per.skill} />
@@ -215,16 +239,17 @@ export function Setup() {
                   })}
                 </div>
                 {editing !== null ? (
-                  <div class="persona-strip" role="group" aria-label={`Choose the ${SEAT_NAMES[editing]!.toLowerCase()} opponent`}>
+                  <div class="persona-strip" role="group" aria-label={`Choose the ${places[editing]!.toLowerCase()} opponent`}>
                     {PERSONAS.map((p) => (
                       <button
                         key={p.id}
                         class="persona-chip"
                         aria-pressed={opponents[editing] === p.id}
-                        disabled={opponents.includes(p.id) && opponents[editing] !== p.id}
+                        disabled={guests.includes(p.id) && opponents[editing] !== p.id}
                         title={p.blurb}
                         onClick={() => {
                           const next = opponents.slice();
+                          if (guests.length === 2 && next[2] === p.id) next[2] = next[editing]!;
                           next[editing] = p.id;
                           setOpponents(next);
                           setEditing(null);

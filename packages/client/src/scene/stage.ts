@@ -16,10 +16,11 @@ import {
   WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
+import { dealOrder, HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
 import type { Atlas } from '../art/atlas.ts';
 import { Celebration } from './celebrate.ts';
 import { Dice } from './dice.ts';
+import { HOLD_MS, TilePress } from './press.ts';
 import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
 import { roomEnvironment } from './room.ts';
 import { FrameBudget, QUALITY, renderRatio } from './quality.ts';
@@ -59,6 +60,9 @@ export interface StageCallbacks {
 const EMPTY = new Set<number>();
 /** How long a winning tile takes to reach the winner (ms). */
 const WIN_FLIGHT = 460;
+/** The deal starts as the dice settle. Flower replacements overlap the last few tiles. */
+const DICE_MS = 680;
+const DEAL_CHUNK_MS = 56;
 const TINT_HOVER: [number, number, number] = [0.16, 0.11, 0.03];
 const TINT_KIND: [number, number, number] = [0.1, 0.075, 0.015];
 const THROWN_BACK_DIM = 0.82;
@@ -167,7 +171,10 @@ export class Stage {
 
     const el = this.renderer.domElement;
     el.addEventListener('webglcontextrestored', this.requestFrame);
+    el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerup', this.onPointerUp);
+    el.addEventListener('pointercancel', this.cancelPress);
     el.addEventListener('pointerleave', this.onPointerLeave);
     el.addEventListener('click', this.onClick);
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -217,13 +224,17 @@ export class Stage {
   /** Apply a new view. `events` are the events since the previous view (empty for snapshots). */
   update(view: PlayerView, events: GameEvent[], snapshot: boolean): { duration: number; cues: { at: number; event: GameEvent }[] } {
     const prev = this.view;
-    const plan = this.plan(prev, view, events, snapshot);
+    if (snapshot || events.some(e => e.type === 'handStart')) this.cancelPress();
+    const instant = snapshot || this.settings.reducedMotion;
+    const plan = Stage.plan(prev, view, events, instant);
+    if (plan.exits.size) this.tiles.exitTo(plan.exits, performance.now(), this.settings.speed);
     this.view = view;
-    this.relayout(plan, snapshot || this.settings.reducedMotion);
+    const landing = this.relayout(plan, instant);
     this.updateConsole();
     this.flourish(view, events, plan, snapshot);
-    const duration = plan.cues.length ? Math.max(...plan.cues.map((c) => c.at)) + 350 : 0;
-    return { duration: duration / this.settings.speed, cues: plan.cues.map((c) => ({ at: c.at / this.settings.speed, event: c.event })) };
+    if (instant) return { duration: 0, cues: snapshot ? [] : events.map(event => ({ at: 0, event })) };
+    const cues = plan.cues.map(c => ({ at: c.at / this.settings.speed, event: c.event }));
+    return { duration: Math.max(landing, ...cues.map(c => c.at)), cues };
   }
 
   /** Everything around the tiles that marks a moment: the dice at the deal, and a win. */
@@ -231,7 +242,7 @@ export class Stage {
     const now = performance.now();
     const still = snapshot || this.settings.reducedMotion;
     const speed = this.settings.speed;
-    if (snapshot || plan.dealing) this.dice.show(view.wall.dice, relSeat(view, view.wall.dealer), now, still ? 0 : undefined);
+    if (snapshot || plan.dealing) this.dice.show(view.wall.dice, relSeat(view, view.wall.dealer), now, still ? 0 : DICE_MS / speed);
     const over = view.phase === 'handEnd' || view.phase === 'gameEnd';
     if (still) {
       this.celebration.stop();
@@ -286,14 +297,15 @@ export class Stage {
     }
   }
 
-  private relayout(plan: Plan | null, instant: boolean): void {
-    if (!this.view) return;
+  private relayout(plan: Plan | null, instant: boolean): number {
+    if (!this.view) return 0;
     this.requestFrame();
     this.placements = layout({ view: this.view, selected: this.interaction.selected });
     const now = performance.now();
-    this.tiles.reconcile(this.placements, {
+    const duration = this.tiles.reconcile(this.placements, {
       now,
       instant,
+      reset: !!plan && (plan.dealing || instant),
       speed: this.settings.speed,
       renames: plan?.renames,
       origins: plan?.origins,
@@ -328,26 +340,26 @@ export class Stage {
     for (const pl of this.view.players) this.table.setRiichi(relSeat(this.view, pl.seat), !!pl.riichi);
     // Tiles may have moved, flipped or left: re-anchor (or drop) the hovered one.
     if (this.hoverKey) this.applyHover();
+    return duration;
   }
 
-  private plan(prev: PlayerView | null, view: PlayerView, events: GameEvent[], snapshot: boolean): Plan {
+  /** Build the tile choreography before touching the renderer. */
+  static plan(prev: PlayerView | null, view: PlayerView, events: GameEvent[], instant: boolean): Plan {
     const plan: Plan = { renames: new Map(), origins: new Map(), exits: new Map(), delays: new Map(), moves: new Map(), dealing: false, cues: [] };
-    if (snapshot || !prev) {
-      // rebuild wins from the view (bloody battle) — tiles revealed only at hand end
-      return plan;
-    }
+    plan.dealing = events.some(e => e.type === 'handStart');
+    if (instant || (!prev && !plan.dealing)) return plan;
     const me = view.seat;
     const tr = new RenameTracker();
-    const count = prev.players.map((p) => p.handCount);
-    let head = prev.wall.head;
-    const prevTail = new Set(prev.wall.tailTaken);
+    const count = prev?.players.map(p => p.handCount) ?? [0, 0, 0, 0];
+    let head = prev?.wall.head ?? 0;
+    const prevTail = new Set(plan.dealing ? [] : prev?.wall.tailTaken);
     const newTail = view.wall.tailTaken.filter((p) => !prevTail.has(p));
     let tailIdx = 0;
     let t = 0; // timeline (ms)
     const STEP = 300;
     const mark = (key: string) => plan.delays.set(key, t);
     const hidden = (seat: Seat, i: number) => `h:${seat}:${i}`;
-    const takeHidden = (seat: Seat, ids: number[], preferLast: boolean) => {
+    const takeHidden = (seat: Seat, ids: number[], preferLast: boolean, mask?: string) => {
       // move `ids.length` hidden tiles of `seat` into known ids, compacting the rest
       const n = count[seat]!;
       const k = Math.min(ids.length, n);
@@ -357,7 +369,12 @@ export class Stage {
         const pool = Array.from({ length: n }, (_, i) => i);
         for (let i = 0; i < k; i++) pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]!);
       }
-      const batch: [string, string][] = pick.map((idx, j) => [hidden(seat, idx), `id:${ids[j]}`]);
+      const batch: [string, string][] = pick.map((idx, j) => [hidden(seat, idx), mask ? `${mask}:${j}` : `id:${ids[j]}`]);
+      // During the deal the flower's hidden key has not yet appeared on the table.
+      if (plan.dealing) for (const [old, key] of batch) {
+        const origin = plan.origins.get(old);
+        if (origin) plan.origins.set(key, origin);
+      }
       const rest = Array.from({ length: n }, (_, i) => i).filter((i) => !pick.includes(i));
       rest.forEach((old, ni) => {
         if (old !== ni) batch.push([hidden(seat, old), hidden(seat, ni)]);
@@ -370,20 +387,12 @@ export class Stage {
     for (const e of events) {
       switch (e.type) {
         case 'handStart': {
-          plan.dealing = true;
           t = 0;
-          // deal order: 3 rounds of 4 tiles, then 1 each, starting with the dealer
-          let pos = 0;
+          const order = dealOrder(e.dealer, e.hands[0]!.length, view.players.length);
           const dealt: number[][] = [[], [], [], []];
-          for (let round = 0; round < 4; round++) {
-            for (let k = 0; k < 4; k++) {
-              const seat = ((e.dealer + k) % 4) as Seat;
-              const take = round < 3 ? 4 : 1;
-              for (let j = 0; j < take; j++) dealt[seat]!.push(pos++);
-            }
-          }
-          head = pos;
-          for (let s = 0; s < 4; s++) {
+          order.forEach((seat, pos) => dealt[seat]!.push(pos));
+          head = order.length;
+          for (let s = 0; s < view.players.length; s++) {
             const seat = s as Seat;
             const hand = e.hands[seat] ?? [];
             const positions = dealt[seat]!;
@@ -392,11 +401,11 @@ export class Stage {
               const ringPos = positions[i] ?? 0;
               plan.origins.set(key, wallSlotWorld(view, ringPos));
               const chunk = Math.floor(ringPos / 4);
-              plan.delays.set(key, 900 + chunk * 85 + (ringPos % 4) * 12);
+              plan.delays.set(key, DICE_MS + chunk * DEAL_CHUNK_MS + (ringPos % 4) * 12);
             });
             count[seat] = hand.length;
           }
-          t = 900 + 13 * 85 + 200;
+          t = DICE_MS + (order.length / 4) * DEAL_CHUNK_MS + 180;
           plan.cues.push({ at: 0, event: e });
           break;
         }
@@ -408,9 +417,21 @@ export class Stage {
           count[e.seat]!++;
           mark(key);
           plan.cues.push({ at: t, event: e });
-          t += STEP * 0.6;
+          t += plan.dealing ? 60 : STEP * 0.6;
           break;
         }
+        case 'redeem': {
+          if (me !== e.seat) {
+            const key = hidden(e.seat, count[e.seat]! - 1);
+            tr.apply([[key, `id:${e.tile}`], [`id:${e.joker}`, key]]);
+            mark(key);
+          } else mark(`id:${e.joker}`);
+          mark(`id:${e.tile}`);
+          plan.cues.push({ at: t, event: e });
+          t += STEP;
+          break;
+        }
+        case 'kita':
         case 'flower': {
           if (me !== e.seat) takeHidden(e.seat, [e.tile], true);
           else {
@@ -418,7 +439,7 @@ export class Stage {
             count[e.seat]!--;
           }
           plan.cues.push({ at: t, event: e });
-          t += STEP * 0.7;
+          t += plan.dealing ? 70 : STEP * 0.7;
           break;
         }
         case 'discard': {
@@ -452,9 +473,10 @@ export class Stage {
             else count[e.seat]!--;
             mark(`id:${added}`);
           } else {
-            if (me !== e.seat) takeHidden(e.seat, fromHand, false);
+            const mask = fromHand.includes(HIDDEN) ? `k:${e.seat}:${view.players[e.seat]!.melds.length - 1}` : undefined;
+            if (me !== e.seat) takeHidden(e.seat, fromHand, false, mask);
             else count[e.seat]! -= fromHand.length;
-            for (const id of e.meld.tiles) mark(`id:${id}`);
+            for (const [i, id] of e.meld.tiles.entries()) mark(mask ? `${mask}:${i}` : `id:${id}`);
           }
           plan.cues.push({ at: t, event: e });
           t += STEP * 1.4;
@@ -509,8 +531,6 @@ export class Stage {
       }
     }
     plan.renames = tr.result();
-    // exiting tiles: route them to their destination before they vanish
-    if (plan.exits.size) this.tiles.exitTo(plan.exits, performance.now(), this.settings.speed);
     return plan;
   }
 
@@ -520,8 +540,9 @@ export class Stage {
     const v = this.view;
     if (!v) return;
     const seats = [0, 1, 2, 3].map((rel) => {
-      const abs = (((v.seat ?? 0) + rel) % 4) as Seat;
-      const p = v.players[abs]!;
+      const p = v.players.find((player) => relSeat(v, player.seat) === rel);
+      if (!p) return { wind: '', dealer: false, points: '', active: false };
+      const abs = p.seat;
       return {
         wind: WIND_KANJI[p.wind] ?? '',
         dealer: abs === v.dealer,
@@ -544,36 +565,85 @@ export class Stage {
     return this.interaction.clickable.has(Number(key.slice(3)));
   }
 
-  private onPointerMove = (e: PointerEvent) => {
+  private press: TilePress | null = null;
+  private tapTimer: ReturnType<typeof setTimeout> | undefined;
+  private touch = false;
+
+  private pointAt(e: MouseEvent): void {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  private cancelPress = () => {
+    clearTimeout(this.tapTimer);
+    this.press = null;
+    this.setHover(null);
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.touch = e.pointerType === 'touch';
+    if (!this.touch) {
+      clearTimeout(this.tapTimer);
+      return;
+    }
+    this.cancelPress();
+    this.pointerInside = false;
+    if (!e.isPrimary) return;
+    this.pointAt(e);
+    const hit = this.pickAny();
+    const key = hit?.own && this.isClickableKey(hit.key) ? hit.key : null;
+    this.press = new TilePress(e, key, this.view);
+    this.tapTimer = setTimeout(this.inspectTouch, HOLD_MS);
+  };
+
+  private inspectTouch = () => {
+    if (!this.press) return;
+    this.press.inspecting = true;
+    this.setHover(this.pickAny());
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      const press = this.press;
+      if (press?.id !== e.pointerId) return;
+      this.pointAt(e);
+      if (press.move(e)) this.inspectTouch();
+      return;
+    }
+    clearTimeout(this.tapTimer);
+    this.pointAt(e);
     this.pointerInside = true;
     this.pickHover();
   };
 
-  private onPointerLeave = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    const press = this.press;
+    if (press?.id !== e.pointerId) return;
+    this.press = null;
+    clearTimeout(this.tapTimer);
+    this.pointAt(e);
+    const hit = this.pickAny();
+    if (hit?.own && this.isClickableKey(hit.key) && press.tapped(e, hit.key, this.view)) {
+      this.cb.onClick(Number(hit.key.slice(3)));
+      if (!this.isClickableKey(hit.key)) return;
+    }
+    this.setHover(hit);
+    if (hit) this.tapTimer = setTimeout(() => this.setHover(null), 2600);
+  };
+
+  private onPointerLeave = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return;
     this.pointerInside = false;
     this.setHover(null);
   };
 
   private onClick = (e: MouseEvent) => {
-    const r = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    // Touch was handled on release. Browsers also synthesize a mouse click after a tap.
+    if (this.touch || e.button !== 0) return;
+    this.pointAt(e);
     const key = this.tiles.pick(this.pointer, this.camera, (k, region) => OWN(region) && this.isClickableKey(k));
-    if (key) {
-      this.cb.onClick(Number(key.slice(3)));
-      return;
-    }
-    // Touch has no hover: a tap on any face shows its name for a moment.
-    if ((e as PointerEvent).pointerType && (e as PointerEvent).pointerType !== 'mouse') {
-      const seen = this.pickAny();
-      this.setHover(seen);
-      clearTimeout(this.tapTimer);
-      if (seen) this.tapTimer = setTimeout(() => this.setHover(null), 2600);
-    }
+    if (key) this.cb.onClick(Number(key.slice(3)));
   };
-
-  private tapTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Own hand tiles first; then any face-up tile on the table. */
   private pickAny(): { key: string; own: boolean } | null {
@@ -589,7 +659,7 @@ export class Stage {
   }
 
   private setHover(h: { key: string; own: boolean } | null): void {
-    if ((h?.key ?? null) === this.hoverKey) return;
+    if ((h?.key ?? null) === this.hoverKey && (h?.own ?? false) === this.hoverOwn) return;
     this.hoverKey = h?.key ?? null;
     this.hoverOwn = h?.own ?? false;
     this.applyHover();
@@ -600,7 +670,8 @@ export class Stage {
     this.requestFrame();
     const key = this.hoverKey;
     const id = key ? this.tiles.idOf(key) : null;
-    if (key && id === null) {
+    const region = key ? this.tiles.regionOf(key) : null;
+    if (key && (id === null || this.hoverOwn !== OWN(region))) {
       this.hoverKey = null;
       this.hoverOwn = false;
     }
@@ -615,7 +686,7 @@ export class Stage {
     const p = this.tiles.worldPosition(key);
     if (!p) return null;
     p.y += 1.1;
-    if (OWN(this.placements.find((tile) => tile.key === key)?.region ?? null)) p.z -= 0.58;
+    if (OWN(this.tiles.regionOf(key))) p.z -= 0.58;
     p.project(this.camera);
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
@@ -629,6 +700,7 @@ export class Stage {
   /** Keyboard focus: lift a tile as if hovered. */
   focusTile(id: number): void {
     this.requestFrame();
+    clearTimeout(this.tapTimer);
     this.pointerInside = false;
     const key = `id:${id}`;
     this.hoverKey = key;
@@ -808,7 +880,10 @@ export class Stage {
     const el = this.renderer.domElement;
     clearTimeout(this.tapTimer);
     el.removeEventListener('webglcontextrestored', this.requestFrame);
+    el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerup', this.onPointerUp);
+    el.removeEventListener('pointercancel', this.cancelPress);
     el.removeEventListener('pointerleave', this.onPointerLeave);
     el.removeEventListener('click', this.onClick);
     this.table.dispose();

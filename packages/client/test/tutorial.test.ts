@@ -1,3 +1,4 @@
+/** Play every guided hand and check the promised choices, scoring patterns and payouts. */
 import { describe, expect, test } from 'bun:test';
 import { INSTANT_PACING } from '@mahjong/host';
 import type { GameUpdate } from '@mahjong/protocol';
@@ -31,8 +32,69 @@ describe('lessons', () => {
       const explanation = explainWin({ config, variant: config.variant, dealer }, r.win!).join(' ');
       expect(explanation).toContain(r.win!.evaluation.basePoints.toLocaleString('en-US'));
       expect(explanation).not.toMatch(/undefined|NaN/);
+      // Concrete amounts and named bonuses in the lesson text must survive rule changes.
+      const { evaluation, transfers } = r.win!;
+      const patterns = evaluation.items.map((item) => item.key);
+      if (lesson.id === 'riichi-1') {
+        expect(r.log.some((line) => line.includes('draws 0p'))).toBe(true);
+        expect(patterns).toContain('ippatsu');
+        expect(patterns).toContain('ura');
+        expect(evaluation.summary.han).toBe(7);
+      }
+      if (lesson.id === 'hk-1') {
+        expect(patterns).toContain('seat_flowers');
+        expect(patterns).toContain('seat_seasons');
+        expect(patterns).toContain('flower_replacement');
+      }
+      if (lesson.id === 'hk-2') {
+        expect(evaluation.summary.faan).toBe(3);
+        expect(patterns.sort()).toEqual(['concealed', 'no_flowers', 'self_drawn']);
+      }
       if (lesson.id === 'sichuan-1') expect(explanation).toContain('plus 10 for the self-draw');
+      if (lesson.id === 'mcr-1') {
+        expect(evaluation.summary).toEqual({ fan: 11, flowers: 1 });
+        expect(patterns.sort()).toEqual(['closed', 'flowers', 'mixed_triple', 'short']);
+        expect(transfers.map(t => t.amount)).toEqual([20, 8, 8]);
+      }
+      if (lesson.id === 'mcr-2') {
+        expect(evaluation.summary).toEqual({ fan: 22, flowers: 0 });
+        expect(patterns.sort()).toEqual(['dragon', 'draw', 'knitted', 'single', 'types']);
+        expect(transfers.map(t => t.amount)).toEqual([30, 30, 30]);
+      }
       if (lesson.id === 'riichi-2') expect(explanation).toContain('26 rounded up');
+      if (lesson.id === 'sanma-1') {
+        expect(r.log.some((line) => line.includes('You set aside 4z'))).toBe(true);
+        expect(patterns).toContain('pinfu');
+        expect(patterns).toContain('rinshan');
+        expect(patterns).toContain('kita');
+        expect(patterns).toContain('dora');
+        expect(evaluation.summary.han).toBe(5);
+        expect(transfers.map(({ from, amount }) => [from, amount])).toEqual([[1, 4000], [2, 4000]]);
+      }
+      if (lesson.id === 'american-1') {
+        expect(r.log.filter((line) => line.includes('exchange direction')).map((line) => line.trim())).toEqual([
+          'exchange direction 1; you get 7m8s9p',
+          'exchange direction 2; you get 5s6s7s',
+          'exchange direction 3; you get 1f2f9s',
+        ]);
+        expect(evaluation.items.map((i) => i.name)).toEqual(['Three bridges', 'Jokerless']);
+        expect(transfers.map((t) => t.amount)).toEqual([100, 50, 50]);
+      }
+      if (lesson.id === 'american-2') {
+        expect(r.log.some((line) => line.includes('trade 3m for a joker'))).toBe(true);
+        expect(evaluation.items.map((i) => i.name)).toEqual(['Three bridges']);
+        expect(transfers.map((t) => t.amount)).toEqual([50, 50, 50]);
+      }
+      if (lesson.id === 'shanghai-1') expect(evaluation.summary).toMatchObject({ flowers: 4, fan: 1, points: 8 });
+      if (lesson.id === 'taiwan-1') expect(transfers.map((t) => t.amount)).toEqual([6]);
+      if (lesson.id === 'guangdong-1') expect(transfers.map((t) => t.amount)).toEqual([1, 1, 1]);
+      if (lesson.id === 'zungjung-1') expect(transfers.map(({ from, amount }) => [from, amount])).toEqual([[1, 85], [2, 25], [3, 25]]);
+      if (lesson.id === 'classical-1') {
+        expect(evaluation.extra?.scores).toEqual([28, 4, 8, 0]);
+        expect(transfers.map(({ from, to, amount }) => [from, to, amount])).toEqual([
+          [1, 0, 56], [2, 0, 56], [3, 0, 56], [1, 2, 4], [3, 1, 4], [3, 2, 8],
+        ]);
+      }
     });
   }
 
@@ -111,6 +173,8 @@ describe('lesson runner', () => {
     expect(restrict(turn, { do: 'discard', tile: '1z' })).toMatchObject({ discard: [108], riichi: [], tsumo: false });
     expect(restrict(turn, { do: 'tsumo' })).toMatchObject({ discard: [], tsumo: true });
     expect(restrict(turn, { do: 'pon' })).toBeNull();
+    expect(restrict({ ...turn, kita: [120] }, { do: 'kita' })).toMatchObject({ discard: [], tsumo: false, kita: [120] });
+    expect(restrict({ ...turn, kita: [120] }, { do: 'tsumo' })).toMatchObject({ kita: [], tsumo: true });
     const claim = { kind: 'claim' as const, tile: 8, from: 3 as const, source: 'discard' as const, ron: true, pon: [[9, 10]] as [number, number][], minkan: false, chi: [[0, 4]] as [number, number][] };
     expect(restrict(claim, { do: 'chi' })).toMatchObject({ ron: false, pon: [], chi: [[0, 4]] });
     expect(restrict(claim, { do: 'kan' })).toBeNull();
@@ -120,6 +184,10 @@ describe('lesson runner', () => {
     expect(accepts({ do: 'riichi' }, a({ type: 'discard', tile: 4 }))).toBe(false);
     expect(accepts({ do: 'riichi' }, a({ type: 'discard', tile: 4, riichi: true }))).toBe(true);
     expect(accepts({ do: 'kan' }, a({ type: 'ankan', kind: 4 }))).toBe(true);
+    expect(accepts({ do: 'exchange', count: 0 }, { type: 'exchange', count: 1, tiles: [] })).toBe(false);
+    expect(accepts({ do: 'exchange', count: 0 }, { type: 'exchange', count: 0, tiles: [] })).toBe(true);
+    expect(accepts({ do: 'expose', tiles: '3m1j' }, { type: 'expose', tiles: [149, 9] })).toBe(true);
+    expect(accepts({ do: 'redeem', tile: '3m' }, { type: 'redeem', tile: 2, joker: 144 })).toBe(false);
     expect(accepts({ do: 'next' }, a({ type: 'pass' }))).toBe(false);
   });
 

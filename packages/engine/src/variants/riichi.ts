@@ -69,7 +69,7 @@ interface Scored {
   fixedLimit?: boolean;
 }
 
-const DORA_KEYS = ['dora', 'aka', 'ura'];
+const DORA_KEYS = ['dora', 'aka', 'ura', 'kita'];
 const hasYaku = (s: Scored): boolean => s.yakuman > 0 || s.items.some((i) => !DORA_KEYS.includes(i.key));
 
 /**
@@ -150,13 +150,14 @@ function scoreRegular(game: GameState, ctx: WinContext, r: Reading): Scored {
   const closed = isClosedHand(ctx);
   const add = (key: string, name: string, native: string, han: number) => items.push(item(key, name, native, han, H));
 
-  if (ctx.doubleRiichi) add('double_riichi', 'Double Riichi', 'ダブル立直', 2);
-  else if (ctx.riichi) add('riichi', 'Riichi', '立直', 1);
-  if (ctx.ippatsu) add('ippatsu', 'Ippatsu', '一発', 1);
+  const declared = closed && ctx.riichi;
+  if (declared && ctx.doubleRiichi) add('double_riichi', 'Double Riichi', 'ダブル立直', 2);
+  else if (declared) add('riichi', 'Riichi', '立直', 1);
+  if (declared && ctx.ippatsu) add('ippatsu', 'Ippatsu', '一発', 1);
   if (closed && ctx.tsumo) add('menzen_tsumo', 'Fully Concealed Self-Draw', '門前清自摸和', 1);
   if (ctx.haitei) add('haitei', 'Under the Sea', '海底摸月', 1);
   if (ctx.houtei) add('houtei', 'Under the River', '河底撈魚', 1);
-  if (ctx.rinshan) add('rinshan', 'After a Kan', '嶺上開花', 1);
+  if (ctx.rinshan) add('rinshan', game.rules.kita ? 'Replacement draw' : 'After a Kan', '嶺上開花', 1);
   if (ctx.chankan) add('chankan', 'Robbing a Kan', '槍槓', 1);
   if (prof.allSimples && (closed || op.kuitan)) add('tanyao', 'All Simples', '断幺九', 1);
   if (prof.pure) add('chinitsu', 'Full Flush', '清一色', closed ? 6 : 5);
@@ -260,28 +261,25 @@ function scoreRegular(game: GameState, ctx: WinContext, r: Reading): Scored {
   const yakuHan = items.reduce((a, b) => a + b.value, 0);
   if (yakuHan > 0) {
     const tiles = allTiles(ctx);
-    const dora = countDora(tiles, ctx.doraIndicators);
+    // Extracted Norths are not part of the hand for yaku or fu. They can still be indicator dora.
+    if (game.rules.kita && ctx.flowers.length) {
+      add('kita', 'North bonus', '抜きドラ', ctx.flowers.length);
+      tiles.push(...ctx.flowers);
+    }
+    const dora = countDora(tiles, ctx.doraIndicators, game.rules.kita);
     if (dora) add('dora', 'Dora', 'ドラ', dora);
     if (op.redFives) {
       const aka = tiles.filter((t) => isRedId(t, true)).length;
       if (aka) add('aka', 'Red Five', '赤ドラ', aka);
     }
-    if (ctx.riichi) {
-      const ura = countDora(tiles, ctx.uraIndicators);
+    if (declared) {
+      const ura = countDora(tiles, ctx.uraIndicators, game.rules.kita);
       if (ura) add('ura', 'Ura Dora', '裏ドラ', ura);
     }
   }
   const han = items.reduce((a, b) => a + b.value, 0);
   return { items, han, fu, fuDetails, yakuman: 0, pao: null };
 }
-
-const LIMITS: [number, string][] = [
-  [8000, 'Yakuman'],
-  [6000, 'Sanbaiman'],
-  [4000, 'Baiman'],
-  [3000, 'Haneman'],
-  [2000, 'Mangan'],
-];
 
 function basePoints(op: RiichiOpts, s: Scored): { base: number; title: string } {
   if (s.yakuman) {
@@ -304,6 +302,12 @@ function basePoints(op: RiichiOpts, s: Scored): { base: number; title: string } 
 export function riichiPayments(base: number, dealer: boolean): { ron: number; tsumoDealer: number; tsumoOther: number } {
   if (dealer) return { ron: ceil100(base * 6), tsumoDealer: 0, tsumoOther: ceil100(base * 2) };
   return { ron: ceil100(base * 4), tsumoDealer: ceil100(base * 2), tsumoOther: ceil100(base) };
+}
+
+/** Sanma uses tsumo loss. The absent non-dealer contributes nothing to a self-draw. */
+function tsumoValue(base: number, dealer: boolean, players: number): number {
+  const p = riichiPayments(base, dealer);
+  return dealer ? p.tsumoOther * (players - 1) : p.tsumoDealer + p.tsumoOther * (players - 2);
 }
 
 function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
@@ -329,7 +333,6 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   }
   const b = best!;
   const valid = hasYaku(b.s);
-  const pay = riichiPayments(b.base, ctx.isDealer);
   return {
     valid,
     ...(valid ? {} : { invalidReason: 'No yaku' }),
@@ -341,7 +344,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     // mangan; haneman and baiman; sanbaiman and yakuman
     grade: b.base >= 6000 ? 3 : b.base >= 3000 ? 2 : b.base >= 2000 ? 1 : 0,
     basePoints: b.base,
-    value: ctx.tsumo ? (ctx.isDealer ? pay.tsumoOther * 3 : pay.tsumoDealer + pay.tsumoOther * 2) : pay.ron,
+    value: ctx.tsumo ? tsumoValue(b.base, ctx.isDealer, game.rules.playerCount ?? 4) : riichiPayments(b.base, ctx.isDealer).ron,
     extra: {
       thirteenOrphans: rs.some((r) => r.form === 'thirteenOrphans'),
       ...(b.s.pao ? { paoSeat: b.s.pao.seat, paoMult: b.s.pao.mult } : {}),
@@ -354,6 +357,8 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
   const dealer = h.dealer;
   const isDealer = w.seat === dealer;
   const honba = h.honba;
+  const players = h.players.length;
+  const honbaTotal = 100 * (players - 1) * honba;
   const ev = w.evaluation;
   const t: Transfer[] = [];
   const paoSeat = ev.extra?.['paoSeat'] as Seat | undefined;
@@ -364,16 +369,16 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
   if (w.tsumo) {
     if (restBase > 0) {
       const p = riichiPayments(restBase, isDealer);
-      for (let s = 0; s < 4; s++) {
+      for (let s = 0; s < players; s++) {
         if (s === w.seat) continue;
         const amt = isDealer ? p.tsumoOther : s === dealer ? p.tsumoDealer : p.tsumoOther;
         t.push({ from: s, to: w.seat, amount: amt, reason: 'tsumo' });
       }
     }
-    if (paoBase > 0) t.push({ from: paoSeat!, to: w.seat, amount: riichiPayments(paoBase, isDealer).ron, reason: 'pao' });
+    if (paoBase > 0) t.push({ from: paoSeat!, to: w.seat, amount: tsumoValue(paoBase, isDealer, players), reason: 'pao' });
     if (honba) {
-      if (paoBase > 0 && restBase === 0) t.push({ from: paoSeat!, to: w.seat, amount: 300 * honba, reason: 'honba' });
-      else for (let s = 0; s < 4; s++) if (s !== w.seat) t.push({ from: s, to: w.seat, amount: 100 * honba, reason: 'honba' });
+      if (paoBase > 0 && restBase === 0) t.push({ from: paoSeat!, to: w.seat, amount: honbaTotal, reason: 'honba' });
+      else for (let s = 0; s < players; s++) if (s !== w.seat) t.push({ from: s, to: w.seat, amount: 100 * honba, reason: 'honba' });
     }
   } else {
     const from = w.from!;
@@ -386,7 +391,7 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
         t.push({ from: paoSeat!, to: w.seat, amount: full / 2, reason: 'pao' });
       }
     }
-    if (honba) t.push({ from, to: w.seat, amount: 300 * honba, reason: 'honba' });
+    if (honba) t.push({ from, to: w.seat, amount: honbaTotal, reason: 'honba' });
   }
   if (index === 0 && game.pot > 0) t.push({ from: 'pot', to: w.seat, amount: game.pot, reason: 'riichi sticks' });
   return t.filter((x) => x.amount > 0);
@@ -396,18 +401,20 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
   const h = game.hand!;
   const op = o(game);
   const tenpai: Seat[] = [];
-  for (let s = 0; s < 4; s++) {
+  const players = h.players.length;
+  for (let s = 0; s < players; s++) {
     const p = h.players[s]!;
     const c = countIds(p.hand);
     const held = c.slice();
     for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
+    for (const k of game.rules.excludedKinds ?? []) held[k] = 4;
     if (waitsOf(c, game.rules.forms, held).length) tenpai.push(s);
   }
   const transfers: Transfer[] = [];
   const notes: DrawSettlement['notes'] = [];
   const nagashi: Seat[] = [];
   if (op.nagashi) {
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < players; s++) {
       const p = h.players[s]!;
       if (p.discards.length && p.discards.every((d) => isYaochu(kindOf(d.tile)) && !d.claimed)) nagashi.push(s);
     }
@@ -416,17 +423,15 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
     for (const s of nagashi) {
       notes.push({ seat: s, text: 'Nagashi Mangan' });
       const isDealer = s === h.dealer;
-      for (let x = 0; x < 4; x++) {
+      for (let x = 0; x < players; x++) {
         if (x === s) continue;
         transfers.push({ from: x, to: s, amount: isDealer || x === h.dealer ? 4000 : 2000, reason: 'nagashi mangan' });
       }
     }
-  } else if (tenpai.length > 0 && tenpai.length < 4) {
-    const gain = 3000 / tenpai.length;
-    const loss = 3000 / (4 - tenpai.length);
-    const noten = [0, 1, 2, 3].filter((s) => !tenpai.includes(s));
-    // pair each noten player's payment proportionally across tenpai players
-    for (const n of noten) for (const t of tenpai) transfers.push({ from: n, to: t, amount: (loss * gain) / 3000, reason: 'noten penalty' });
+  } else if (tenpai.length > 0 && tenpai.length < players) {
+    const noten = h.players.flatMap((_, s) => tenpai.includes(s) ? [] : [s]);
+    const amount = (1000 * (players - 1)) / (noten.length * tenpai.length);
+    for (const n of noten) for (const t of tenpai) transfers.push({ from: n, to: t, amount, reason: 'noten penalty' });
   }
   return { transfers, notes, tenpai, reveal: tenpai, dealerRepeats: tenpai.includes(h.dealer) };
 }
@@ -435,7 +440,8 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
   const op = o(game);
   const rounds = op.length === 'east' ? 1 : 2;
   const target = op.returnPoints;
-  const wasAllLast = game.roundWind >= rounds - 1 && game.handNumber === 3;
+  const players = game.points.length;
+  const wasAllLast = game.roundWind >= rounds - 1 && game.handNumber === players - 1;
   const wasExtension = game.roundWind >= rounds;
   const dealer = game.dealer;
   const repeats = result.dealerRepeats;
@@ -453,14 +459,14 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
   const dealerTenpai = result.kind === 'exhaustive' && result.tenpai.includes(dealer);
   if ((dealerWon || dealerTenpai) && (wasAllLast || wasExtension) && op.agariyame) {
     const top = Math.max(...game.points);
-    const leaders = [0, 1, 2, 3].filter((s) => game.points[s] === top);
+    const leaders = game.points.flatMap((p, s) => p === top ? [s] : []);
     if (leaders[0] === dealer && leaders.length === 1 && top >= target) return { over: true };
   }
 
   if (!repeats) {
-    game.dealer = (dealer + 1) % 4;
+    game.dealer = (dealer + 1) % players;
     game.handNumber++;
-    if (game.handNumber === 4) {
+    if (game.handNumber === players) {
       game.handNumber = 0;
       game.roundWind++;
     }
@@ -476,7 +482,7 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
 
 function rankSeats(game: GameState): Seat[] {
   // ties broken by seat order starting from the initial dealer
-  const order = [0, 1, 2, 3].map((i) => (game.initialDealer + i) % 4);
+  const order = game.points.map((_, i) => (game.initialDealer + i) % game.points.length);
   return order.slice().sort((a, b) => game.points[b]! - game.points[a]! || order.indexOf(a) - order.indexOf(b));
 }
 
@@ -491,11 +497,13 @@ function standings(game: GameState): Standing[] {
   const umaTable: Record<string, number[]> = {
     none: [0, 0, 0, 0],
     '5-10': [10, 5, -5, -10],
+    '5-15': [15, 5, -5, -15],
     '10-20': [20, 10, -10, -20],
     '10-30': [30, 10, -10, -30],
   };
-  const uma = umaTable[op.uma] ?? umaTable['10-20']!;
-  const oka = ((op.returnPoints - op.startingPoints) * 4) / 1000;
+  const bonus = op.uma === 'none' ? 0 : op.uma === '20' ? 20 : 15;
+  const uma = ranked.length === 3 ? [bonus, 0, -bonus] : umaTable[op.uma] ?? umaTable['10-20']!;
+  const oka = ((op.returnPoints - op.startingPoints) * ranked.length) / 1000;
   return ranked.map((seat, rank) => {
     const pts = game.points[seat]!;
     const score = Math.round(((pts - op.returnPoints) / 1000 + uma[rank]! + (rank === 0 ? oka : 0)) * 10) / 10;
@@ -526,6 +534,7 @@ const optionDefs: OptionDef[] = [
     choices: [
       { value: 'none', label: 'None' },
       { value: '5-10', label: '+10 / +5 / −5 / −10' },
+      { value: '5-15', label: '+15 / +5 / −5 / −15' },
       { value: '10-20', label: '+20 / +10 / −10 / −20' },
       { value: '10-30', label: '+30 / +10 / −10 / −30' },
     ],
@@ -536,7 +545,7 @@ const optionDefs: OptionDef[] = [
   { key: 'kazoe', label: 'Counted yakuman', description: '13+ han scores as yakuman.', type: 'bool', default: true },
   { key: 'kiriage', label: 'Round up to mangan', description: '4 han 30 fu and 3 han 60 fu pay as mangan.', type: 'bool', default: false },
   { key: 'tobi', label: 'Bust ends the game', type: 'bool', default: true },
-  { key: 'agariyame', label: 'Dealer may stop in all-last', description: 'The game ends when the all-last dealer wins or is tenpai while in first place.', type: 'bool', default: true },
+  { key: 'agariyame', label: 'End on a leading dealer', description: 'On the final hand, stop if the dealer wins or finishes ready, leads outright and meets the target.', type: 'bool', default: true },
   { key: 'extension', label: 'Sudden-death extension', description: 'If nobody reaches the target, play continues into the next wind.', type: 'bool', default: true },
   {
     key: 'multiRon',
@@ -571,7 +580,7 @@ export const riichi: Variant = {
   native: '立直麻雀',
   tagline: 'The Japanese game of yaku, dora and riichi',
   description:
-    'The modern Japanese game. Every winning hand needs at least one yaku; declare riichi on a closed ready hand for a bonus han and the chance of ura dora. Score in han and fu, with dora, honba and riichi deposits. Careful defence matters: you may not win on a tile you have already discarded (furiten).',
+    'Every win needs a yaku. Declare riichi on a closed ready hand to earn one and unlock hidden dora bonuses. Watch your discards. If any of your waits is among them, only a self-draw can win.',
   optionDefs,
   pointsLabel: 'pts',
   presets: [
@@ -582,6 +591,28 @@ export const riichi: Variant = {
       name: 'Classic',
       description: 'No red fives, no double yakuman, round-up mangan.',
       opts: { redFives: false, doubleYakuman: false, kiriage: true },
+    },
+    {
+      id: 'tournament',
+      name: 'Tournament',
+      description: '30,000 points each, no red fives. One winner per hand. Play out East and South.',
+      opts: {
+        startingPoints: 30000,
+        returnPoints: 30000,
+        uma: '5-15',
+        redFives: false,
+        doubleYakuman: false,
+        kiriage: true,
+        tobi: false,
+        agariyame: false,
+        extension: false,
+        multiRon: 'headBump',
+        tripleRonAbort: false,
+        renhou: 'mangan',
+        doubleWindFu: 2,
+        nagashi: false,
+        abortiveDraws: false,
+      },
     },
   ],
   coreRules(opts: Record<string, OptionValue>): CoreRules {

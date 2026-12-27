@@ -1,11 +1,11 @@
 # Lessons and the coach
 
-Lessons are real hands on the real engine. A lesson deals a prepared wall, so every tile is known in advance. It scripts the other three players and walks you through a list of beats: a line of coaching, and the one thing to do next. The practice coach is separate: in an ordinary game it suggests the house player's move and gives the reason in one sentence.
+Lessons are real hands on the real engine. A lesson deals a prepared wall, so every tile is known in advance. It scripts the other players and walks you through a list of beats. Each beat gives a line of coaching and the one thing to do next. The practice coach suggests a house player's move and explains the choice during an ordinary game.
 
 | File | What it holds |
 | --- | --- |
 | `packages/client/src/tutorial/types.ts` | The lesson format: `Lesson`, `WallPlan`, `Beat`, `Expect`, `When`, `Point`, `BotScript` |
-| `tutorial/lessons.ts` | `LESSONS` and `TRACKS` (basics, riichi, hk, sichuan, shanghai) |
+| `tutorial/lessons.ts` | `LESSONS` and `TRACKS` (the basics and each ruleset) |
 | `tutorial/runner.ts` | `TutorialMatch`, a `MatchTransport` that runs a lesson |
 | `tutorial/solve.ts` | The action that satisfies a beat (used by tests and the driver) |
 | `tutorial/play.ts` | Starting and leaving lessons; finished lessons (`mahjong:lessons:v1`) |
@@ -25,6 +25,11 @@ Lessons are real hands on the real engine. A lesson deals a prepared wall, so ev
   - `end`: the hand is over for you.
 - **Narrows your options to the beat's `expect`.**
   - `{ do: 'discard', tile: '4z' }` offers only North winds. Any other move gets a nudge instead of being played.
+  - `{ do: 'kan' }` includes all three actions. The engine offers `ankan` or `kakan` on a turn and `minkan` on a claim.
+  - `{ do: 'kita' }` sets aside a North and draws a replacement from `wall.tail`. See `sanma-1`.
+  - American hands use `{ do: 'expose', tiles: '3m1j' }` for the player's own tiles in a called group and `{ do: 'redeem', tile: '3m' }` for a trade. See `american-2`.
+  - A Charleston pass uses `{ do: 'exchange', tiles: '45m8p' }`. A vote or courtesy offer uses `{ do: 'exchange', count: 0 }`. Give each scripted opponent a `passes` array of their first three passes in right, across, left order. They then vote to stop and offer zero. See `american-1`.
+  - `{ do: 'pass' }` keeps Pass visible and hides the other claim buttons. See `hk-2` for passing a chow to protect the minimum faan.
   - `{ do: 'next' }` pauses the scheduler, so the table holds still while you read, until you press Next.
   - `{ do: 'free' }` lifts all limits until the hand ends.
 - **Points and pulses.** Tiles in `show` (or the tile the beat asks for) pulse. `point` makes part of the HUD breathe: `plates`, `actions`, `dora`, `round` or `menu`.
@@ -43,6 +48,8 @@ The scripted players (`botMove` in `runner.ts`) always discard the tile they jus
 
 You are the dealer unless `dealer` says otherwise. `seed` fixes everything the wall does not: dice, the Sichuan exchange direction, and the filler tiles.
 
+Sanma has only seats 0, 1 and 2. The runner sizes the host and scripted player list with `seatCount(lesson.config)`. After the dealer's first draw at `draws[0]`, the dealer's next live draw is `draws[3]` if nobody called.
+
 ## Writing a wall plan
 
 ```ts
@@ -55,10 +62,10 @@ wall: {
 }
 ```
 
-- Live draws go in turn order: dealer first, then right, across, left, and round again. With you as dealer, `draws[0]` is your 14th tile, `draws[1..3]` are what Crane, Tortoise and Owl draw and discard, `draws[4]` is your next draw, and so on.
+- Live draws start with the dealer and continue in turn order. As dealer, you take `draws[0]` as your 14th tile (17th in Taiwanese). At four-player tables Crane, Tortoise and Owl then take `draws[1..3]` and you take `draws[4]`.
 - A call changes the order: after you pung, play continues from the player on your right. Count draws in the order turns actually happen, and check with the driver (below).
 - In Sichuan, `draws[0]` (the dealer's 14th) is drawn only after the exchange and missing-suit choice.
-- Tiles use the engine's notation: `123m` characters, `456p` dots, `789s` bamboo, `1234z` winds E S W N, `567z` dragons white, green, red, `0p` red five, `1f`–`4f` flowers, `1y`–`4y` seasons. `stackWall` throws if you ask for a fifth copy or more than 13 starting tiles.
+- Tiles use the engine's notation. Use `123m` for Characters, `456p` for Dots, `789s` for Bamboo, `1234z` for winds E S W N, `567z` for dragons white, green, red, `0p` for a red five, `1f`–`4f` for flowers, `1y`–`4y` for seasons and `1j` for a joker. `stackWall` rejects unavailable tiles and hands larger than the deal size (16 tiles in Taiwanese, 13 elsewhere).
 - In `say`, `[notation]` renders tiles inline. Keep each beat to one idea and two or three sentences, in plain English, naming tiles the way the tile card does.
 
 ## Workflow
@@ -71,10 +78,12 @@ wall: {
    - there are no strays (the player is never offered a decision no beat asked for)
    - there are no hidden wins (the lesson never narrows away, or passes for the player, a win the engine offered: `hiddenWins`). If this fails, the hand is ready earlier than the script says. Change the wall so that only the planned tile completes it.
    - every beat is seen
+   - the guide allows the button needed for each scripted action
    - you win and no one else does
    - every scoring pattern of the win has a rule book description, and the score explanation reads cleanly
+   - the bonuses and payments described in the lesson match the result
 5. Play it in the browser (Learn → your lesson). Check that the coach card stays clear of the plates and the hand at desktop and phone sizes. The runner's `strays` and `hiddenWins` counters (`__mj.session.value.tutorial.strays`) should stay 0.
-6. Add the lesson to `LESSONS` in track order. A new track needs an entry in `TRACKS` and a `Track` id in `types.ts`.
+6. Add the lesson to `LESSONS` in track order. A new track needs an entry in `TRACKS`. The `Track` type includes every `VariantId`.
 
 ## The practice coach
 
@@ -94,6 +103,10 @@ Two rules keep the sentences honest:
 
 Everything the coach and the tips count comes from `seenCounts(view)`: tiles face up on the table and in your own hand. A count is of copies "unseen", never "left in the wall", because some are in other hands. `packages/client/test/coach-facts.test.ts` plays bot games and recounts every number and comparison in every sentence from the view alone, and checks that six different arrangements of the hidden tiles get the same advice and the same tips.
 
-It then adds what the discard leaves you waiting on, from `discardHint`. The coach and tile tip use the same legal waits and unseen-copy counts. They say "one draw from ready" only when at least one unseen draw can leave a live legal wait after discarding. The coach explains calls and passes in terms of the group they make, the hand being built or what would be given up. Wins, riichi, the exchange and the missing suit have their own sentences.
+The coach and tile tip both use `discardHint` for legal waits and unseen-copy counts. The coach lists the winning tiles with unseen copies. The detailed card also shows tiles with no unseen copies or no legal win. They say "one draw from ready" only when at least one unseen draw can leave a live legal wait after discarding.
 
-The sentences are built from parts, so read them in bulk after any change: `bun packages/client/test/advice-sample.ts 3` prints one example of every shape from bot games in all four rulesets. Add `--hands` to print, under each sentence, what the player could see when it was said (hand, melds, discards, threats); `--variant hk` and `--grep "Seven Pairs"` narrow it. Read the advice against the hand: a sentence can be well formed and still be the wrong thing to say of those tiles. Look for repeated words, wrong agreement ("0 of them"), and advice that makes no sense for the ruleset (a chow "toward Seven Pairs"). `packages/client/test/hints.test.ts` pins the cases that must never regress: a hand with no yaku, furiten, a Shanghai shape that cannot win, Sichuan's missing suit.
+The coach explains calls and passes in terms of the group they make, the hand being built or what would be given up. `Advice.callTiles` identifies the exact choice when several sets are offered, including red-five choices. The call's keyboard shortcut follows that highlighted choice. The menu suspends action and automatic play shortcuts. The exchange and missing-suit prompts share `Advice.exchange` and `Advice.dingque` with the coach.
+
+Read the generated sentences in bulk after changes. `bun packages/client/test/advice-sample.ts 3` prints one example of each kind from bot games under every ruleset. Add `--hands` to print the visible tiles and threats under each sentence. Use `--variant hk` and `--grep "Seven Pairs"` to narrow the list. Look for repeated words, wrong agreement and advice that contradicts the rules, such as a chow toward Seven Pairs. Regression cases live in `packages/client/test/hints.test.ts`.
+
+`bun test packages/client/test/coach-play.test.ts` follows the suggested moves for every seat through a match on each preset. It checks that the engine accepts each suggestion, that the coach takes every offered win and that the action log reproduces the final state. A legal move can still have a misleading explanation. The separate coach facts tests check statements against the visible tiles. The competition tests cover discard-only waits, including a Chicken Hand that falls short of eight fan on an ordinary self-draw.

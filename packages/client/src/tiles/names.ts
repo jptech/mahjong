@@ -78,6 +78,7 @@ export function tileInfo(kind: number, red = false): TileInfo {
     };
   }
   if (kind < 34) return { kind, ...HONORS[kind - 27]! };
+  if (kind === 42) return { kind, name: 'Joker', native: '', category: 'Wild tile', note: 'Replaces a tile in a group of three or more identical tiles. Never pass one in the Charleston.' };
   const b = BONUS[kind - 34]!;
   const i = (kind - 34) % 4;
   const flower = kind < 38;
@@ -99,12 +100,13 @@ export function tileWords(id: TileId, redFives = false): string {
 
 /** Name of a tile kind (no red flag). */
 export function kindName(kind: number): string {
-  return kind >= 0 && kind < 42 ? tileInfo(kind).name : 'Tile';
+  return kind >= 0 && kind <= 42 ? tileInfo(kind).name : 'Tile';
 }
 
 /** A tile kind in the [notation] that `RichText` draws as a tile: [5p], [7z], [2f]. */
 export function kindNotation(kind: number): string {
   if (kind < 27) return `[${(kind % 9) + 1}${'mps'[Math.floor(kind / 9)]}]`;
   if (kind < 34) return `[${kind - 26}z]`;
+  if (kind === 42) return '[1j]';
   return kind < 38 ? `[${kind - 33}f]` : `[${kind - 37}y]`;
 }

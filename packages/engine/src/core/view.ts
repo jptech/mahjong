@@ -7,8 +7,9 @@
  */
 import type { Suit, TileId } from '../tiles.ts';
 import { sortTiles } from '../tiles.ts';
-import type { Game } from './game.ts';
+import { doraPosition, type Game } from './game.ts';
 import type {
+  ClaimOptions,
   DiscardRecord,
   GameEvent,
   HandResult,
@@ -87,7 +88,7 @@ export interface PlayerView {
   turn: Seat | null;
   /** The tile up for claiming. */
   claimTile: TileId | null;
-  claimSource: 'discard' | 'kakan' | 'ankan' | null;
+  claimSource: ClaimOptions['source'] | null;
   /** Seats that still owe a decision (visible so clients can show "waiting for…"). */
   waitingOn: Seat[];
   /** The viewer's pending decision. */
@@ -95,8 +96,8 @@ export interface PlayerView {
   /** The viewer cannot win on a discard just now, whatever their hand (furiten). */
   furiten: boolean;
   /**
-   * Why: one of their waits is among their own `discards`; they `passed` a winning tile and are
-   * held until their next discard; or they passed one after `riichi`, for the rest of the hand.
+   * Why: one of their waits is among their own `discards`; they `passed` a completing tile and
+   * must wait a turn; or they passed one after `riichi`, for the rest of the hand.
    */
   furitenWhy: 'discards' | 'passed' | 'riichi' | null;
   lastResult: HandResult | null;
@@ -112,11 +113,13 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
   const decisions = game.decisions();
   const players: PublicPlayer[] = h.players.map((p, i) => ({
     seat: i,
-    wind: (i - h.dealer + 4) % 4,
+    wind: game.seatWind(i),
     points: s.points[i]!,
     handCount: p.hand.length,
     hasDrawn: p.drawn !== null,
-    melds: structuredClone(p.melds),
+    melds: s.rules.hiddenKongs && i !== seat && ph.t !== 'handEnd' && ph.t !== 'gameEnd'
+      ? p.melds.map((m) => m.type === 'ankan' ? { ...m, tiles: hide(m.tiles) } : structuredClone(m))
+      : structuredClone(p.melds),
     flowers: p.flowers.slice(),
     discards: p.discards.map((d) => ({ ...d })),
     riichi: p.riichi ? { discardIndex: p.riichi.discardIndex, double: p.riichi.double, accepted: p.riichi.accepted } : null,
@@ -133,16 +136,17 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
   let furitenWhy: PlayerView['furitenWhy'] = null;
   if (me && seat !== null && s.rules.furiten !== 'none' && ph.t !== 'handEnd' && ph.t !== 'gameEnd') {
     if (me.furitenRiichi) furitenWhy = 'riichi';
-    else if (me.furitenTemp) furitenWhy = 'passed';
-    else if (s.rules.furiten === 'full') {
+    else if (s.rules.furiten === 'full' && me.discards.length) {
       const waits = game.waitsFor(seat, hand);
       const discarded = new Set(me.discards.map((d) => d.tile >> 2));
       if (waits.some((k) => discarded.has(k))) furitenWhy = 'discards';
     }
+    // Passing on a tile cannot shorten an existing, longer-lasting restriction.
+    if (!furitenWhy && me.furitenTemp) furitenWhy = 'passed';
   }
   const furiten = furitenWhy !== null;
   const doraPositions: number[] = [];
-  for (let i = 0; i < h.doraRevealed; i++) doraPositions.push(h.wall.length - 6 - 2 * i);
+  for (let i = 0; i < h.doraRevealed; i++) doraPositions.push(doraPosition(h.wall.length, i, s.rules.kita));
   return {
     seat,
     variant: s.config.variant,
@@ -192,6 +196,8 @@ export function redactEvent(e: GameEvent, seat: Seat | null): GameEvent {
       return { ...e, hands: e.hands.map((h, i) => (i === seat ? h.slice() : hide(h))) };
     case 'draw':
       return e.seat === seat ? e : { ...e, tile: HIDDEN };
+    case 'kan':
+      return e.hidden && e.seat !== seat ? { ...e, meld: { ...e.meld, tiles: hide(e.meld.tiles) } } : e;
     case 'exchangeDone':
       return {
         ...e,

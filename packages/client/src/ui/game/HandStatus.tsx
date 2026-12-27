@@ -12,25 +12,21 @@ export function HandStatus({ view }: { view: PlayerView }) {
   const st = handStatus(view);
   if (!st) return null;
   const { hint, note } = st;
-  const dead = hint.ways === 'none';
-  // the way this tile came (a replacement, the last of the wall) can add what the hand lacked:
-  // with a win on offer, "it can't win yet" would be wrong
-  const o = view.options;
-  if (dead && ((o?.kind === 'turn' && o.tsumo) || (o?.kind === 'claim' && o.ron))) return null;
+  const dead = hint.shanten !== 0;
   // the heading carries the gist by itself: on a small screen it is all there is room for
   const head = dead
-    ? 'One tile from complete, but it can’t win yet'
+    ? hint.ways === 'none' ? 'One tile from complete, but it can’t win yet' : 'No winning copies unseen'
     : hint.furiten
-      ? 'Ready, but furiten: self-draw only'
+      ? hint.passedUntil === 'discard' ? 'Ready, but you passed a win' : 'Ready, but furiten: self-draw only'
       : hint.ways === 'selfDraw'
-        ? 'Ready: self-draw only'
-        : 'Ready: waiting on';
+        ? hint.reason === 'Self-draw or rob a kong' ? 'Ready by draw or robbing a kong' : 'Ready: self-draw only'
+        : hint.ways === 'discard' ? 'Ready on a discard only' : 'Ready: waiting on';
   return (
-    <div class={`hand-status plaque${dead || hint.furiten || hint.ways === 'selfDraw' ? ' blocked' : ''}`} role="status">
+    <div class={`hand-status plaque${dead || hint.furiten || hint.ways === 'selfDraw' || hint.ways === 'discard' ? ' blocked' : ''}`} role="status">
       <small class="head">{head}</small>
       <span class="tiles">
         {hint.waits.map((w) => (
-          <span key={w.kind} class={`wait${w.ron || w.tsumo ? '' : ' dead'}`}>
+          <span key={w.kind} class={`wait${w.left && (w.ron || w.tsumo) ? '' : ' dead'}`}>
             <Tile kind={w.kind} size={24} />
             <small class="num">{waitLabel(hint, w)}</small>
           </span>

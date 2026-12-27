@@ -5,7 +5,9 @@
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { seatCount } from '@mahjong/engine';
 import type { SavedMatch } from '@mahjong/host';
+import { validConfig } from '@mahjong/protocol';
 import { isValidCode } from './util.ts';
 
 export interface PersistedMember {
@@ -111,12 +113,13 @@ export function isPersistedRoom(x: unknown): x is PersistedRoom {
     typeof match === 'object' &&
     match !== null &&
     match['version'] === 1 &&
+    validConfig(match['config']) &&
     Array.isArray(match['seats']) &&
-    match['seats'].length === 4 &&
+    match['seats'].length === seatCount(match['config']) &&
     Array.isArray(match['log']) &&
     typeof match['seed'] === 'string' &&
     Array.isArray(r['humans']) &&
-    r['humans'].length === 4 &&
+    r['humans'].length === match['seats'].length &&
     r['humans'].every((h) => h === null || isMember(h)) &&
     Array.isArray(r['spectators']) &&
     r['spectators'].every(isMember) &&

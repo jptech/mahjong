@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+/** The playable table, its HUD and in-game menu. */
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { getVariant, type PlayerView } from '@mahjong/engine';
 import { persona } from '@mahjong/ai';
+import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
@@ -9,6 +11,7 @@ import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
 import { BACKDROP } from '../art.ts';
 import { RichText, Tile } from '../Tile.tsx';
+import { GardenCard } from './GardenCard.tsx';
 import { Plates } from './Plates.tsx';
 import { Autos } from './Autos.tsx';
 import { ActionBar, Prompts, TileTip } from './Actions.tsx';
@@ -29,11 +32,10 @@ function MenuIcon() {
 function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
   const stage = stageRef.value;
   if (!stage) return null;
-  const me = view.seat ?? 0;
   return (
     <>
       {s.stamps.value.map((st) => {
-        const rel = (st.seat - me + 4) % 4;
+        const rel = relSeat(view, st.seat);
         const a = stage.seatAnchor(rel);
         return (
           <div key={st.id} class={`stamp ${st.tone}${st.grade ? ` grade-${st.grade}` : ''}`} style={{ left: `${a.x}px`, top: `${a.y}px` }} aria-hidden="true">
@@ -77,7 +79,7 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
         <b>{view.handLabel}</b>
         <span class="num">
           {view.wall.remaining} tiles left
-          {riichi && view.honba > 0 ? <span title="Each honba adds 300 points to the next win">{` · ${view.honba} honba`}</span> : null}
+          {riichi && view.honba > 0 ? <span title={`Each honba adds ${(view.players.length - 1) * 100} points to the next win`}>{` · ${view.honba} honba`}</span> : null}
           {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${view.pot.toLocaleString('en-US')} in riichi sticks`}</span> : null}
         </span>
       </div>
@@ -86,7 +88,7 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
 }
 
 function DoraCard({ view }: { view: PlayerView }) {
-  if (view.variant !== 'riichi' || !view.doraIndicators.length) return null;
+  if (!view.doraIndicators.length) return null;
   const red = getVariant(view.variant).coreRules(view.config.opts).redFives;
   return (
     <div class="dora-card plaque" aria-label="Dora indicators">
@@ -113,7 +115,7 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
     session.value = null;
     go(isOnline ? 'online' : 'title');
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -188,10 +190,11 @@ export function Game() {
   const o = s?.options.value ?? null;
 
   // keyboard: move through your tiles with ←/→, discard with Enter
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!s || menu) return;
     const onKey = (e: KeyboardEvent) => {
       if (screen.value !== 'game' || settingsOpen.value || e.target instanceof HTMLButtonElement) return;
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || (e.repeat && e.key === 'Enter')) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       const v = s.view.value;
       const opt = s.options.value;
@@ -250,10 +253,11 @@ export function Game() {
         <div class="hud">
           <TopBar view={view} onMenu={() => setMenu(!menu)} />
           <DoraCard view={view} />
+          {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
           <Plates s={s} view={view} />
           <Prompts s={s} view={view} />
-          <ActionBar s={s} view={view} />
-          <Autos s={s} view={view} />
+          <ActionBar s={s} view={view} menuOpen={menu} />
+          <Autos s={s} view={view} menuOpen={menu} />
           {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />

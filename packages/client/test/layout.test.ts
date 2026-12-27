@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
 import { decide, persona } from '@mahjong/ai';
-import { Game, kindOf, projectView, Rng, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
+import { Game, kindOf, projectView, Rng, VARIANT_LIST, defaultsOf, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
 import { layout, STICK_Z, TH, TW, type Placement } from '../src/scene/layout.ts';
 
 /** Play the first hands of some bot games and hand the views of finished hands, from every seat, to `check`. */
@@ -20,7 +20,7 @@ function watch(variant: VariantId, games: number, check: (view: PlayerView, tile
       // while others play on after a win, a look now and then is enough
       const won = g.state.hand!.wins.length > 0 && step % 5 === 0;
       if (over || won) {
-        for (let seat = 0; seat < 4; seat++) {
+        for (let seat = 0; seat < g.state.points.length; seat++) {
           const view = projectView(g, seat as Seat);
           check(view, layout({ view }));
         }
@@ -35,7 +35,9 @@ const sizeOf = (melds: { tiles: number[] }[]) => melds.reduce((a, m) => a + m.ti
 const order = (ids: number[]) => ids.every((id, i) => i === 0 || kindOf(ids[i - 1]!) <= kindOf(id));
 
 describe('the table at the end of a hand', () => {
-  for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as const) {
+  for (const table of VARIANT_LIST) {
+    const variant = table.id;
+    const required = (table.coreRules(defaultsOf(table)).forms.sets ?? 4) * 3 + 2;
     test(`${variant}: winners lie face up with their winning tile, and nothing is lost`, () => {
       let wins = 0;
       let draws = 0;
@@ -47,7 +49,7 @@ describe('the table at the end of a hand', () => {
         const results = view.lastResult?.wins ?? [];
         for (const p of view.players) {
           const w = results.find((x) => x.seat === p.seat);
-          const kans = p.melds.filter((m) => m.tiles.length === 4).length;
+          const kans = p.melds.filter((m) => m.type !== 'expose' && m.tiles.length === 4).length;
           const hand = at(p.seat, 'hand', 'drawn', 'reveal', 'win');
           if (w) {
             wins++;
@@ -57,7 +59,7 @@ describe('the table at the end of a hand', () => {
             expect(open.every((t) => t.cell >= 0)).toBe(true);
             expect(hand).toEqual(open);
             if (!shared) expect(open.map((t) => t.id)).toContain(w.tile);
-            expect(open.length + sizeOf(p.melds)).toBeGreaterThanOrEqual(14 + kans - (shared ? 1 : 0));
+            expect(open.length + sizeOf(p.melds)).toBe(required + kans - Number(shared && !open.some(t => t.id === w.tile)));
             expect(tiles.filter((t) => t.id === w.tile).length).toBe(1);
           } else if (view.phase === 'handEnd') {
             const revealed = view.lastResult!.revealed.find((r) => r.seat === p.seat);
@@ -87,7 +89,7 @@ describe('the table at the end of a hand', () => {
 });
 
 describe('the discards', () => {
-  for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as const) {
+  for (const { id: variant } of VARIANT_LIST) {
     test(`${variant}: never lie on each other, the wall or the riichi sticks`, () => {
       let longest = 0;
       for (let n = 0; n < 6; n++) {
@@ -111,7 +113,7 @@ describe('the discards', () => {
                 if (!clear) throw new Error(`${variant} ${n}: ${a.t.key} lies on ${b.t.key}`);
               }
             }
-            for (let seat = 0; seat < 4; seat++) longest = Math.max(longest, ponds.filter((b) => b.t.seat === seat).length);
+            for (let seat = 0; seat < g.state.points.length; seat++) longest = Math.max(longest, ponds.filter((b) => b.t.seat === seat).length);
           }
           const d = g.decisions()[0]!;
           g.act(d.seat, decide(projectView(g, d.seat), persona(['owl', 'fox', 'tiger', 'cat'][d.seat]!), () => rng.next()));

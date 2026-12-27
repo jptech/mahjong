@@ -5,7 +5,7 @@
  */
 import { INSTANT_PACING, type Scheduler } from '@mahjong/host';
 import type { GameUpdate } from '@mahjong/protocol';
-import { kindOf, type GameEvent, type TileId, type WinRecord } from '@mahjong/engine';
+import { getVariant, tileToString, type GameEvent, type TileId, type WinRecord } from '@mahjong/engine';
 import { TutorialMatch } from '../src/tutorial/runner.ts';
 import { solve } from '../src/tutorial/solve.ts';
 import type { Lesson } from '../src/tutorial/types.ts';
@@ -36,17 +36,10 @@ export class FakeClock implements Scheduler {
   }
 }
 
-export function note(t: TileId): string {
-  if (t < 0) return '??';
-  const k = kindOf(t);
-  if (k < 27) return `${(k % 9) + 1}${'mps'[Math.floor(k / 9)]}`;
-  if (k < 34) return `${k - 26}z`;
-  return k < 38 ? `${k - 33}f` : `${k - 37}y`;
-}
-
 const NAMES = ['You', 'Right', 'Across', 'Left'];
 
-function describe(e: GameEvent): string | null {
+function describe(e: GameEvent, redFives: boolean): string | null {
+  const note = (t: TileId) => t < 0 ? '??' : tileToString(t, redFives);
   switch (e.type) {
     case 'draw':
       return `${NAMES[e.seat]} draws ${note(e.tile)}${e.tail ? ' (tail)' : ''}`;
@@ -56,8 +49,11 @@ function describe(e: GameEvent): string | null {
       return `${NAMES[e.seat]} calls ${e.meld.type} ${e.meld.tiles.map(note).join('')}`;
     case 'kan':
       return `${NAMES[e.seat]} kong ${e.meld.type} ${e.meld.tiles.map(note).join('')}`;
+    case 'kita':
     case 'flower':
-      return `${NAMES[e.seat]} sets aside ${note(e.tile)}`;
+      return `${NAMES[e.seat]} ${e.seat === 0 ? 'set' : 'sets'} aside ${note(e.tile)}`;
+    case 'redeem':
+      return `${NAMES[e.seat]} trade ${note(e.tile)} for a joker`;
     case 'exchangeDone':
       return `exchange direction ${e.direction}; you get ${e.received[0]!.map(note).join('')}`;
     case 'dingque':
@@ -92,8 +88,9 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
   let beatsSeen = 0;
   let shown = -1;
   m.subscribe((u) => {
+    const redFives = getVariant(u.view.variant).coreRules(u.view.config.opts).redFives;
     for (const e of u.events) {
-      const d = describe(e);
+      const d = describe(e, redFives);
       if (d) log.push(`  ${d}`);
     }
     last = u;
@@ -115,6 +112,11 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
     const u = last as GameUpdate | null;
     if (u?.decisionId && u.view.options) {
       const a = b && m.active.value ? solve(b.expect, u.view, m.guide.value.exchange) : null;
+      const buttons = m.guide.value.actions;
+      if (a && buttons && !buttons.includes(a.type)) {
+        error = `the guide hides the ${a.type} button at beat ${m.step.value}`;
+        break;
+      }
       if (!a) {
         if (!b) {
           // all beats done: finish the hand like a sensible player

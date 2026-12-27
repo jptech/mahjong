@@ -1,24 +1,35 @@
 /**
- * Bot-vs-bot simulation. Usage: bun scripts/simulate.ts [variant] [games] [preset-opts-json]
+ * Bot-vs-bot simulation. Usage: bun scripts/simulate.ts [variant|all|presets] [games] [opts-json]
  * Reports per-hand outcome statistics and timing; exits non-zero on any engine error.
  */
-import { Game, projectView, Rng, VARIANT_LIST, type VariantId } from '@mahjong/engine';
+import { Game, projectView, Rng, seatCount, VARIANT_LIST } from '@mahjong/engine';
 import { decide, PERSONAS } from '@mahjong/ai';
 
-const variants = process.argv[2] && process.argv[2] !== 'all' ? [process.argv[2] as VariantId] : VARIANT_LIST.map((v) => v.id);
+const target = process.argv[2] ?? 'all';
+const presets = target === 'presets';
+const variants = VARIANT_LIST.filter(v => presets || target === 'all' || target === v.id);
+if (!variants.length) throw new Error(`Unknown ruleset: ${target}`);
 const games = Number(process.argv[3] ?? 4);
+if (!Number.isSafeInteger(games) || games < 1) throw new Error('Expected a positive number of games');
+if (presets && process.argv[4]) throw new Error('Run a single ruleset or all to override options');
 const extra = process.argv[4] ? JSON.parse(process.argv[4]) : {};
 
-for (const variant of variants) {
-  const stats = { hands: 0, wins: 0, tsumo: 0, ron: 0, draws: 0, aborts: 0, calls: 0, riichi: 0, decisions: 0, ms: 0, titles: new Map<string, number>(), deltas: [0, 0, 0, 0] };
-  const seats = [PERSONAS[0]!, PERSONAS[1]!, PERSONAS[2]!, PERSONAS[3]!];
+// Keep the short East-round comparison and its seeds stable. Presets play the full configured length.
+const tables = variants.flatMap(v => presets
+  ? v.presets.map(p => ({ variant: v.id, name: `${v.id}/${p.id}`, opts: p.opts }))
+  : [{ variant: v.id, name: v.id, opts: v.optionDefs.some(d => d.key === 'length') ? { length: 'east', ...extra } : extra }]);
+
+for (const { variant, name, opts } of tables) {
+  const seats = PERSONAS.slice(0, seatCount({ variant, opts }));
+  const stats = { hands: 0, wins: 0, tsumo: 0, ron: 0, draws: 0, aborts: 0, calls: 0, riichi: 0, decisions: 0, ms: 0, titles: new Map<string, number>(), deltas: seats.map(() => 0) };
   const t0 = performance.now();
   for (let gi = 0; gi < games; gi++) {
-    const opts = variant === 'riichi' ? { length: 'east', ...extra } : variant === 'sichuan' ? { ...extra } : { length: 'east', ...extra };
-    const g = Game.create({ variant, opts }, `sim-${variant}-${gi}`);
+    const seed = `sim-${name}-${gi}`;
+    const g = Game.create({ variant, opts }, seed);
     const rng = new Rng(`bots-${gi}`);
     const start = g.state.points.slice();
-    for (const e of g.start()) void e;
+    const total = start.reduce((a, b) => a + b, 0);
+    g.start();
     let guard = 0;
     while (!g.over) {
       const ds = g.decisions();
@@ -28,7 +39,7 @@ for (const variant of variants) {
       const a = decide(view, seats[d.seat]!, () => rng.next());
       stats.ms += performance.now() - t;
       stats.decisions++;
-      if (a.type === 'pon' || a.type === 'chi' || a.type === 'minkan') stats.calls++;
+      if (a.type === 'pon' || a.type === 'chi' || a.type === 'minkan' || a.type === 'expose') stats.calls++;
       if (a.type === 'discard' && a.riichi) stats.riichi++;
       for (const e of g.act(d.seat, a)) {
         if (e.type === 'handEnd') {
@@ -43,12 +54,19 @@ for (const variant of variants) {
           }
         }
       }
-      if (++guard > 100000) throw new Error('runaway');
+      if (g.state.points.reduce((a, b) => a + b, g.state.pot) !== total) {
+        throw new Error(`${seed}, action ${guard}: points do not balance`);
+      }
+      if (++guard > 100000) throw new Error(`${seed}: runaway match`);
+    }
+    if (presets) {
+      const replay = Game.replay({ variant, opts }, seed, g.log);
+      if (!Bun.deepEquals(replay.state, g.state, true)) throw new Error(`${seed}: replay diverged`);
     }
     g.state.points.forEach((p, i) => (stats.deltas[i]! += p - start[i]!));
   }
   const top = [...stats.titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k}:${v}`).join(', ');
-  console.log(`\n[${variant}] games=${games} hands=${stats.hands} wins=${stats.wins} (tsumo ${stats.tsumo}, ron ${stats.ron}) draws=${stats.draws} aborts=${stats.aborts}`);
+  console.log(`\n[${name}] games=${games} hands=${stats.hands} wins=${stats.wins} (tsumo ${stats.tsumo}, ron ${stats.ron}) draws=${stats.draws} aborts=${stats.aborts}`);
   console.log(`  calls=${stats.calls} riichi=${stats.riichi} decisions=${stats.decisions} avg decide=${(stats.ms / stats.decisions).toFixed(2)}ms total=${((performance.now() - t0) / 1000).toFixed(1)}s`);
   console.log(`  win rate/hand=${(stats.wins / stats.hands).toFixed(2)}  seat deltas(${seats.map((s) => s.id).join('/')})=${stats.deltas.join(' / ')}`);
   console.log(`  titles: ${top}`);

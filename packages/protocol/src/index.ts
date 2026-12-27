@@ -2,9 +2,9 @@
  * Wire protocol shared by client, local host and server. Every message is a JSON object with a
  * `t` (type) field. Incoming messages are validated before use; anything malformed is rejected.
  */
-import type { Action, GameEvent, PlayerView, RulesetConfig, Seat, VariantId } from '@mahjong/engine';
+import { VARIANTS, type Action, type GameEvent, type PlayerView, type RulesetConfig, type Seat } from '@mahjong/engine';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 3;
 
 export interface DeadlineInfo {
   /** Milliseconds of base time for this decision. */
@@ -134,6 +134,7 @@ export type ErrorCode =
   | 'not_host'
   | 'not_seated'
   | 'seat_taken'
+  | 'too_many_players'
   | 'not_ready'
   | 'bad_phase'
   | 'bad_config'
@@ -143,14 +144,13 @@ export type ErrorCode =
 
 // ───────────────────────────── validation ─────────────────────────────
 
-const VARIANTS: VariantId[] = ['riichi', 'hk', 'sichuan', 'shanghai'];
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isInt = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
 const isStr = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max;
-const isTile = (x: unknown): x is number => isInt(x, 0, 143);
+const isTile = (x: unknown): x is number => isInt(x, 0, 151);
 
 export function validConfig(x: unknown): x is RulesetConfig {
-  if (!isObj(x) || !VARIANTS.includes(x['variant'] as VariantId) || !isObj(x['opts'])) return false;
+  if (!isObj(x) || typeof x.variant !== 'string' || !Object.hasOwn(VARIANTS, x.variant) || !isObj(x.opts)) return false;
   const opts = x['opts'];
   if (Object.keys(opts).length > 64) return false;
   return Object.values(opts).every((v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || isStr(v, 64));
@@ -165,15 +165,21 @@ export function validAction(x: unknown): x is Action {
   switch (x['type']) {
     case 'discard':
       return isTile(x['tile']) && (x['riichi'] === undefined || typeof x['riichi'] === 'boolean');
+    case 'kita':
     case 'kakan':
       return isTile(x['tile']);
+    case 'redeem':
+      return isInt(x.tile, 0, 143) && isInt(x.joker, 144, 151);
+    case 'expose':
+      return Array.isArray(x.tiles) && x.tiles.length >= 2 && x.tiles.length <= 5 && x.tiles.every(isTile) && new Set(x.tiles).size === x.tiles.length;
     case 'ankan':
       return isInt(x['kind'], 0, 33);
     case 'chi':
     case 'pon':
       return Array.isArray(x['tiles']) && x['tiles'].length === 2 && x['tiles'].every(isTile);
     case 'exchange':
-      return Array.isArray(x['tiles']) && x['tiles'].length === 3 && x['tiles'].every(isTile);
+      return Array.isArray(x.tiles) && x.tiles.length <= 3 && x.tiles.every(isTile) && new Set(x.tiles).size === x.tiles.length &&
+        (x.count === undefined || isInt(x.count, 0, 3));
     case 'dingque':
       return isInt(x['suit'], 0, 2);
     case 'tsumo':

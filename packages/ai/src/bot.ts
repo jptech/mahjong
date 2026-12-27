@@ -11,10 +11,15 @@ import {
   countIds,
   doraFromIndicator,
   getVariant,
-  isDragon,
+  hkTableValue,
   isRedId,
   isSimple,
+  isYaochu,
   kindOf,
+  kuikaeForbidden,
+  shanten,
+  shantenKnitted,
+  shantenOrphans,
   suitOf,
   waitOutlook,
   type Action,
@@ -25,6 +30,7 @@ import {
   type TileId,
   type TurnOptions,
 } from '@mahjong/engine';
+import { americanMove } from './american.ts';
 import { ALL_KINDS, kindsWhere, meldsCompatible, planShanten, planUkeire, readyChance, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
 import { assessThreats, totalDanger, type Threat } from './danger.ts';
 import type { Persona } from './personas.ts';
@@ -66,20 +72,21 @@ function myMelds(ctx: Ctx): Meld[] {
 
 function doraCount(view: PlayerView, tiles: TileId[]): number {
   let n = 0;
-  const doraKinds = view.doraIndicators.map((i) => doraFromIndicator(kindOf(i)));
+  const doraKinds = view.doraIndicators.map((i) => doraFromIndicator(kindOf(i), view.players.length === 3));
   for (const t of tiles) {
     if (t < 0 || t >= 136) continue;
     for (const d of doraKinds) if (kindOf(t) === d) n++;
-    if (view.variant === 'riichi' && view.config.opts['redFives'] && isRedId(t, true)) n++;
+    if (view.config.opts['redFives'] && isRedId(t, true)) n++;
   }
   return n;
 }
 
 // ───────────────────────────── plans per variant ─────────────────────────────
 
-const HK_TABLE = [1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384];
+const TERMINALS_AND_HONORS = kindsWhere(isYaochu);
+const SIMPLES = kindsWhere(isSimple);
 
-function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
+function plansFor(ctx: Ctx, melds: Meld[], concealed: number[], tiles: readonly TileId[]): Plan[] {
   const { view, seat } = ctx;
   const opts = view.config.opts;
   const me = view.players[seat]!;
@@ -93,20 +100,23 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
   const flush = (s: number) => kindsWhere((k) => (k >= 27 ? honorsOk : suitOf(k) === s));
   const pure = (s: number) => kindsWhere((k) => k < 27 && suitOf(k) === s);
   const base = kindsWhere((k) => (k >= 27 ? honorsOk : usableSuit(suitOf(k))));
-  const allTiles: TileId[] = [...view.hand, ...(view.drawn !== null ? [view.drawn] : []), ...melds.flatMap((m) => m.tiles)];
-  const dora = doraCount(view, allTiles);
   const meldKinds = melds.filter((m) => m.type !== 'chi').map((m) => kindOf(m.tiles[0]!));
   const yakuhai = yakuhaiKinds(view, seat);
+  // A wind that is both seat and round wind counts twice at tables that score both.
+  const valueSets = yakuhai.filter((k) => meldKinds.includes(k) || concealed[k]! >= 3).length;
 
   switch (view.variant) {
+    case 'sanma':
     case 'riichi': {
-      const doraMul = 1 + 0.55 * dora;
-      const hasYakuhaiSet = meldKinds.some((k) => yakuhai.includes(k));
+      // Only count tiles retained after the proposed call and discard.
+      const dora = doraCount(view, [...tiles, ...melds.flatMap((m) => m.tiles)]);
+      const doraMul = 1 + 0.55 * (dora + (rules.kita ? me.flowers.length : 0));
+      const hasYakuhaiSet = valueSets > 0;
       const yakuhaiPair = yakuhai.some((k) => concealed[k]! >= 2);
       if (closed) plans.push({ id: 'free', label: 'Riichi hand', shape: 'standard', allowed: ALL_KINDS, value: 3400 * doraMul });
       else if (hasYakuhaiSet) plans.push({ id: 'free', label: 'Value tiles', shape: 'standard', allowed: ALL_KINDS, value: 2000 * doraMul });
       else if (yakuhaiPair) plans.push({ id: 'yakuhai', label: 'Value pair', shape: 'standard', allowed: ALL_KINDS, value: 1500 * doraMul });
-      if (closed || opts['kuitan']) plans.push({ id: 'tanyao', label: 'All Simples', shape: 'standard', allowed: kindsWhere(isSimple), value: (closed ? 3900 : 1500) * doraMul });
+      if (closed || opts['kuitan']) plans.push({ id: 'tanyao', label: 'All Simples', shape: 'standard', allowed: SIMPLES, value: (closed ? 3900 : 1500) * doraMul });
       for (const s of suits) {
         plans.push({ id: `flush${s}`, label: 'Half Flush', shape: 'standard', allowed: flush(s), value: (closed ? 7700 : 5200) * doraMul });
         plans.push({ id: `pure${s}`, label: 'Full Flush', shape: 'standard', allowed: pure(s), value: closed ? 18000 : 12000 });
@@ -119,23 +129,20 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
       const min = Number(opts['minFaan'] ?? 3);
       const max = Number(opts['maxFaan'] ?? 13);
       // points as the table pays them (stake of 4), so plans compare with real evaluations
-      const table = (f: number) => 4 * (opts['table'] === 'full' ? 2 ** Math.min(max, f) : HK_TABLE[Math.min(13, max, f)]!);
+      const table = (f: number) => 4 * hkTableValue(Math.min(max, f), opts['table'] === 'full' ? 'full' : 'half');
       // faan the hand can already count on
-      let secured = 0;
-      for (const k of meldKinds) {
-        if (isDragon(k)) secured++;
-        if (k === 27 + me.wind) secured++;
-        if (k === 27 + view.roundWind) secured++;
-      }
-      for (let k = 31; k <= 33; k++) if (concealed[k]! >= 3) secured++;
+      let secured = valueSets;
       // a pair of dragons or of a scoring wind is half way to a faan: worth holding on to
       for (const k of new Set(yakuhai)) if (concealed[k] === 2 && ctx.seen.unseen[k]! > 0) secured += 0.5;
-      if (me.flowers.length === 0) secured += 0.7;
-      else secured += me.flowers.filter((f) => ((kindOf(f) - 34) % 4) === me.wind).length;
+      const flowers = me.flowers.filter((t) => kindOf(t) < 38).length;
+      const fullSets = Number(flowers === 4) + Number(me.flowers.length - flowers === 4);
+      const flowerFaan = !rules.bonusTiles ? 0 : me.flowers.length === 0 ? 0.7 :
+        fullSets + me.flowers.filter((f) => ((kindOf(f) - 34) % 4) === me.wind).length;
+      secured += flowerFaan;
       if (closed) secured += 1;
       // A free hand also picks up faan as it finishes: all chows, a self-draw, a late dragon pung.
       // The nearer that leaves it to the minimum, the more it is worth playing for.
-      const reach = secured + 0.8 - min;
+      const reach = secured - (opts['flowers'] === 'bonus' ? flowerFaan : 0) + 0.8 - min;
       const freeOdds = reach >= 0 ? 1 : reach >= -0.5 ? 0.6 : reach >= -1 ? 0.4 : reach >= -1.5 ? 0.15 : 0;
       if (freeOdds > 0) plans.push({ id: 'free', label: 'Common hand', shape: 'standard', allowed: base, value: table(Math.max(min, Math.floor(secured) + 1)) * freeOdds });
       for (const s of suits) {
@@ -158,7 +165,7 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
         plans.push({ id: `pure${s}`, label: 'Pure One Suit', shape: 'standard', allowed: pure(s), value: v(3 + closedFan) });
       }
       plans.push({ id: 'pungs', label: 'All Pungs', shape: 'pungs', allowed: base, value: v(1 + closedFan) });
-      if (closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: v(3) });
+      if (rules.forms.sevenPairs && closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: v(3) });
       break;
     }
     case 'sichuan': {
@@ -170,6 +177,56 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[]): Plan[] {
       if (closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: v(2) });
       break;
     }
+    case 'mcr': {
+      // A concealed win, half flush or all pungs needs partners to reach eight. These are
+      // routes, never promises of enough fan. readyValue checks every actual completion.
+      plans.push({ id: 'fan', label: 'Eight fan', shape: 'standard', allowed: base, value: closed ? 38 : 22 + 4 * valueSets });
+      for (const s of suits) {
+        plans.push({ id: `flush${s}`, label: 'Half Flush', shape: 'standard', allowed: flush(s), value: 48 });
+        plans.push({ id: `pure${s}`, label: 'Full Flush', shape: 'standard', allowed: pure(s), value: 65 });
+      }
+      plans.push({ id: 'pungs', label: 'All Pungs', shape: 'pungs', allowed: base, value: 44 + 3 * valueSets });
+      if (closed) {
+        plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: 62, allowQuad: true });
+      }
+      if (shantenKnitted(concealed, melds.length) <= 3) {
+        plans.push({ id: 'knitted', label: 'Knitted hand', shape: 'knitted', allowed: base, value: 54 });
+      }
+      break;
+    }
+    case 'classical':
+    case 'taiwan':
+    case 'zungjung':
+    case 'guangdong': {
+      // Estimates for unfinished hands only. A ready hand is valued by the engine below.
+      const kongs = melds.filter((m) => m.type !== 'chi' && m.type !== 'pon').length;
+      const values = {
+        classical: { common: (28 + 6 * valueSets + 10 * kongs) * 2 ** valueSets, mixed: 60, pure: 200, pungs: 65, pairs: 0 },
+        taiwan: { common: Number(opts['base'] ?? 3) + valueSets + Number(closed) + 1, mixed: 4, pure: 8, pungs: 4, pairs: 0 },
+        zungjung: { common: 5 + 5 * Number(closed) + 10 * valueSets + 5 * kongs, mixed: 40, pure: 80, pungs: 30, pairs: 30 },
+        guangdong: { common: 1, mixed: 0, pure: 5, pungs: 2, pairs: 2 },
+      }[view.variant];
+      const { common } = values;
+      plans.push({ id: 'free', label: 'Any hand', shape: 'standard', allowed: base, value: common });
+      for (const s of suits) {
+        if (rules.honors) plans.push({ id: `flush${s}`, label: 'Mixed One Suit', shape: 'standard', allowed: flush(s), value: common + values.mixed });
+        plans.push({ id: `pure${s}`, label: 'All One Suit', shape: 'standard', allowed: pure(s), value: values.pure });
+      }
+      plans.push({ id: 'pungs', label: 'All Pungs', shape: 'pungs', allowed: base, value: common + values.pungs });
+      if (rules.forms.sevenPairs && closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: common + values.pairs });
+      break;
+    }
+  }
+  // Near Thirteen Orphans, a call destroys the only useful shape. Don't chase it from
+  // a normal hand or when all copies of a required tile are already on the table.
+  if (rules.forms.thirteenOrphans && !melds.length && shantenOrphans(concealed) <= 3 &&
+    !TERMINALS_AND_HONORS.some((needed, k) => needed && !concealed[k] && !ctx.seen.unseen[k])) {
+    const value = ctx.view.variant === 'mcr' ? 136 : Math.max(...plans.map((p) => p.value), 1);
+    plans.push({ id: 'orphans', label: 'Thirteen Orphans', shape: 'orphans', allowed: TERMINALS_AND_HONORS, value });
+  }
+  for (const plan of plans) {
+    if (rules.forms.sets) plan.sets = rules.forms.sets;
+    if (plan.shape === 'pairs') plan.allowQuad = !!rules.forms.sevenPairsAllowQuad;
   }
   return plans.filter((p) => meldsCompatible(melds, p));
 }
@@ -191,7 +248,7 @@ const PAIRS_PACE = [1, 0.6, 0.35, 0.2];
  * a pair or a single takes only its own kind. (Tuned on simulated matches: the share of hands that
  * end in a draw.)
  */
-const SHAPE_BREADTH: Record<PlanShape, number> = { standard: 1, pungs: 0.5, pairs: 0.4 };
+const SHAPE_BREADTH: Record<PlanShape, number> = { standard: 1, pungs: 0.5, pairs: 0.4, orphans: 0.4, knitted: 0.65 };
 
 /** Unseen winning tiles a furiten hand needs before riichi (self-draw only) is worth declaring. */
 const FURITEN_RIICHI_TILES = 8;
@@ -204,21 +261,21 @@ const SELF_DRAW_ONLY = 0.35;
  * win, how many of those tiles are left, and what they pay. Returns null when none of them can win
  * (no yaku, under the minimum, the wrong shape), so the caller treats the hand as not yet ready.
  */
-function readyEv(ctx: Ctx, plan: Plan, kinds: Kind[], tiles: TileId[], melds: Meld[]): { ukeire: number; ev: number } | null {
+function readyEv(ctx: Ctx, tiles: TileId[], melds: Meld[], discard?: Kind): { ukeire: number; value: number } | null {
   const { view, seat } = ctx;
   const me = view.players[seat]!;
   const rules = rulesOf(view);
-  const closed = melds.every((m) => m.type === 'ankan');
-  // a closed hand that could still declare riichi is scored with it: riichi is its yaku
-  const riichi = rules.riichi && closed && !me.riichi && me.points >= rules.riichiCost && ctx.tilesLeft >= 4;
-  const outlook = waitOutlook(view, tiles, { melds, ...(riichi ? { riichi: true } : {}) });
+  const riichi = view.options?.kind === 'turn' && view.options.riichi.some((t) => kindOf(t) === discard);
+  const outlook = waitOutlook(view, tiles, {
+    melds, riichi, ...(rules.lastCopy && discard !== undefined ? { proposedDiscards: [discard] } : {}),
+  });
   // in riichi rules a wait among your own discards rules out every win on a discard
   const mine = new Set(me.discards.map((d) => kindOf(d.tile)));
-  const furiten = rules.furiten === 'full' && outlook.some((w) => mine.has(w.kind));
+  const furiten = view.furitenWhy === 'riichi' || (discard === undefined && view.furiten) ||
+    (rules.furiten === 'full' && outlook.some((w) => w.kind === discard || mine.has(w.kind)));
   let live = 0;
   let worth = 0;
   for (const w of outlook) {
-    if (!kinds.includes(w.kind)) continue;
     const left = ctx.seen.unseen[w.kind]!;
     const ron = furiten ? null : w.ron;
     const how = ron ?? w.tsumo;
@@ -228,35 +285,42 @@ function readyEv(ctx: Ctx, plan: Plan, kinds: Kind[], tiles: TileId[], melds: Me
     worth += weight * how.value;
   }
   if (live <= 0) return null;
-  // a plan's rough value still counts for something: the evaluation leaves out luck (ura, ippatsu)
-  const value = 0.8 * (worth / live) + 0.2 * plan.value;
-  return { ukeire: live, ev: readyChance(live, ctx.tilesLeft, ctx.unseenTotal) * value };
+  return { ukeire: live, value: worth / live };
 }
 
 /**
- * Evaluate a 13-tile (3n+1) concealed hand against every plan. With `tiles` (the same hand as
- * ids), a ready hand is scored exactly rather than by its plan's rough value.
+ * Score a 3n+1 concealed hand, including a prospective call and discard. All plans
+ * for the same hand share its legal waits, even when a winning pattern (a straight,
+ * for example) has no plan of its own.
  */
-function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles?: TileId[]): Eval[] {
-  const plans = plansFor(ctx, melds, counts);
+function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles: TileId[], discard?: Kind): Eval[] {
+  const plans = plansFor(ctx, melds, counts, tiles);
   const res: Eval[] = [];
   const rules = rulesOf(ctx.view);
-  const inPlay = (rules.honors ? 34 : 27) - (ctx.view.players[ctx.seat]!.missingSuit !== null ? 9 : 0);
+  const ready = shanten(counts, melds.length, rules.forms) === 0 ? readyEv(ctx, tiles, melds, discard) : null;
+  // Discount speculative routes against a known live wait. A plan's estimate assumes
+  // all later draws fit the scoring target (particularly optimistic with minimum faan).
+  const chance = ready ? readyChance(ready.ukeire, ctx.tilesLeft, ctx.unseenTotal) : 0;
+  const inPlay = (rules.honors ? 34 : 27) - (rules.excludedKinds?.length ?? 0) - (ctx.view.players[ctx.seat]!.missingSuit !== null ? 9 : 0);
   for (const plan of plans) {
-    const { shanten, ukeire, kinds } = planUkeire(counts, melds.length, plan, ctx.seen);
-    if (shanten >= 7) continue;
-    if (shanten === 0 && tiles) {
-      const ready = readyEv(ctx, plan, kinds, tiles, melds);
+    const shanten = planShanten(counts, melds.length, plan);
+    if (shanten >= (rules.forms.sets === 5 ? 9 : 7)) continue;
+    if (shanten === 0) {
       // ready in shape only: the hand must still change before it can win
-      if (ready) res.push({ plan, shanten, ukeire: ready.ukeire, ev: ready.ev });
+      if (ready) res.push({ plan, shanten, ukeire: ready.ukeire, ev: chance * ready.value });
       else res.push({ plan, shanten: 1, ukeire: 0, ev: winChance(1, 8, ctx.tilesLeft, ctx.unseenTotal) * plan.value * 0.5 });
       continue;
     }
+    const { ukeire } = planUkeire(counts, melds.length, plan, ctx.seen, shanten);
     // Seven pairs cannot call and each missing pair has three tiles at most: from the same
     // distance it arrives far less often than a hand of sets.
     const pace = plan.shape === 'pairs' ? PAIRS_PACE[Math.min(shanten, PAIRS_PACE.length - 1)]! : 1;
     const breadth = Math.min(1, plan.allowed.filter(Boolean).length / inPlay) * SHAPE_BREADTH[plan.shape];
-    res.push({ plan, shanten, ukeire, ev: winChance(shanten, ukeire, ctx.tilesLeft, ctx.unseenTotal, breadth) * plan.value * pace });
+    res.push({ plan, shanten, ukeire, ev: winChance(shanten, ukeire, ctx.tilesLeft, ctx.unseenTotal, breadth) * plan.value * pace / 1.6 });
+  }
+  if (ready && !res.some((e) => e.shanten === 0)) {
+    const plan: Plan = { id: 'ready', label: 'Ready', value: ready.value, shape: 'standard', allowed: ALL_KINDS };
+    res.push({ plan, shanten: 0, ukeire: ready.ukeire, ev: chance * ready.value });
   }
   res.sort((a, b) => b.ev - a.ev);
   return res;
@@ -286,7 +350,7 @@ function keepValue(ctx: Ctx, k: Kind, plan: Plan | undefined): number {
   let v = 0;
   // a tile the hand being built cannot use goes before one it can
   if (plan && !plan.allowed[k]) v -= 60;
-  if (view.doraIndicators.some((i) => doraFromIndicator(kindOf(i)) === k)) v += 900;
+  if (view.doraIndicators.some((i) => doraFromIndicator(kindOf(i), view.players.length === 3) === k)) v += 900;
   if (k >= 27) v -= yakuhaiKinds(view, ctx.seat).includes(k) ? 20 : 45;
   else {
     const n = k % 9;
@@ -302,7 +366,7 @@ function scoreDiscards(ctx: Ctx, counts14: number[], kinds: Kind[], melds: Meld[
   const skill = ctx.persona.skill;
   for (const k of kinds) {
     counts14[k]!--;
-    const evals = evaluateHand(ctx, counts14, melds, without(tiles14, k));
+    const evals = evaluateHand(ctx, counts14, melds, without(tiles14, k), k);
     counts14[k]!++;
     const best = evals[0] ?? null;
     const danger = ctx.threats.length ? totalDanger(ctx.view, k, ctx.threats, ctx.seen) : 0;
@@ -328,7 +392,7 @@ function foldWeight(ctx: Ctx, best: Eval | null): number {
   const p = ctx.persona;
   if (!best) return maxThreat;
   const s = best.shanten;
-  const valueScale = ctx.view.variant === 'riichi' ? 3900 : best.plan.value;
+  const valueScale = rulesOf(ctx.view).riichi ? 3900 : best.plan.value;
   const valueFactor = Math.min(2, best.plan.value / valueScale);
   let push: number;
   if (s <= 0) push = 0.7 + 0.25 * valueFactor;
@@ -347,10 +411,11 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   const tiles = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   const counts = countIds(tiles);
 
-  if (o.kyuushu) {
-    const distinct = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33].filter((k) => counts[k]! > 0).length;
-    if (distinct < 11 || persona.aggression < 0.5) return { type: 'kyuushu' };
+  // Keep North when a rare orphans hand is close or it is already part of a useful set.
+  if (o.kita?.length && (view.players[ctx.seat]!.riichi || (counts[30] === 1 && shantenOrphans(counts) > 2))) {
+    return { type: 'kita', tile: o.kita[0]! };
   }
+  if (o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
 
   const kinds = [...new Set(o.discard.map(kindOf))];
   const scored = scoreDiscards(ctx, counts, kinds, melds, tiles);
@@ -377,7 +442,8 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     if (pr.riichi) return { type: 'ankan', kind: k }; // the engine only offers wait-preserving kans
     const c = counts.slice();
     c[k] = 0;
-    const after = evaluateHand(ctx, c, [...melds, { type: 'ankan', tiles: [k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 3] }])[0];
+    const own = tiles.filter((t) => kindOf(t) === k);
+    const after = evaluateHand(ctx, c, [...melds, { type: 'ankan', tiles: own }], tiles.filter((t) => !own.includes(t)))[0];
     if (fold < 0.3 && after && after.shanten <= shantenNow) return { type: 'ankan', kind: k };
   }
   for (const t of o.kakan) {
@@ -385,7 +451,7 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     const c = counts.slice();
     c[k]!--;
     const upgraded = melds.map((m) => (m.type === 'pon' && kindOf(m.tiles[0]!) === k ? { ...m, type: 'kakan' as const, tiles: [...m.tiles, t] } : m));
-    const after = evaluateHand(ctx, c, upgraded)[0];
+    const after = evaluateHand(ctx, c, upgraded, tiles.filter((id) => id !== t))[0];
     if (fold < 0.2 && after && after.shanten <= shantenNow) return { type: 'kakan', tile: t };
   }
 
@@ -397,10 +463,12 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     let bestR: { k: Kind; live: number } | null = null;
     for (const k of riichiKinds) {
       const outlook = waitOutlook(view, without(tiles, k), { melds, riichi: true });
+      // A natural yakuman already pays the limit. A declaration only risks a stick.
+      if (outlook.every((w) => w.ron?.summary['yakuman'])) continue;
       // furiten if a wait is among the discards, counting the tile about to be discarded
       const furiten = outlook.some((w) => w.kind === k || mine.has(w.kind));
       let live = 0;
-      for (const w of outlook) live += ctx.seen.unseen[w.kind]!;
+      for (const w of outlook) if (w.ron || w.tsumo) live += ctx.seen.unseen[w.kind]!;
       // furiten: only a very wide wait is worth locking the hand for
       if (furiten) live = live >= FURITEN_RIICHI_TILES ? live * SELF_DRAW_ONLY : 0;
       const danger = ctx.threats.length ? totalDanger(view, k, ctx.threats, ctx.seen) : 0;
@@ -426,7 +494,7 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
   if (o.ron) return { type: 'ron' };
   const melds = myMelds(ctx);
   const counts = countIds(view.hand);
-  const now = evaluateHand(ctx, counts, melds)[0];
+  const now = evaluateHand(ctx, counts, melds, view.hand)[0];
   const fold = foldWeight(ctx, now ?? null);
   ctx.why = { before: now ?? null, after: null, fold, defensive: fold > 0.45 };
   if (fold > 0.45) return { type: 'pass' };
@@ -435,17 +503,21 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
 
   type Cand = { action: Action; ev: number; shanten: number; e: Eval };
   const cands: Cand[] = [];
-  const simulate = (used: TileId[], type: Meld['type']): Eval | null => {
+  const simulate = (used: TileId[], type: 'pon' | 'chi'): Eval | null => {
     const c = counts.slice();
     for (const t of used) c[kindOf(t)]!--;
     const meld: Meld = { type, tiles: [...used, tile], called: tile, from: o.from };
     const nm = [...melds, meld];
+    const held = view.hand.filter((t) => !used.includes(t));
+    const forbidden = kuikaeForbidden(rulesOf(view), type, k, used);
+    const missing = view.players[ctx.seat]!.missingSuit;
+    const forced = missing !== null && held.some((t) => suitOf(kindOf(t)) === missing);
     // after a call we must discard: take the best discard
     let best: Eval | null = null;
     for (let d = 0; d < 34; d++) {
-      if (!c[d]) continue;
+      if (!c[d] || forbidden.includes(d) || (forced && suitOf(d) !== missing)) continue;
       c[d]!--;
-      const e = evaluateHand(ctx, c, nm)[0];
+      const e = evaluateHand(ctx, c, nm, without(held, d), d)[0];
       c[d]!++;
       if (e && (!best || e.ev > best.ev)) best = e;
     }
@@ -464,8 +536,8 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
     const c = counts.slice();
     c[k] = 0;
     const nm: Meld[] = [...melds, { type: 'minkan', tiles: [...used, tile], called: tile, from: o.from }];
-    const e = evaluateHand(ctx, c, nm)[0];
-    const kongBonus = view.variant === 'sichuan' ? 1.35 : view.variant === 'riichi' ? 0.9 : 1.05;
+    const e = evaluateHand(ctx, c, nm, view.hand.filter((t) => !used.includes(t)))[0];
+    const kongBonus = getVariant(view.variant).kanTransfers ? 1.35 : rulesOf(view).kanDora ? 0.9 : 1.05;
     if (e) cands.push({ action: { type: 'minkan' }, ev: e.ev * kongBonus, shanten: e.shanten, e });
   }
   if (!cands.length) return { type: 'pass' };
@@ -568,6 +640,9 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
   const o = view.options;
   if (!o || view.seat === null) throw new Error('no decision pending');
   const seat = view.seat;
+  if (getVariant(view.variant).card) {
+    return { action: americanMove(view, persona), plan: null, before: null, fold: 0, defensive: false, threats: [], freeHand: false };
+  }
   const seen = seenCounts(view);
   const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats: assessThreats(view, seat), rand, tilesLeft: view.wall.remaining };
   let action: Action;
@@ -590,7 +665,7 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
   }
   const w = ctx.why;
   const held = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])].filter((t) => t < 136);
-  const freeHand = plansFor(ctx, myMelds(ctx), countIds(held)).some((p) => p.id === 'free');
+  const freeHand = plansFor(ctx, myMelds(ctx), countIds(held), held).some((p) => p.id === 'free');
   return { action, plan: planInfo(w?.after), before: planInfo(w?.before), fold: w?.fold ?? 0, defensive: w?.defensive ?? false, threats: ctx.threats, freeHand };
 }
 
@@ -602,7 +677,7 @@ export interface HandProgress {
 }
 
 /**
- * How far a hand (13 tiles, or fewer with melds) is from ready. Unlike plain shape shanten this
+ * How far a hand (3n+1 concealed tiles) is from ready. Unlike plain shape shanten this
  * counts toward a hand the rules accept: a flush, All Pungs or Seven Pairs where only those win,
  * nothing in a Sichuan missing suit, a yaku for an open Riichi hand.
  */
@@ -612,12 +687,34 @@ export function handProgress(view: PlayerView, tiles: readonly TileId[], melds?:
   const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen, unseenTotal: total(seen), threats: [], rand: () => 0.5, tilesLeft: view.wall.remaining };
   const ms = melds ?? myMelds(ctx);
   const counts = countIds(tiles.filter((t) => t < 136));
-  let plans = plansFor(ctx, ms, counts);
-  if (!plans.length) plans = [{ id: 'shape', label: 'Any hand', shape: 'standard', allowed: ALL_KINDS, value: 1 }];
+  const waits = waitOutlook(view, tiles, { melds: ms });
+  const improvingNow = waits.reduce((n, w) => n + (w.tsumo || (w.ron && !view.furiten) ? seen.unseen[w.kind]! : 0), 0);
+  if (improvingNow) return { shanten: 0, improving: improvingNow };
+  const card = getVariant(view.variant).card;
+  if (card) {
+    const distance = card.progress(tiles, ms);
+    let improving = 0;
+    if (distance > 0) {
+      for (const [k, n] of seen.unseen.entries()) {
+        if (!n) continue;
+        let t = k === 42 ? 144 : k * 4;
+        while (tiles.includes(t)) t++;
+        if (card.progress([...tiles, t], ms) < distance) improving += n;
+      }
+    }
+    return { shanten: Math.max(1, distance), improving };
+  }
+  let plans = plansFor(ctx, ms, counts, tiles);
+  if (!plans.length) plans = [{ id: 'shape', label: 'Any hand', shape: 'standard', allowed: ALL_KINDS, value: 1, sets: rulesOf(view).forms.sets ?? 4 }];
   let best = 99;
   const kinds = new Set<Kind>();
   for (const plan of plans) {
     const u = planUkeire(counts, ms.length, plan, ctx.seen);
+    if (u.shanten <= 0) {
+      if (best > 1) kinds.clear();
+      best = 1;
+      continue;
+    }
     if (u.shanten > best) continue;
     if (u.shanten < best) {
       best = u.shanten;

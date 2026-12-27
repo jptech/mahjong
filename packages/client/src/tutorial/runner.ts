@@ -1,5 +1,5 @@
 /**
- * Runs a lesson: a MatchHost dealing a prepared wall, three scripted opponents, and a sequence of
+ * Runs a lesson: a MatchHost dealing a prepared wall, scripted opponents, and a sequence of
  * beats. It is a MatchTransport, so the game screen plays it like any other match; between the two
  * it narrows each decision to what the current beat asks for, passes claims the lesson is not
  * about, and holds the table still while the player reads.
@@ -11,7 +11,8 @@ import { MatchHost, realScheduler, type Pacing, type Scheduler, type SeatSetup }
 import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
 import {
   kindOf,
-  parseKinds,
+  parseTiles,
+  seatCount,
   stackWall,
   type Action,
   type ClaimOptions,
@@ -21,10 +22,12 @@ import {
   type Suit,
   type TileId,
   type TurnOptions,
+  type VariantId,
   type WinRecord,
 } from '@mahjong/engine';
 import type { MatchTransport } from '../net/transport.ts';
 import { pacingFor } from '../net/local.ts';
+import { callWord } from '../state/words.ts';
 import type { Beat, Expect, Lesson, Point } from './types.ts';
 
 /** Opponents in lessons: patient, and the same faces every time. */
@@ -93,9 +96,9 @@ export interface Guide {
 
 export const NO_GUIDE: Guide = { actions: null, pulse: [], exchange: null, dingque: null, point: null };
 
-const CLAIMS = new Set(['pon', 'chi', 'ron', 'pass', 'kan']);
+const CLAIMS = new Set(['pon', 'chi', 'ron', 'pass', 'kan', 'expose']);
 
-const kindsOf = (s: string | undefined): number[] => (s ? parseKinds(s) : []);
+const kindsOf = (s: string | undefined): number[] => (s ? parseTiles(s).map(kindOf) : []);
 
 function mine(view: PlayerView): TileId[] {
   return [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
@@ -131,8 +134,12 @@ export function accepts(e: Expect, a: Action): boolean {
       return a.type === 'chi' && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
     case 'kan':
       return a.type === 'minkan' || a.type === 'ankan' || a.type === 'kakan';
+    case 'expose':
+      return a.type === 'expose' && sameKinds(a.tiles, kindsOf(e.tiles));
+    case 'redeem':
+      return a.type === 'redeem' && kindsOf(e.tile).includes(kindOf(a.tile));
     case 'exchange':
-      return a.type === 'exchange' && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
+      return a.type === 'exchange' && a.count === e.count && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
     case 'dingque':
       return a.type === 'dingque' && (e.suit === undefined || a.suit === e.suit);
     default:
@@ -144,7 +151,7 @@ export function accepts(e: Expect, a: Action): boolean {
 export function restrict(o: Options, e: Expect): Options | null {
   if (e.do === 'free') return o;
   if (o.kind === 'turn') {
-    const none: TurnOptions = { ...o, discard: [], riichi: [], tsumo: false, ankan: [], kakan: [], kyuushu: false };
+    const none: TurnOptions = { ...o, discard: [], riichi: [], tsumo: false, ankan: [], kakan: [], kyuushu: false, kita: [], redeem: [] };
     switch (e.do) {
       case 'discard': {
         const ks = kindsOf(e.tile);
@@ -158,15 +165,25 @@ export function restrict(o: Options, e: Expect): Options | null {
         return o.tsumo ? { ...none, tsumo: true } : null;
       case 'kan':
         return o.ankan.length || o.kakan.length ? { ...none, ankan: o.ankan, kakan: o.kakan } : null;
+      case 'kita':
+        return o.kita?.length ? { ...none, kita: o.kita } : null;
+      case 'redeem': {
+        const redeem = o.redeem?.filter(({ tile }) => kindsOf(e.tile).includes(kindOf(tile)));
+        return redeem?.length ? { ...none, redeem } : null;
+      }
       default:
         return null;
     }
   }
   if (o.kind === 'claim') {
-    const none: ClaimOptions = { ...o, ron: false, pon: [], minkan: false, chi: [] };
+    const none: ClaimOptions = { ...o, ron: false, pon: [], minkan: false, chi: [], expose: [] };
     switch (e.do) {
       case 'pon':
         return o.pon.length ? { ...none, pon: o.pon } : null;
+      case 'expose': {
+        const expose = o.expose?.filter((tiles) => sameKinds(tiles, kindsOf(e.tiles)));
+        return expose?.length ? { ...none, expose } : null;
+      }
       case 'chi': {
         const ks = kindsOf(e.tiles);
         const chi = o.chi.filter((p) => !ks.length || sameKinds(p, ks));
@@ -187,24 +204,30 @@ export function restrict(o: Options, e: Expect): Options | null {
   return null;
 }
 
-function nudgeFor(e: Expect): string {
+function nudgeFor(e: Expect, variant: VariantId): string {
   switch (e.do) {
     case 'discard':
       return e.tile ? 'Not that one: discard the tile the coach points to.' : 'Pick a tile to discard.';
     case 'riichi':
       return 'Press Riichi first, then choose the tile to discard.';
     case 'pon':
-      return 'Claim the tile with the Pung button.';
     case 'chi':
-      return 'Claim the tile with the Chow button.';
+      return `Claim the tile with the ${callWord(variant, e.do)} button.`;
     case 'kan':
-      return 'Use the Kong button.';
+      return `Use the ${callWord(variant, 'kan')} button.`;
+    case 'kita':
+      return 'Press Kita to set North aside and draw again.';
+    case 'expose':
+      return 'Claim this discard to expose the matching group.';
+    case 'redeem':
+      return 'Exchange the matching tile for the exposed joker.';
     case 'ron':
     case 'tsumo':
-      return 'This is the winning tile: press the win button.';
+      return `This is the winning tile. Press ${callWord(variant, e.do)}.`;
     case 'pass':
       return 'Let this one go: press Pass.';
     case 'exchange':
+      if (e.count === 0) return 'Skip the optional pass this time.';
       return e.tiles ? 'Choose the three tiles the coach points to.' : 'Choose three tiles of one suit.';
     case 'dingque':
       return 'Choose the suit the coach suggests.';
@@ -286,7 +309,7 @@ export class TutorialMatch implements MatchTransport {
     );
     const seats: SeatSetup[] = [
       { kind: 'human', name: o.me?.name ?? 'You', avatar: o.me?.avatar ?? 'cat' },
-      ...TUTOR_BOTS.map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
+      ...TUTOR_BOTS.slice(0, seatCount(L.config) - 1).map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
     ];
     this.host = new MatchHost({
       config: L.config,
@@ -304,7 +327,7 @@ export class TutorialMatch implements MatchTransport {
   }
 
   get seats(): SeatSetup[] {
-    return [0, 1, 2, 3].map((s) => this.host.seatSetup(s as Seat));
+    return Array.from({ length: seatCount(this.lesson.config) }, (_, seat) => this.host.seatSetup(seat));
   }
 
   get beat(): Beat | undefined {
@@ -340,7 +363,7 @@ export class TutorialMatch implements MatchTransport {
     const b = this.beat;
     const guided = !!b && this.active.value && b.expect.do !== 'free';
     if (guided && !accepts(b.expect, action)) {
-      this.nudge.value = nudgeFor(b.expect);
+      this.nudge.value = nudgeFor(b.expect, this.lesson.config.variant);
       this.represent();
       return;
     }
@@ -528,7 +551,8 @@ export class TutorialMatch implements MatchTransport {
     const hand = view ? mine(view) : [];
     const show = kindsOf(b.show ?? ('tile' in e ? e.tile : 'tiles' in e ? e.tiles : undefined));
     this.guide.value = {
-      actions: CLAIMS.has(e.do) ? [e.do === 'kan' ? 'minkan' : e.do] : null,
+      // 'kan' is both a response to another player's discard and a move on our own turn.
+      actions: e.do === 'kan' ? ['ankan', 'kakan', 'minkan'] : e.do === 'kita' || e.do === 'redeem' || CLAIMS.has(e.do) ? [e.do] : null,
       pulse: hand.filter((t) => show.includes(kindOf(t))),
       exchange: e.do === 'exchange' && e.tiles ? pickKinds(hand, kindsOf(e.tiles)) : null,
       dingque: e.do === 'dingque' && e.suit !== undefined ? e.suit : null,
@@ -553,8 +577,15 @@ export class TutorialMatch implements MatchTransport {
       case 'claim':
         return { type: 'pass' };
       case 'exchange': {
+        const c = o.charleston;
+        if (c && script?.passes) {
+          if (c.stage === 'vote' || c.stage === 'offer') return { type: 'exchange', tiles: [], count: 0 };
+          const picks = pickKinds(mine(view), kindsOf(script.passes[c.direction - 1]));
+          if (!picks) throw new Error('missing Charleston tiles for seat ' + seat);
+          return { type: 'exchange', tiles: picks };
+        }
         const picks = script?.exchange ? pickKinds(view.hand, kindsOf(script.exchange)) : null;
-        return picks && picks.length === 3 ? { type: 'exchange', tiles: picks as [TileId, TileId, TileId] } : null;
+        return picks && picks.length === 3 ? { type: 'exchange', tiles: picks } : null;
       }
       case 'dingque':
         return script?.dingque !== undefined ? { type: 'dingque', suit: script.dingque } : null;

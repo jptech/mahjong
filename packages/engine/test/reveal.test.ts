@@ -1,6 +1,6 @@
 /** Which hands are laid open when a hand ends, and how big a win each ruleset says it is. */
 import { describe, expect, test } from 'bun:test';
-import { Game, scoreHand, sortTiles } from '../src/index.ts';
+import { Game, isJoker, scoreHand, sortTiles, VARIANT_LIST } from '../src/index.ts';
 import type { VariantId } from '../src/index.ts';
 
 /** Win whenever possible, else throw the drawn tile. */
@@ -14,6 +14,11 @@ function playHand(variant: VariantId, seed: string): Game {
     else if (o.kind === 'turn') g.act(seat, o.tsumo ? { type: 'tsumo' } : { type: 'discard', tile: p.drawn !== null && o.discard.includes(p.drawn) ? p.drawn : o.discard[0]! });
     else if (o.kind === 'dingque') g.act(seat, { type: 'dingque', suit: o.suggested });
     else if (o.kind === 'exchange') {
+      if (o.charleston) {
+        const buttons = o.charleston.stage === 'vote' || o.charleston.stage === 'offer';
+        g.act(seat, buttons ? { type: 'exchange', count: 0, tiles: [] } : { type: 'exchange', tiles: p.hand.filter(t => !isJoker(t)).slice(0, o.count) });
+        continue;
+      }
       const suit = [0, 1, 2].map((q) => p.hand.filter((t) => Math.floor((t >> 2) / 9) === q)).find((x) => x.length >= 3)!;
       g.act(seat, { type: 'exchange', tiles: suit.slice(0, 3) as [number, number, number] });
     }
@@ -24,7 +29,7 @@ function playHand(variant: VariantId, seed: string): Game {
 describe('hands laid open at the end', () => {
   test('every winner is shown, in order, without the winning tile; so is everyone a draw shows', () => {
     let won = 0;
-    for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as const) {
+    for (const { id: variant } of VARIANT_LIST) {
       for (let i = 0; i < 60; i++) {
         const r = playHand(variant, `reveal-${i}`).state.lastResult!;
         for (const x of r.revealed) expect(x.tiles).toEqual(sortTiles(x.tiles.slice()));

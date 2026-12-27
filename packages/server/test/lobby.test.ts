@@ -516,3 +516,67 @@ describe('persistence', () => {
     expect(env.logs.some((l) => l.includes('could not restore'))).toBe(true);
   });
 });
+
+describe('tables with a different number of seats', () => {
+  const three = { variant: 'sanma', opts: { length: 'east' } };
+
+  test('a full room refuses to displace a human and a smaller table rejects a fourth seat', () => {
+    const env = setup();
+    const { host, players } = room(env, ['South', 'West', 'North']);
+    players[1]!.send({ t: 'ready', ready: true });
+    const before = host.room;
+    host.send({ t: 'setConfig', config: three });
+    expect(host.errors).toEqual(['too_many_players']);
+    host.send({ t: 'resync' });
+    expect(host.room).toEqual(before);
+    host.send({ t: 'setSeat', seat: 1, kind: 'open' });
+    host.send({ t: 'setConfig', config: three });
+    expect(host.room!.seats.map(s => s.name)).toEqual(['Hostess', 'North', 'West']);
+    expect(host.room!.seats[2]!.ready).toBe(false);
+    expect(players[2]!.room!.seats[1]!.you).toBe(true);
+    players[0]!.send({ t: 'takeSeat', seat: 3 });
+    host.send({ t: 'setSeat', seat: 3, kind: 'bot' });
+    expect(host.errors.at(-1)).toBe('seat_taken');
+    expect(players[0]!.errors.at(-1)).toBe('seat_taken');
+    host.send({ t: 'setConfig', config: { variant: 'mcr', opts: {} } });
+    expect(host.room!.seats.map(s => s.kind)).toEqual(['human', 'human', 'human', 'open']);
+    players[0]!.send({ t: 'takeSeat', seat: 3 });
+    expect(host.room!.seats[3]!.name).toBe('South');
+  });
+
+  test('a host seated at North keeps the room, three humans reconnect and rematch with four seats', () => {
+    const env = setup();
+    const { host, players } = room(env, ['Right', 'Left']);
+    host.send({ t: 'takeSeat', seat: 3 });
+    host.send({ t: 'setSeat', seat: 0, kind: 'bot', persona: 'fox' });
+    host.send({ t: 'setConfig', config: three });
+    expect(host.room!.hostSeat).toBe(0);
+    for (const guest of players) guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'start' });
+    const old = [host, ...players];
+    const before = old.map(p => p.updates.at(-1)!.view);
+    const back = old.map((client, i) => {
+      const token = client.token;
+      client.drop();
+      const next = env.conn(['Hostess', 'Right', 'Left'][i]!, token);
+      const v = next.updates[0]!.view;
+      expect(v.players).toHaveLength(3);
+      expect(v.seat).toBe(i);
+      expect(v.hand).toEqual(before[i]!.hand);
+      expect(v.drawn).toBe(before[i]!.drawn);
+      return next;
+    });
+    play(env.clock, back, () => back[0]!.room?.phase === 'finished');
+    for (const client of back) {
+      expect(client.errors).toEqual([]);
+      expect(client.updates.at(-1)!.view.standings).toHaveLength(3);
+    }
+    const owner = back[0]!;
+    owner.send({ t: 'setConfig', config: { variant: 'american', opts: { hands: 1 } } });
+    for (const guest of back.slice(1)) guest.send({ t: 'ready', ready: true });
+    owner.send({ t: 'start' });
+    expect(owner.room!.seats).toHaveLength(4);
+    expect(owner.last('game')!.update.view.options?.kind).toBe('exchange');
+    expect(env.logs.filter(l => /rejected|error|fallback/i.test(l))).toEqual([]);
+  });
+});

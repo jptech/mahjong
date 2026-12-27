@@ -91,7 +91,7 @@ export function Settings() {
                   ))}
                 </div>
               </div>
-              {toggle('tileNames', 'Name tiles', 'Hover over any tile, or tap it on a touch screen, to see its number and suit, its characters and what kind of tile it is.')}
+              {toggle('tileNames', 'Name tiles', 'Hover to see a larger face and its name. On a touch screen, hold a tile in your hand or tap a discard.')}
               {toggle('discardMarks', 'Shade drawn discards', 'A shaded discard was thrown away as soon as it was drawn. An unshaded one came out of the hand.')}
               {toggle('hints', 'Hand hints', 'Hovering one of your tiles shows what discarding it would leave you waiting on. Once you are ready, a card by your name shows the tiles that win and how many are still unseen.')}
               {toggle('confirmDiscard', 'Confirm discards', 'The first click raises a tile; a second click discards it.')}
@@ -114,7 +114,7 @@ export function Settings() {
                   onChange={() => sound.play('discard')}
                 />
               </label>
-              {toggle('reducedMotion', 'Reduce motion', 'Tiles move instantly instead of flying across the table.')}
+              {toggle('reducedMotion', 'Reduce motion', 'Show tiles, buttons and scores instantly.')}
               <label class="switch">
                 <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' })} />
                 <span class="text">

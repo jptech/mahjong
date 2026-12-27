@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { Game, kindOf, parseKinds, parseTiles, projectView, stackWall, type PlayerView, type RulesetConfig, type Seat, type TileId } from '@mahjong/engine';
-import { discardHint, handHint, handStatus, waysNote } from '../src/state/hints.ts';
+import { discardHint, handHint, handStatus, waitLabel, waysNote } from '../src/state/hints.ts';
 import { advise } from '../src/tutorial/coach.ts';
 
 const kind = (n: string) => parseKinds(n)[0]!;
@@ -40,13 +40,19 @@ describe('riichi', () => {
     // the coach says the same
     const a = advise(v, nameOf)!;
     expect(a.action).toBe('riichi');
-    expect(a.say).toContain('Riichi gives the hand its yaku');
+    expect(a.say).toContain('Double Riichi, worth two han');
+    expect(r.doubleRiichi).toBe(true);
   });
 
-  test('a closed hand that already has a yaku: riichi only adds to it', () => {
+  test('after the first turn a closed hand with a yaku can add one han for riichi', () => {
     // 234m 345p 34s 678s 55p: All Simples whichever of 2s or 5s arrives
-    const v = projectView(deal(config, '234m345p55p34s678s', '1z'), 0);
-    const h = discardHint(v, tileIn(v, '1z'))!;
+    const g = deal(config, '234m345p55p34s678s', '1z', { draws: '2z3z4z5z' });
+    for (let seat = 0; seat < 4; seat++) {
+      g.act(seat, { type: 'discard', tile: projectView(g, seat).drawn! });
+      passAll(g);
+    }
+    const v = projectView(g, 0);
+    const h = discardHint(v, tileIn(v, '5z'))!;
     expect(h.ways).toBe('any');
     expect(h.needsRiichi).toBe(false);
     const a = advise(v, nameOf)!;
@@ -96,6 +102,29 @@ describe('riichi', () => {
     expect(h.shanten).toBeGreaterThan(1);
   });
 
+  test('a winning action takes precedence over the ready card, including the last copy', () => {
+    const v = projectView(deal(config, '111m456p789s99m23s', '4s'), 0);
+    expect(v.options).toMatchObject({ kind: 'turn', tsumo: true });
+    expect(handStatus(v)).toBeNull();
+  });
+
+  test('a passed wait clears on the next draw or call, unless already in riichi', () => {
+    const v = projectView(deal(config, '111m456p789s99m23s', '4z'), 0);
+    expect(handStatus({ ...v, furiten: true, furitenWhy: 'passed' })!.note).toContain('next draw or call');
+    const locked = { ...v, furiten: true, furitenWhy: 'riichi' as const };
+    expect(waysNote(discardHint(locked, v.drawn!)!)).toContain('rest of this hand');
+  });
+
+  test('a red five is shown as red when it is the forced discard', () => {
+    const v = projectView(deal(config, '111m456p789s99m23s', '0s'), 0);
+    const o = v.options;
+    if (o?.kind !== 'turn') throw new Error('expected a turn');
+    const forced = { ...v, options: { ...o, discard: [v.drawn!], riichi: [] } };
+    expect(advise(forced, nameOf)?.say).toContain('Discard [0s]');
+    expect(discardHint(forced, v.hand[0]!)).toBeNull();
+    expect(discardHint(forced, v.drawn!, { riichi: true })).toBeNull();
+  });
+
   test('chows in different suits can leave a hand one tile from a complete shape with no route to a legal wait in one draw', () => {
     const g = deal(config, '1278m4555p34s247z', '5z', { draws: '11z3m11z6p', dora: '2z' });
     const discard = (seat: Seat, notation: string) => g.act(seat, { type: 'discard', tile: tileIn(projectView(g, seat), notation) });
@@ -142,6 +171,42 @@ describe('riichi', () => {
 });
 
 describe('other rulesets', () => {
+  test('the coach identifies exactly which of several chows to claim', () => {
+    const config: RulesetConfig = { variant: 'hk', opts: { length: 'east' } };
+    const wall = stackWall(config, { hands: ['1234m456p789s99m1p'], draws: '3m' }, { seed: 'coacht', dealer: 3 });
+    const g = Game.create(config, 'coacht', { walls: [wall], firstDealer: 3 });
+    g.start();
+    g.act(3, { type: 'discard', tile: projectView(g, 3).drawn! });
+    const view = projectView(g, 0);
+    const o = view.options;
+    if (o?.kind !== 'claim') throw new Error('expected a chow');
+    expect(o.chi.length).toBe(2);
+    const a = advise(view, nameOf)!;
+    expect(a.action).toBe('chi');
+    expect(o.chi.filter((pair) => pair.every((t) => a.callTiles?.includes(t)))).toHaveLength(1);
+    expect(a.say).toContain('Chow with');
+  });
+
+  test('the detailed card keeps unavailable tiles, but the coach lists only live wins', () => {
+    const v = projectView(deal({ variant: 'hk', opts: { minFaan: 0 } }, '111m456p789s99m23s', '4z'), 0);
+    v.players[1]!.discards = parseTiles('4444s').map((tile, seq) => ({ tile, seq, tsumogiri: true, riichi: false, claimed: false }));
+    const h = handStatus(v)!.hint;
+    expect(waitLabel(h, h.waits[1]!)).toBe('0 unseen');
+    expect(advise(v, nameOf)!.say).toContain('waiting on [1s] (4 unseen)');
+    v.players[2]!.discards = parseTiles('1111s').map((tile, seq) => ({ tile, seq: seq + 4, tsumogiri: true, riichi: false, claimed: false }));
+    expect(handStatus(v)!.hint.shanten).toBeGreaterThan(0);
+    expect(handStatus(v)!.note).toContain('Every winning copy');
+  });
+
+  test('Guangdong self-draw advice respects the table’s robbing option', () => {
+    for (const robKong of [true, false]) {
+      const v = projectView(deal({ variant: 'guangdong', opts: { robKong } }, '111m456p789s99m23s', '6m'), 0);
+      const h = discardHint(v, v.drawn!)!;
+      expect(h.ways).toBe('selfDraw');
+      expect(waysNote(h)?.includes('rob an added kong')).toBe(robKong);
+      expect(advise(v, nameOf)!.say).toContain(waysNote(h)!);
+    }
+  });
   test('hong kong: under the minimum on a discard, enough on a self-draw', () => {
     // open chow + all chows = 1 faan, no flowers = 1 more: 2 on a discard, 3 self-drawn
     const v = projectView(deal({ variant: 'hk', opts: {} }, '123m456p789s99m23s', '4z'), 0);
@@ -188,5 +253,31 @@ describe('other rulesets', () => {
     const h = discardHint(v, tileIn(v, '1p'))!;
     expect(h.ways === 'none' || h.waits.length === 0).toBe(true);
     expect(advise(v, nameOf)!.say).toContain('missing suit');
+  });
+});
+
+describe('American card waits', () => {
+  const config: RulesetConfig = { variant: 'american', opts: { charleston: false } };
+
+  test('the same shape accepts a matching discard or a joker acquired on your turn', () => {
+    const v = projectView(deal(config, '333m333p333s12f11z', '4z'), 0);
+    const hint = discardHint(v, v.drawn!)!;
+    expect(hint.shanten).toBe(0);
+    expect(hint.waits.find(w => w.kind === kind('3s'))).toMatchObject({ ron: true, tsumo: true, left: 1 });
+    const joker = hint.waits.find(w => w.kind === kind('1j'))!;
+    expect(joker).toMatchObject({ ron: false, tsumo: true, left: 8 });
+    expect(waysNote(hint)).toContain('discarded joker');
+    expect(waitLabel(hint, joker)).toContain('draw');
+    expect(handStatus(v)?.note).toBe(waysNote(hint));
+  });
+
+  test('a flower pair accepts the seven other flowers and seasons but no joker', () => {
+    const v = projectView(deal(config, '333m333p3333s1f11z', '1j'), 0);
+    const hint = discardHint(v, v.drawn!)!;
+    expect(hint.waits).toEqual([{ kind: 34, left: 7, ron: true, tsumo: true }]);
+    expect(waitLabel(hint, hint.waits[0]!)).toContain('any flower');
+    const win = projectView(deal(config, '333m333p3333s1f11z', '2y'), 0);
+    expect(win.options).toMatchObject({ kind: 'turn', tsumo: true });
+    expect(advise(win, nameOf)?.action).toBe('tsumo');
   });
 });

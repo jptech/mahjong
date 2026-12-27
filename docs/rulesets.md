@@ -1,15 +1,46 @@
 # Rulesets, scoring and the bots
 
-Four rulesets share one game loop. Each is a `Variant` object in `packages/engine/src/variants/<id>.ts`, registered in `variants/index.ts`. Read [architecture.md](architecture.md) first for how the loop, views and host fit together.
+Eleven rulesets share one game loop. Each is a `Variant` object in `packages/engine/src/variants/<id>.ts`, registered in `variants/index.ts`. Read [architecture.md](architecture.md) first for how the loop, views and host fit together.
 
 | Id | File | Unit | Notes |
 | --- | --- | --- | --- |
 | `riichi` | `riichi.ts` | han / fu | Yaku, riichi, dora/ura/red fives, furiten, abortive draws, liability (pao), uma and oka. Has the most options. |
+| `sanma` | `sanma.ts` | han / fu | Three-player Japanese Riichi. North extraction, tsumo loss, no Chi and a 108-tile wall with only 1 and 9 of Characters. |
+| `american` | `american.ts` | card points | 152 tiles, Charleston passes, an original 26-line card, exposures and joker exchanges. |
+| `mcr` | `mcr.ts` | fan | 81 patterns, eight fan before flowers, knitted hands, Last Tile and shared placement points. |
 | `hk` | `hk.ts` | faan | Flowers and seasons, a minimum faan, self-draw doubling, limit hands. |
 | `sichuan` | `sichuan.ts` | fan | 108 suit tiles. Exchange three, missing suit, bloody battle (winners leave and play continues), immediate kong payments, and draw settlement for flower pigs and players who aren't ready. |
 | `shanghai` | `shanghai.ts` | flowers and fan → points | One documented house ruleset. By default a win needs a flush, all pungs or seven pairs. Flowers add points, and a fence caps every win. |
+| `taiwan` | `taiwan.ts` | tai | Sixteen tiles, five sets and a pair, dealer bonuses, flowers and seasons. |
+| `guangdong` | `guangdong.ts` | points | Suits only. No chows or ordinary discard wins. Kongs pay immediately, and robbing an added kong is optional. |
+| `zungjung` | `zungjung.ts` | points | Additive patterns, optional five-point minimum, discard responsibility, dealer rotates every hand. |
+| `classical` | `classical.ts` | points and doubles | Everyone scores, the non-winners settle differences, and payments involving East double. |
 
-`variants/shared.ts` has the helpers every variant uses: `readings(ctx, forms)` enumerates the ways a winning hand splits into sets, plus `suitProfile`, `isClosedHand`, `nineGates`, and `item(...)` to build a `ScoreItem`.
+`variants/shared.ts` has the helpers every variant uses: `readings(ctx, forms)` enumerates the ways a winning hand splits into sets, plus `suitProfile`, `isClosedHand`, `nineGates`, and `item(...)` to build a `ScoreItem`. The newer tables share defaults and reading comparisons in `variants/traditional.ts`. The target number of sets comes from `forms.sets` (default 4, Taiwanese 5), so the deal size is `3 * sets + 1` before the first draw.
+
+## Three-player Riichi
+
+The Sanma table uses the [Tenhou three-player rules](https://tenhou.net/man/) for the tile set, North timing and indicators. As in other Japanese three-player games, house settings vary. The defaults here are 35,000 starting points, a 40,000 target, +15 / 0 / −15 placement bonuses and tsumo loss. The +20 / 0 / −20 placement schedule is also available. Two opponents pay their regular self-draw shares. Ron retains the four-player multiplier. Honba add 200 to a win and the total ready-hand payment at a draw is 2,000.
+
+- Use `seatCount(config)` for the table, room and host. In an active hand use the actual player or point array length. `dealOrder(dealer, size, players)` deals packets to that many players. Three deals make a wind before repeats.
+- `wallTiles(rules)` and `isValidWall` account for `excludedKinds`. Sanma removes kinds 1–7. The 18-tile reserve contains eight replacements and five pairs of indicators. The first indicator is at index 98. `doraFromIndicator(kind, rules.kita)` cycles 1 and 9 Characters.
+- `TurnOptions.kita` lists legal North IDs. The engine offers opponents a Ron window on a declaration before canceling Ippatsu and giving the replacement. A claimed North is marked `robbedKita` and gives no Robbing a Kan yaku. Extracted tiles occupy the public bonus row (`flowers`), outside the sets. They count for visible copies, Kita and dora. A replacement win earns Rinshan.
+- `scoreHand({ variant: 'sanma', hand: '123456p34578s99m', win: '9s', tsumo: true, rinshan: true, kita: '4z', dora: '3z' })` scores the coached example. `packages/engine/test/sanma.test.ts` covers all eight replacements, simultaneous claims, round rotation, points and exact replay.
+
+## American Mahjong
+
+The [American rules overview](https://www.ymimports.com/pages/how-to-play-american-mahjong) describes the Charleston, natural tiles, joker exchanges and payments. Our Garden card uses original patterns independent of any annual league card. The engine prevents exposures incompatible with the card and handles calls directly. There is no manual dead-hand challenge.
+
+- `variants/american-card.ts` expands 26 lines into 1,331 concrete targets. `variants/american.ts` shares these between scoring, allowed exposures and recommended plans. Every group must match the line exactly. A joker can replace a tile only in an identical group of at least three. All eight flowers and seasons are interchangeable.
+- `Variant.card` supplies waits, progress and exposures. Card hands have exactly 14 tiles including exposures. The 34-kind conventional shanten calculation cannot evaluate a card. `packages/ai/src/american.ts` weighs compatible lines from the player's own rack and public information. A natural win doubles the card value except in Singles and pairs. The discarder pays twice, everyone else pays once. After a self-draw or winning exchange each opponent pays twice.
+- `core/card.ts` implements simultaneous passes, including blind forwarding on the last pass of each round. One vote to stop cancels the second round. Opposite players exchange the smaller of their two courtesy offers. No joker passes. `redeem` swaps a matching natural for a joker in any exposure and may give the player a win before discarding.
+- Try `scoreHand({ variant: 'american', hand: '333m333p333s12f11z', win: '1j', tsumo: true })`. Three bridges pays 25 doubled from each opponent. The default match lasts four hands. Straight to play skips the Charleston for a single hand.
+
+## Mahjong Competition Rules
+
+The [World Mahjong Organization rules](https://www.mindmahjong.com/adobe/MCR2021.pdf) describe the 81 scoring patterns. `mcr-fan.ts` defines them, `mcr-shapes.ts` handles knitted hands and `mcr-combinations.ts` combines compatible groups. `mcr.ts` scores each reading separately. `core/last-copy.ts` counts the three exposed copies needed for Last Tile, including a proposed discard in hints. Concealed kongs remain hidden until settlement.
+
+The winning hand needs eight fan before flowers. Everyone pays eight base points. The discarder adds the full fan total including flowers, or all three add it on a self-draw. Quick plays four hands. Standard plays sixteen and awards [placement points shared by tied players](https://www.uppsalamahjong.se/tournaments/2018_Uppsala). Winds rotate at fixed seats. Flower replacement is automatic. This implementation omits tournament time penalties and physical reseating.
 
 ## The Variant interface (`core/variant.ts`)
 
@@ -23,7 +54,7 @@ Four rulesets share one game loop. Each is a `Variant` object in `packages/engin
   - `basePoints`, which settlement consumes, and `value`, which picks the best reading and helps the AI
   - `grade`: how big a win this is by the ruleset's own standards, 0 (everyday) to 3 (a limit hand or yakuman). It changes no points; the client sizes the celebration by it, so it never has to know what "Mangan" or "8 faan" mean
   - `groups`: the concealed tiles as the chosen reading split them (sets in tile order, then the pair, with the group the winning tile completed marked). Build it with `withGroups(ctx, reading)` from the reading you scored, so the result sheet shows the split that was paid for: `111222333` is three pungs in one hand and three runs in another. Thirteen Orphans has none.
-- **Settlement:** `winTransfers` (payments per win, aware of simultaneous wins), `exhaustiveDraw`, optional `kanTransfers` (Sichuan), `advance` (dealer rotation, honba, pot, game over), `standings`, and `handLabel` ("East 1", "Hand 5").
+- **Settlement** uses `winTransfers` (payments per win, aware of simultaneous wins), `exhaustiveDraw`, optional `kanTransfers` (Sichuan and Guangdong), `dealerRepeatsAfterWin` for custom rotation, `advance` (dealer rotation, honba, pot, game over), `standings`, and `handLabel` ("East 1", "Hand 5").
 
 ## Recipes
 
@@ -83,13 +114,15 @@ Neither considers furiten or situational bonuses (last tile, replacement draws, 
 
 `decide(view, persona, rand)` returns an `Action` from a `PlayerView` alone. That is what lets the same bot run in the browser, on the server, and as the practice coach.
 
-- **Plans:** `bot.ts` enumerates target hands for the ruleset (free hand, flushes, all pungs, seven pairs, all simples, …), scores each by estimated win chance × value, and discards toward the best plan while keeping the most live tiles. Between discards that leave the same hand, a tile the plan cannot use goes first.
+- **Plans** in `bot.ts` cover free hands, flushes, all pungs, seven pairs, all simples and nearby Thirteen Orphans hands. They respect the ruleset's target set count and whether a quad can count as two pairs. The bot estimates each plan's chance and value. Between discards that leave the same hand, a tile the plan cannot use goes first.
 - **Win chance** (`winChance` and `readyChance` in `analysis.ts`) is one model for every distance from ready: the wall that is left is shared between the steps still to take, each step needs one of its tiles to arrive, and then the ready hand has to win. A ready hand is judged by its unseen winning tiles, so a three-tile wait beats a one-tile furiten wait, and a ready hand beats a hand one step back with wide acceptance. Later steps accept fewer tiles for a narrow plan: `breadth` is the share of tiles in play the plan can use, and `SHAPE_BREADTH` cuts it further for All Pungs and Seven Pairs. Seven Pairs is also discounted for its pace (`PAIRS_PACE`): it cannot call. Without those two, every bot in a ruleset that restricts winning hands sits on pairs until the wall runs out.
-- **Ready hands are judged by the engine.** A hand one tile from complete is scored with `waitOutlook` (below), so the bot knows which waits would really win (yaku, minimum faan, furiten) and what they pay. A shape that is complete but cannot win counts as not ready.
-- **Calls:** a call must bring the hand closer or turn it toward a better plan. A call that leaves the same hand no nearer is passed (a kong excepted).
+- **Ready hands are judged by the engine.** A hand one tile from complete is scored once with `waitOutlook` for all plans. The bot checks furiten, including the proposed discard, and the visible copy counts. It discounts the estimated value of unfinished plans when comparing them with a known legal wait.
+- **Calls** must bring the hand closer or turn it toward a better plan. The simulation uses actual tile IDs, scores the resulting waits and respects the engine's `kuikaeForbidden` restrictions. A call that leaves the same hand no nearer is passed (a kong excepted).
 - **Defence:** `danger.ts` assesses threats (riichi, three open sets, two or more open sets in one suit from a player who is not discarding that suit) and rates tiles with genbutsu, suji and kabe logic. Open sets count half in a player's first six discards. A discarded tile is proof of safety only where the rules forbid winning on your own discard (`rules.furiten === 'full'`). `foldWeight` weighs pushing against folding. It is the main dial for how many hands end in a draw: fold too readily and nobody wins.
-- **What a bot may count:** `seenCounts(view)` counts the tiles face up on the table (own hand, ponds, melds, dora indicators, a winner's winning tile) by tile id. Everything else is unseen, wherever it is. `packages/ai/test/seen.test.ts` checks that the count matches the tiles really hidden from the seat.
+- **What a bot may count.** `seenCounts(view)` counts the tiles face up on the table (own hand, ponds, melds, dora indicators, a winner's winning tile) by tile id. Everything else in play is unseen, wherever it is. At suit-only tables the unseen count for each honor is zero. `packages/ai/test/seen.test.ts` checks that the count matches the tiles really hidden from the seat.
 - **`explain(view, persona, rand)`** is `decide` plus what the decision rested on: the plan the move leads to, the plan before a call, how much safety weighed (`fold`), whether safety decided it (`defensive`), and the threats. The coach builds its sentence from this, so it explains the move actually made. `handProgress(view, tiles)` gives the distance to the nearest hand the ruleset can win with.
 - **Personas:** `personas.ts` defines eight characters with different aggression and style. `persona(id)` falls back to the first.
 
-When you change the bots, compare `bun run sim all 30` before and after (win rate, draws, calls, riichi, deltas per seat). With the default options about a fifth of Riichi hands end in a draw, about 13% in Hong Kong, about 30% in Shanghai (only three kinds of hand may win) and about 1% in Sichuan. Thirty matches is a noisy sample: a few points either way means nothing. A change that pushes those up makes the game duller. Check that the coach still reads well with `bun packages/client/test/advice-sample.ts 3`.
+When you change the bots, compare `bun run sim all 30` before and after (win rate, draws, calls, riichi, deltas per seat). This comparison uses East only where available. Thirty matches is a noisy sample. Watch for sustained increases in the draw rate. Check that the coach still reads well with `bun packages/client/test/advice-sample.ts 3`.
+
+`bun run sim presets 1` runs a full match with each preset’s actual options. Both modes check that the scores plus any deposits on the table balance after every action. Preset mode also replays each action log from its seed and compares the entire final state.

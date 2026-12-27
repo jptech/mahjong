@@ -60,6 +60,8 @@ function waitShape(block: { type: 'run' | 'set'; kind: Kind }, w: Kind): WaitSha
 
 /** All readings of a winning hand under the given forms. */
 export function readings(ctx: WinContext, forms: HandForms): Reading[] {
+  // Shape analysis also accepts partial hands. A score requires the entire hand.
+  if (ctx.concealed.length + 3 * ctx.melds.length !== 3 * (forms.sets ?? 4) + 2) return [];
   const c = countIds(ctx.concealed);
   const w = kindOf(ctx.tile);
   const res: Reading[] = [];

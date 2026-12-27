@@ -9,8 +9,9 @@
  */
 import { waitsOf } from '../hand/waits.ts';
 import { shanten } from '../hand/shanten.ts';
-import { countIds, isRedId, kindOf, type Kind, type TileId } from '../tiles.ts';
+import { countIds, isRedId, JOKER, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { Game, variantFor } from './game.ts';
+import { lastCopy } from './last-copy.ts';
 import type { GameState } from './state.ts';
 import type { Meld, RulesetConfig, WinEvaluation } from './types.ts';
 import type { WinContext } from './variant.ts';
@@ -32,8 +33,20 @@ function stateFor(config: RulesetConfig): GameState {
   return s;
 }
 
+/** American flowers and seasons form one group of eight, as do the jokers. */
+function physicalCopies(kind: Kind): TileId[] {
+  if (kind === JOKER || kind === 34) return Array.from({ length: 8 }, (_, i) => (kind === JOKER ? 144 : 136) + i);
+  return [0, 1, 2, 3].map((i) => kind * 4 + i);
+}
+
+/** Include the full rack: a proposed discard is no longer in the query hand. */
+function visibleFive(view: PlayerView, tile: TileId): boolean {
+  return view.drawn === tile || view.hand.includes(tile) || view.doraIndicators.includes(tile) ||
+    view.players.some(p => p.discards.some(d => d.tile === tile) || p.melds.some(m => m.tiles.includes(tile)));
+}
+
 export interface WinQuery {
-  /** The 13 concealed tiles (3n+1 with melds) the hand would hold while waiting. */
+  /** The concealed tiles held while waiting, three per outstanding set plus one. */
   concealed: readonly TileId[];
   /** The kind that completes it. */
   kind: Kind;
@@ -42,6 +55,8 @@ export interface WinQuery {
   melds?: Meld[];
   /** Score as if riichi had been declared (for a closed hand that could still declare). */
   riichi?: boolean;
+  /** Discards that would already be face up by the time this proposed hand wins. */
+  proposedDiscards?: readonly Kind[];
 }
 
 /**
@@ -57,16 +72,28 @@ export function previewWin(view: PlayerView, q: WinQuery): WinEvaluation | null 
   const melds = q.melds ?? me.melds;
   const held = new Set<TileId>(q.concealed);
   for (const m of melds) for (const t of m.tiles) held.add(t);
-  // a copy of the winning kind that the hand does not already hold; a plain five before a red one
-  const copies = [0, 1, 2, 3].map((i) => q.kind * 4 + i).filter((t) => !held.has(t));
+  const state = stateFor(view.config);
+  const rules = state.rules;
+  if (rules.excludedKinds?.includes(q.kind) || (!rules.honors && q.kind >= 27) ||
+    (q.kind >= 34 && !(rules.cardHand && (q.kind === 34 || q.kind === JOKER)))) return null;
+  let copies = physicalCopies(q.kind).filter((t) => !held.has(t));
+  // Prefer a plain five when possible, but all three may already be visible.
+  // Exhausted waits still matter for furiten, so keep a theoretical score for them.
+  if (rules.redFives && copies.some(t => isRedId(t, true))) {
+    const unseen = copies.filter(t => !visibleFive(view, t));
+    if (unseen.length) copies = unseen;
+  }
   const tile = copies.find((t) => !isRedId(t, true)) ?? copies[0];
   if (tile === undefined) return null;
   const riichi = !!me.riichi || !!q.riichi;
+  // Each call that interrupts the first go-around leaves a visible meld. For
+  // an existing declaration keep its recorded value even after later calls.
+  const doubleRiichi = me.riichi?.double ?? (riichi && !me.discards.length && !melds.length && view.players.every((p) => !p.melds.length && (!rules.kita || !p.flowers.length)));
   const ctx: WinContext = {
     seat,
     tile,
     tsumo: q.tsumo,
-    from: q.tsumo ? null : (seat + 1) % 4,
+    from: q.tsumo ? null : (seat + 1) % view.players.length,
     concealed: [...q.concealed, tile],
     melds,
     flowers: me.flowers,
@@ -74,13 +101,14 @@ export function previewWin(view: PlayerView, q: WinQuery): WinEvaluation | null 
     roundWind: view.roundWind,
     isDealer: view.dealer === seat,
     riichi,
-    doubleRiichi: riichi && !!me.riichi?.double,
+    doubleRiichi,
     ippatsu: false,
     rinshan: false,
     flowerReplacement: false,
     chankan: false,
     haitei: false,
     houtei: false,
+    lastCopy: !!rules.lastCopy && lastCopy(view.players, q.kind, undefined, melds, q.proposedDiscards),
     afterKanDiscard: false,
     tenhou: false,
     chiihou: false,
@@ -90,7 +118,7 @@ export function previewWin(view: PlayerView, q: WinQuery): WinEvaluation | null 
     missingSuit: me.missingSuit,
     priorWins: view.players.filter((p) => p.won).length,
   };
-  return variantFor(view.variant).evaluate(stateFor(view.config), ctx);
+  return variantFor(view.variant).evaluate(state, ctx);
 }
 
 export interface WaitOutlook {
@@ -104,27 +132,31 @@ export interface WaitOutlook {
 }
 
 /**
- * Every tile that would complete `concealed` (13 tiles, or fewer with melds), with what each would
+ * Every tile that would complete `concealed` (13 or 16 tiles, fewer with melds), with what each would
  * score. Empty when the hand is not ready. A wait is listed even when winning on it would not be
  * legal: `ron` and `tsumo` say which wins the rules would actually allow.
  */
-export function waitOutlook(view: PlayerView, concealed: readonly TileId[], o: { melds?: Meld[]; riichi?: boolean } = {}): WaitOutlook[] {
+export function waitOutlook(
+  view: PlayerView, concealed: readonly TileId[], o: Pick<WinQuery, 'melds' | 'riichi' | 'proposedDiscards'> = {},
+): WaitOutlook[] {
   const seat = view.seat;
   if (seat === null) return [];
   const melds = o.melds ?? view.players[seat]!.melds;
-  const forms = stateFor(view.config).rules.forms;
-  const tiles = concealed.filter((t) => t >= 0 && t < 136);
+  const rules = stateFor(view.config).rules;
+  const card = variantFor(view.variant).card;
+  const tiles = concealed.filter((t) => t >= 0 && (card || t < 136));
   const c = countIds(tiles);
   const held = c.slice();
-  for (const m of melds) for (const t of m.tiles) held[kindOf(t)]!++;
+  if (!card) for (const m of melds) for (const t of m.tiles) held[kindOf(t)]!++;
   const out: WaitOutlook[] = [];
-  for (const kind of waitsOf(c, forms, held)) {
-    const q = { concealed: tiles, kind, melds, ...(o.riichi ? { riichi: true } : {}) };
+  for (const kind of card?.waits(tiles, melds) ?? waitsOf(c, rules.forms, held)) {
+    if (rules.excludedKinds?.includes(kind)) continue;
+    const q = { ...o, concealed: tiles, kind, melds };
     const ron = previewWin(view, { ...q, tsumo: false });
     const tsumo = previewWin(view, { ...q, tsumo: true });
     const w: WaitOutlook = { kind, ron: ron?.valid ? ron : null, tsumo: tsumo?.valid ? tsumo : null };
     if (!w.ron) {
-      const reason = ron?.invalidReason ?? tsumo?.invalidReason;
+      const reason = kind === JOKER && tsumo?.valid ? 'Discarded jokers cannot be claimed' : ron?.invalidReason ?? tsumo?.invalidReason;
       if (reason) w.reason = reason;
     }
     out.push(w);
@@ -150,38 +182,46 @@ export function readyDrawCount(
   const rules = stateFor(view.config).rules;
   const { melds } = o;
   const counts = countIds(concealed);
-  if (shanten(counts, melds.length, rules.forms) > 1) return 0;
+  const card = variantFor(view.variant).card;
+  if ((card?.progress(concealed, melds) ?? shanten(counts, melds.length, rules.forms)) > 1) return 0;
 
   const held = new Set([...concealed, ...melds.flatMap((m) => m.tiles)]);
   const discards = new Map(concealed.map((t) => [kindOf(t), t]));
   const own = new Set(me.discards.map((d) => kindOf(d.tile)));
   own.add(kindOf(o.discarding));
   let total = 0;
-  for (let kind = 0; kind < (rules.honors ? 34 : 27); kind++) {
+  for (let kind = 0; kind < unseen.length; kind++) {
+    if (rules.excludedKinds?.includes(kind)) continue;
     const copies = unseen[kind] ?? 0;
     if (!copies) continue;
     // For win eligibility, all copies of a kind are equivalent. Give the draw an id distinct
     // from the tiles in the hand, including melds.
-    const tile = [0, 1, 2, 3].map((i) => kind * 4 + i).find((t) => !held.has(t));
+    const tile = physicalCopies(kind).find((t) => !held.has(t));
     if (tile === undefined) continue;
-    counts[kind]!++;
-    const shapeReady = shanten(counts, melds.length, rules.forms) <= 0;
-    counts[kind]!--;
-    if (!shapeReady) continue;
+    if (!card) {
+      counts[kind]!++;
+      const shapeReady = shanten(counts, melds.length, rules.forms) <= 0;
+      counts[kind]!--;
+      if (!shapeReady) continue;
+    } else if (card.progress([...concealed, tile], melds) > 0) continue;
 
     for (const [discardKind, discard] of discards) {
       if (discardKind === kind) continue; // the hand would keep the same shape and gain no waits
-      counts[kind]!++;
-      counts[discardKind]!--;
-      const shapeReady = shanten(counts, melds.length, rules.forms) === 0;
-      counts[discardKind]!++;
-      counts[kind]!--;
-      if (!shapeReady) continue;
+      if (!card) {
+        counts[kind]!++;
+        counts[discardKind]!--;
+        const shapeReady = shanten(counts, melds.length, rules.forms) === 0;
+        counts[discardKind]!++;
+        counts[kind]!--;
+        if (!shapeReady) continue;
+      }
 
       // In a missing-suit game a discard that breaks the rule would leave a tile of that suit
       // in the hand, and the scorer rejects every wait for that hand.
       const rest = [...concealed.filter((t) => t !== discard), tile];
-      const waits = waitOutlook(view, rest, { melds });
+      const waits = waitOutlook(view, rest, {
+        melds, ...(rules.lastCopy ? { proposedDiscards: [kindOf(o.discarding), discardKind] } : {}),
+      });
       const furiten = rules.furiten === 'full' && waits.some((w) => w.kind === discardKind || own.has(w.kind));
       // The hypothetical draw is now known, whether it stays in the hand or goes to the table.
       if (waits.some((w) => (unseen[w.kind] ?? 0) > Number(w.kind === kind) && (w.tsumo || (!furiten && w.ron)))) {

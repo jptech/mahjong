@@ -9,18 +9,19 @@
  *   const g = Game.create(config, seed, { walls: [wall] });
  *
  * The deal follows the engine: from the head of the wall, the dealer and then each seat in turn
- * order take four tiles three times, then one each. Live draws continue from the head. Replacement
+ * order take packets of four until the deal is complete. Live draws continue from the head. Replacement
  * draws (kans, flowers) come from the tail, and riichi's dora indicators sit at fixed places in
  * the dead wall. Every unspecified position is filled with the remaining tiles, shuffled from the
  * seed; unrequested bonus tiles go to the far end of the live wall, out of a short lesson's reach.
  */
 import { Rng } from '../rng.ts';
-import { parseTiles, type TileId } from '../tiles.ts';
+import { dealOrder } from './deal.ts';
+import { parseTiles, type TileId, wallTiles } from '../tiles.ts';
 import type { RulesetConfig, Seat } from './types.ts';
-import { tailPosition, defaultsOf, variantFor } from './game.ts';
+import { doraPosition, tailPosition, defaultsOf, variantFor } from './game.ts';
 
 export interface WallSpec {
-  /** Starting hands by seat: up to 13 tiles each, the rest (and missing seats) dealt filler. */
+  /** Starting hands by seat: up to 13 or 16 tiles each, with filler for missing tiles. */
   hands?: (string | null | undefined)[];
   /** Live draws after the deal, in order: the dealer's first draw, then the next seat's, … */
   draws?: string;
@@ -41,12 +42,13 @@ export interface StackOptions {
 export function stackWall(config: RulesetConfig, spec: WallSpec, o: StackOptions = {}): TileId[] {
   const variant = variantFor(config.variant);
   const rules = variant.coreRules({ ...defaultsOf(variant), ...config.opts });
-  const all: TileId[] = [];
-  for (let id = 0; id < (rules.honors ? 136 : 108); id++) all.push(id);
-  if (rules.bonusTiles) for (let id = 136; id < 144; id++) all.push(id);
+  const all = wallTiles(rules);
   const allowed = new Set(all);
   const n = all.length;
   const dealer = o.dealer ?? 0;
+  const players = rules.playerCount ?? 4;
+  if (!Number.isInteger(dealer) || dealer < 0 || dealer >= players) throw new Error('stackWall: invalid dealer');
+  if (spec.hands?.slice(players).some(Boolean)) throw new Error('stackWall: too many hands');
 
   const used = new Set<TileId>();
   const take = (s: string | null | undefined): TileId[] => {
@@ -56,9 +58,10 @@ export function stackWall(config: RulesetConfig, spec: WallSpec, o: StackOptions
     return ids;
   };
   // Parse in a fixed order so red fives and copies are allocated predictably.
-  const hands = [0, 1, 2, 3].map((seat) => take(spec.hands?.[seat]));
+  const hands = Array.from({ length: players }, (_, seat) => take(spec.hands?.[seat]));
+  const size = (rules.forms.sets ?? 4) * 3 + 1;
   hands.forEach((h, seat) => {
-    if (h.length > 13) throw new Error(`stackWall: seat ${seat} is dealt 13 tiles, not ${h.length}`);
+    if (h.length > size) throw new Error(`stackWall: seat ${seat} is dealt ${size} tiles, not ${h.length}`);
   });
   const draws = take(spec.draws);
   const tail = take(spec.tail);
@@ -67,31 +70,30 @@ export function stackWall(config: RulesetConfig, spec: WallSpec, o: StackOptions
 
   const wall: (TileId | undefined)[] = new Array(n);
   const place = (pos: number, id: TileId) => {
+    if (pos < 0 || pos >= n) throw new Error('stackWall: requested tiles exceed the wall');
     if (wall[pos] !== undefined) throw new Error(`stackWall: two tiles placed at position ${pos}`);
     wall[pos] = id;
   };
 
-  // Dealing order: positions 0..51 go round by round, four (then one) at a time.
-  const dealPositions: number[][] = [[], [], [], []];
-  let pos = 0;
-  for (let round = 0; round < 3; round++)
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) dealPositions[(dealer + i) % 4]!.push(pos++);
-  for (let i = 0; i < 4; i++) dealPositions[(dealer + i) % 4]!.push(pos++);
+  const dealPositions: number[][] = hands.map(() => []);
+  const order = dealOrder(dealer, size, players);
+  order.forEach((seat, pos) => dealPositions[seat]!.push(pos));
   hands.forEach((h, seat) => h.forEach((id, k) => place(dealPositions[seat]![k]!, id)));
-  draws.forEach((id, k) => place(52 + k, id));
+  draws.forEach((id, k) => place(order.length + k, id));
   tail.forEach((id, k) => place(tailPosition(n, k), id));
-  dora.forEach((id, k) => place(n - 6 - 2 * k, id));
-  ura.forEach((id, k) => place(n - 5 - 2 * k, id));
+  dora.forEach((id, k) => place(doraPosition(n, k, rules.kita), id));
+  ura.forEach((id, k) => place(doraPosition(n, k, rules.kita) + 1, id));
 
   // Fill the rest: ordinary tiles shuffled; bonus tiles just short of the tail, where replacement
   // draws (from the very end) and live draws (from the head) are least likely to reach them.
   const rng = new Rng(`${o.seed ?? 'stack'}:fill`);
   const rest = rng.shuffle(all.filter((id) => !used.has(id)));
-  const plain = rest.filter((id) => id < 136);
-  const bonus = rest.filter((id) => id >= 136);
+  // In card play flowers and jokers are ordinary rack tiles.
+  const plain = rules.cardHand ? rest : rest.filter((id) => id < 136);
+  const bonus = rules.cardHand ? [] : rest.filter((id) => id >= 136);
   const free: number[] = [];
   for (let i = 0; i < n; i++) if (wall[i] === undefined) free.push(i);
-  const far = free.filter((p) => p >= 52 && p < n - 16);
+  const far = free.filter((p) => p >= order.length && p < n - 16);
   const bonusAt = new Set(far.slice(Math.max(0, far.length - bonus.length)));
   let b = 0;
   let q = 0;

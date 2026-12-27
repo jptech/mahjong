@@ -1,12 +1,13 @@
+/** Shared rules, public decisions and results for every table. */
 import type { HandForms } from '../hand/agari.ts';
 import type { Kind, Suit, TileId } from '../tiles.ts';
 
 /** Seats are numbered 0..3 counter-clockwise around the table, i.e. in turn order. */
 export type Seat = number;
 
-export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai';
+export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai' | 'taiwan' | 'guangdong' | 'zungjung' | 'classical' | 'american' | 'sanma' | 'mcr';
 
-export type MeldType = 'chi' | 'pon' | 'minkan' | 'ankan' | 'kakan';
+export type MeldType = 'chi' | 'pon' | 'minkan' | 'ankan' | 'kakan' | 'expose';
 
 export interface Meld {
   type: MeldType;
@@ -48,7 +49,10 @@ export type Action =
   | { type: 'pon'; tiles: [TileId, TileId] }
   | { type: 'minkan' }
   | { type: 'pass' }
-  | { type: 'exchange'; tiles: [TileId, TileId, TileId] }
+  | { type: 'exchange'; tiles: TileId[]; count?: number }
+  | { type: 'expose'; tiles: TileId[] }
+  | { type: 'redeem'; tile: TileId; joker: TileId }
+  | { type: 'kita'; tile: TileId }
   | { type: 'dingque'; suit: Suit }
   | { type: 'continue' };
 
@@ -65,6 +69,8 @@ export interface TurnOptions {
   tsumo: boolean;
   ankan: Kind[];
   kakan: TileId[];
+  kita?: TileId[];
+  redeem?: { tile: TileId; joker: TileId }[];
   kyuushu: boolean;
 }
 
@@ -73,7 +79,8 @@ export interface ClaimOptions {
   tile: TileId;
   from: Seat;
   /** What is being claimed: a discard, or a kan tile (robbing the kan). */
-  source: 'discard' | 'kakan' | 'ankan';
+  source: 'discard' | 'kakan' | 'ankan' | 'kita';
+  expose?: TileId[][];
   ron: boolean;
   pon: [TileId, TileId][];
   minkan: boolean;
@@ -83,6 +90,8 @@ export interface ClaimOptions {
 export interface ExchangeOptions {
   kind: 'exchange';
   count: number;
+  /** The extra Charleston steps are simultaneous. Only the viewer's choices are exposed. */
+  charleston?: { round: 1 | 2 | 3; direction: 1 | 2 | 3; stage: 'pass' | 'vote' | 'courtesy' | 'offer'; blind?: number };
 }
 
 export interface DingqueOptions {
@@ -170,6 +179,9 @@ export interface WinRecord {
   from: Seat | null;
   tile: TileId;
   tsumo: boolean;
+  /** The winning tile came from a kong declaration, not the discard pile. */
+  robbedKong?: boolean;
+  robbedKita?: boolean;
   evaluation: WinEvaluation;
   hand: TileId[];
   melds: Meld[];
@@ -194,6 +206,8 @@ export interface HandResult {
   revealed: { seat: Seat; tiles: TileId[] }[];
   /** End-of-hand settlement (draw payments, nagashi, flower pig...). */
   transfers: Transfer[];
+  /** Already settled during play, before wins and any end-of-hand refunds. */
+  kongPayments?: Transfer[];
   /** Notes for the result screen, e.g. "Nagashi mangan", "Flower pig". */
   notes: { seat: Seat | null; text: string }[];
   /** Net point change per seat over the whole hand (including mid-hand payments). */
@@ -208,7 +222,7 @@ export interface Standing {
   seat: Seat;
   rank: number;
   points: number;
-  /** Final score after uma/oka where applicable. */
+  /** Final score after uma/oka, or table points where placement awards apply. */
   score: number;
 }
 
@@ -226,17 +240,19 @@ export type GameEvent =
       wallSize: number;
       points: number[];
       doraIndicators: TileId[];
-      /** Initial concealed hands (13 tiles each, dealer included; dealer then draws). */
+      /** Initial concealed hands (13 or 16 tiles each, dealer included and before the first draw). */
       hands: TileId[][];
     }
   | { type: 'exchangeDone'; direction: 1 | 2 | 3; given: TileId[][]; received: TileId[][] }
   | { type: 'dingque'; suits: Suit[] }
   | { type: 'draw'; seat: Seat; tile: TileId; tail: boolean }
   | { type: 'flower'; seat: Seat; tile: TileId }
+  | { type: 'kita'; seat: Seat; tile: TileId }
+  | { type: 'redeem'; seat: Seat; tile: TileId; joker: TileId; owner: Seat }
   | { type: 'discard'; seat: Seat; tile: TileId; tsumogiri: boolean; riichi: boolean }
   | { type: 'riichi'; seat: Seat; points: number[]; pot: number }
   | { type: 'call'; seat: Seat; meld: Meld }
-  | { type: 'kan'; seat: Seat; meld: Meld }
+  | { type: 'kan'; seat: Seat; meld: Meld; hidden?: boolean }
   | { type: 'dora'; indicator: TileId }
   | { type: 'payment'; transfers: Transfer[]; points: number[]; reason: string }
   | { type: 'win'; win: WinRecord; points: number[] }
@@ -247,11 +263,25 @@ export type GameEvent =
 
 /** Flow-level rules the core game loop understands. Each variant derives these from its options. */
 export interface CoreRules {
+  playerCount?: 3 | 4;
+  kita?: boolean;
+  excludedKinds?: Kind[];
+  cardHand?: boolean;
+  hiddenKongs?: boolean;
+  charleston?: boolean;
   honors: boolean;
   bonusTiles: boolean;
   redFives: boolean;
   /** Tiles at the tail that are never drawn as live draws (riichi dead wall = 14). */
   deadWall: number;
+  /** A replacement that exhausts the wall earns the final-draw bonus too. */
+  lastReplacementCounts?: boolean;
+  /** Count earlier exposed copies of the winning tile for scoring. */
+  lastCopy?: boolean;
+  /** Competition points for each place, in addition to the raw session totals. */
+  placementPoints?: number[];
+  /** Reveal all hands for scoring at a win (Chinese Classical). */
+  scoreAllHands?: boolean;
   forms: HandForms;
   chi: boolean;
   pon: boolean;

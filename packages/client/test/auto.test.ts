@@ -1,7 +1,7 @@
 /** The automatic-play switches: they take wins, never pass one by, and stay within the options offered. */
 import { describe, expect, test } from 'bun:test';
 import { decide, persona } from '@mahjong/ai';
-import { Game, projectView, Rng, type Options, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
+import { Game, projectView, Rng, VARIANT_LIST, type Options, type PlayerView, type Seat } from '@mahjong/engine';
 import { autoMove, NO_AUTOS } from '../src/state/auto.ts';
 
 function base(): PlayerView {
@@ -25,6 +25,13 @@ describe('automatic play', () => {
     expect(autoMove(withOptions(claim(false)), NO_AUTOS)).toBeNull();
     expect(autoMove(withOptions(claim(true)), NO_AUTOS)).toBeNull();
     expect(autoMove(withOptions(turn()), NO_AUTOS)).toBeNull();
+  });
+
+  test('a North extraction or joker trade remains a choice even on auto-discard', () => {
+    const kita = turn({ kita: [drawn], discard: [drawn] });
+    expect(autoMove(inRiichi(withOptions(kita)), NO_AUTOS)).toBeNull();
+    expect(autoMove(withOptions(kita), ALL)).toBeNull();
+    expect(autoMove(withOptions(turn({ redeem: [{ tile: drawn, joker: 144 }] })), ALL)).toBeNull();
   });
 
   test('auto-win takes a win on a discard and by self-draw', () => {
@@ -54,8 +61,8 @@ describe('automatic play', () => {
     expect(autoMove(inRiichi(withOptions(turn({ discard: [drawn], tsumo: true }))), NO_AUTOS)).toBeNull();
   });
 
-  test('every automatic move is legal, through real hands of each ruleset', () => {
-    for (const variant of ['riichi', 'hk', 'sichuan', 'shanghai'] as VariantId[]) {
+  for (const { id: variant } of VARIANT_LIST) {
+    test(`${variant}: every automatic move is legal through four real hands`, () => {
       const g = Game.create({ variant, opts: {} }, `auto-${variant}`);
       g.start();
       const rng = new Rng('auto');
@@ -69,6 +76,6 @@ describe('automatic play', () => {
         g.act(d.seat, auto ?? decide(v, persona('owl'), () => rng.next()));
       }
       expect(moves).toBeGreaterThan(20);
-    }
-  });
+    });
+  }
 });

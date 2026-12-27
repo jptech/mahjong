@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { INSTANT_PACING, timeoutAction } from '@mahjong/host';
 import { PROTOCOL_VERSION, UNTIMED, type ServerMessage } from '@mahjong/protocol';
-import { createServer, FileStore, Lobby, type PersistedRoom } from '../src/index.ts';
+import { createServer, FileStore, isPersistedRoom, Lobby, type PersistedRoom } from '../src/index.ts';
+import { FakeClock } from './helpers.ts';
 
 const lobby = new Lobby({ pacing: INSTANT_PACING, log: () => {} });
 const server = createServer({
@@ -30,8 +31,8 @@ class WsClient {
   private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
   readonly closed: Promise<CloseEvent>;
 
-  constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+  constructor(port = server.port) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     this.ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as ServerMessage;
       const i = this.waiters.findIndex((w) => w.pred(m));
@@ -160,6 +161,78 @@ describe('http routes', () => {
 });
 
 describe('FileStore', () => {
+  test('a three-player room resumes after a disk-backed server restart mid-Kita turn', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mahjong-sanma-'));
+    const launch = () => {
+      const store = new FileStore(dir);
+      // Hold bot turns and reconnect grace periods still while sockets reconnect.
+      const lobby = new Lobby({ store, scheduler: new FakeClock(), seed: () => 'replay5', log: () => {} });
+      const restored = lobby.restore();
+      const server = createServer({ lobby, hostname: '127.0.0.1', port: 0, production: true, log: () => {} });
+      return { store, lobby, restored, server };
+    };
+    let app = launch();
+    const stop = async () => {
+      app.lobby.dispose();
+      await app.server.stop(true);
+    };
+    const connect = async (name: string, token?: string) => {
+      const client = new WsClient(app.server.port);
+      await client.opened();
+      client.send({ t: 'hello', protocol: PROTOCOL_VERSION, name, avatar: 'fox', token });
+      const welcome = await client.next('welcome');
+      if (token) expect(welcome.token).toBe(token);
+      return { client, token: welcome.token, room: (await client.next('room')).room };
+    };
+    try {
+      expect(app.restored).toBe(0);
+      const host = await connect('East');
+      const watcher = await connect('Watcher');
+      host.client.send({ t: 'createRoom', config: { variant: 'sanma', opts: {} }, timing: UNTIMED });
+      const room = (await host.client.next('room')).room!;
+      expect(room.seats).toHaveLength(3);
+      watcher.client.send({ t: 'joinRoom', code: room.code });
+      await watcher.client.next('room', (m) => m.room?.code === room.code);
+      host.client.send({ t: 'start' });
+      const first = (await host.client.next('game', (m) => m.update.decisionId !== null)).update;
+      const o = first.view.options;
+      if (o?.kind !== 'turn' || !o.kita?.length) throw new Error('expected Kita from the fixture seed');
+      const tile = o.kita[0]!;
+      host.client.send({ t: 'action', decisionId: first.decisionId, action: { type: 'kita', tile } });
+      const after = (await host.client.next('game', (m) => m.update.events.some((e) => e.type === 'kita'))).update;
+      expect(after.view.players[0]!.flowers).toEqual([tile]);
+      expect(after.view.wall.remaining).toBe(49);
+      expect(after.view.drawn).not.toBeNull();
+      app.lobby.flushAll(true);
+      const saved = app.store.loadAll()[0]!;
+      expect(saved.match.seats).toHaveLength(3);
+      expect(saved.match.log).toEqual([{ seat: 0, action: { type: 'kita', tile } }]);
+      expect(isPersistedRoom({ ...saved, humans: [...saved.humans, null] })).toBe(false);
+      expect(isPersistedRoom({ ...saved, match: { ...saved.match, config: { variant: 'riichi', opts: {} } } })).toBe(false);
+      expect(isPersistedRoom({ ...saved, match: { ...saved.match, config: null } })).toBe(false);
+      await stop();
+      app = launch();
+      expect(app.restored).toBe(1);
+      const resumed = await connect('East', host.token);
+      expect(resumed.room).toMatchObject({ code: room.code, phase: 'playing', youAreHost: true });
+      expect(resumed.room!.seats.map((s) => s.kind)).toEqual(['human', 'bot', 'bot']);
+      const state = (await resumed.client.next('game', (m) => !!m.update.snapshot)).update;
+      expect(state.view).toEqual(after.view);
+      const spectator = await connect('Watcher', watcher.token);
+      const other = (await spectator.client.next('game', (m) => !!m.update.snapshot)).update;
+      expect(other.view).toMatchObject({ seat: null, hand: [], drawn: null, options: null });
+      expect(other.view.players[0]!.flowers).toEqual([tile]);
+      resumed.client.send({ t: 'action', decisionId: state.decisionId, action: { type: 'discard', tile: state.view.drawn } });
+      const next = (await spectator.client.next('game', (m) => m.update.events.some((e) => e.type === 'discard'))).update;
+      expect(next.view.players[0]!.discards[0]?.tile).toBe(state.view.drawn!);
+      app.lobby.flushAll(true);
+      expect(app.store.loadAll()[0]!.match.log).toHaveLength(2);
+    } finally {
+      await stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('round-trips matches, ignores junk, refuses bad codes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mahjong-store-'));
     try {

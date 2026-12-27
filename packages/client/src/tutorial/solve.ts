@@ -24,6 +24,12 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
     }
     case 'tsumo':
       return o.kind === 'turn' && o.tsumo ? { type: 'tsumo' } : null;
+    case 'kita':
+      return o.kind === 'turn' && o.kita?.length ? { type: 'kita', tile: o.kita[0]! } : null;
+    case 'expose':
+      return o.kind === 'claim' && o.expose?.[0] ? { type: 'expose', tiles: o.expose[0] } : null;
+    case 'redeem':
+      return o.kind === 'turn' && o.redeem?.[0] ? { type: 'redeem', ...o.redeem[0] } : null;
     case 'ron':
       return o.kind === 'claim' && o.ron ? { type: 'ron' } : null;
     case 'pass':
@@ -41,7 +47,8 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
       return null;
     case 'exchange': {
       if (o.kind !== 'exchange') return null;
-      if (exchange && exchange.length === 3) return { type: 'exchange', tiles: exchange as [TileId, TileId, TileId] };
+      if (e.count !== undefined) return { type: 'exchange', tiles: [], count: e.count };
+      if (exchange) return { type: 'exchange', tiles: exchange };
       return decide(view, persona('owl'), () => 0.5);
     }
     case 'dingque':

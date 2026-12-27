@@ -9,7 +9,8 @@ const WORDS: Record<'riichi' | 'chinese', Record<CallKind, string>> = {
 
 export function callWord(variant: VariantId, kind: CallKind): string {
   if (variant === 'sichuan' && (kind === 'ron' || kind === 'tsumo')) return kind === 'ron' ? 'Hu' : 'Self-drawn hu';
-  return WORDS[variant === 'riichi' ? 'riichi' : 'chinese'][kind];
+  if (variant === 'american' && (kind === 'ron' || kind === 'tsumo')) return 'Mahjong';
+  return WORDS[variant === 'riichi' || variant === 'sanma' ? 'riichi' : 'chinese'][kind];
 }
 
 export const CALL_GLYPH: Record<CallKind, string> = {

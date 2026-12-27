@@ -1,6 +1,6 @@
 /**
  * The lessons. Each is one hand dealt from a planned wall: you are seat 0 and the dealer, Master
- * Crane sits on your right, Elder Tortoise across and Strategist Owl on your left. The others throw
+ * Crane plays next, then Elder Tortoise and, at four-player tables, Strategist Owl. The others throw
  * away what they draw, so their discards are the `draws` below, in turn order.
  *
  * Every lesson is played to the end by test/tutorial.test.ts; run `bun packages/client/test/drive.ts
@@ -34,11 +34,11 @@ export const LESSONS: Lesson[] = [
         expect: { do: 'next' },
       },
       {
-        say: 'The rest are honors: four winds [1234z] and three dragons [567z]. Hover over any tile, or tap it, to see its name.',
+        say: 'Honors are the four winds [1234z] and three dragons [567z]. They can match identical tiles but never make runs. Flowers and seasons are bonus tiles at this table.',
         expect: { do: 'next' },
       },
       {
-        say: 'To win, you complete a hand of four sets and a pair. A set is a run of three in one suit, like [345p], or three of a kind, like [777s]. For example: [123m 456p 789s 111z 55s]',
+        say: 'We’ll build four sets and a pair. A set can be a run of three consecutive numbers in one suit, like [345p], or three identical tiles, like [777s]. Here’s a complete hand. [123m 456p 789s 111z 55s]',
         expect: { do: 'next' },
       },
       {
@@ -51,7 +51,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         when: 'turn',
-        say: 'Your turn. You drew a [9p], which pairs with the one you held: every hand needs exactly one pair. The White dragon [5z] is no use to you: discard it.',
+        say: 'You drew [9p]. With the one you held, it makes the pair for this hand. Discard the lone White Dragon [5z].',
         expect: { do: 'discard', tile: '5z' },
       },
       {
@@ -188,6 +188,7 @@ export const LESSONS: Lesson[] = [
       hands: ['234m678m5p456s78s4z'],
       draws: ['9m', '1s', '2m', '6z', '0p', '9s'],
       dora: '4p',
+      ura: '1m',
     },
     beats: [
       {
@@ -200,7 +201,7 @@ export const LESSONS: Lesson[] = [
         point: 'dora',
       },
       {
-        say: 'You drew a [9m]. Discard the North wind [4z]: it is neither your seat wind nor the round wind, so it is worth nothing to you.',
+        say: 'You drew [9m]. Discard the lone North [4z]. A set of North winds gives no wind yaku here because your seat and the round are both East.',
         expect: { do: 'discard', tile: '4z' },
       },
       {
@@ -210,7 +211,7 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
       {
-        say: 'Riichi costs a 1,000-point stick and locks your hand: from now on you discard whatever you draw, unless it wins. In return, riichi is itself a yaku, worth one han, so a closed hand that declares it can always win.',
+        say: 'Declaring riichi costs a 1,000-point stick and gives you a yaku worth one han. Your hand is locked. Unless you win or can make a legal concealed kan, you must discard each new draw.',
         expect: { do: 'next' },
       },
       {
@@ -221,7 +222,7 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
     ],
-    done: 'Riichi, ippatsu (a win within one go-around of declaring) and dora. When a riichi hand wins, the tiles under the dora indicators are turned over too: those are ura dora, more han if you are lucky.',
+    done: 'Winning in the first uninterrupted turn after declaring earned Ippatsu. Riichi also revealed the hidden indicator [1m]. It makes your [2m] an ura dora for one more han, bringing you to 7 han.',
   },
   {
     id: 'riichi-2',
@@ -236,7 +237,7 @@ export const LESSONS: Lesson[] = [
     },
     beats: [
       {
-        say: 'You can pon, chi and kan in riichi too. A call opens your hand, so you can no longer declare riichi, and the hand needs another yaku. The easiest is a set of dragons, or of your seat wind or the round wind.',
+        say: 'Claiming a discard for a pon, chi or kan opens your hand. You can no longer declare riichi, so you need another yaku. A set of dragons, your seat wind or the round wind will do.',
         expect: { do: 'next' },
       },
       {
@@ -260,7 +261,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         when: 'turn',
-        say: 'Master Crane discarded a [2s] and no Ron button appeared: that was furiten. But you just drew a [5s], and a self-draw always counts. Press Tsumo.',
+        say: 'Furiten blocked a win on Master Crane’s [2s]. You just drew [5s] yourself, and your Red Dragons give you a yaku. Press Tsumo.',
         expect: { do: 'tsumo' },
         point: 'actions',
       },
@@ -291,7 +292,7 @@ export const LESSONS: Lesson[] = [
         expect: { do: 'next' },
       },
       {
-        say: 'Your hand is bamboo plus honors. One suit with honors is a Mixed One Suit, worth 3 faan on its own. Discard the [9m] from the characters suit.',
+        say: 'Keep the Bamboo tiles and honors for Mixed One Suit, worth 3 faan on its own. The two other suits are in the way. Discard [9m] first.',
         expect: { do: 'discard', tile: '9m' },
       },
       {
@@ -313,6 +314,38 @@ export const LESSONS: Lesson[] = [
       },
     ],
     done: 'Your flower and season both matched your seat. Drawing the winning tile as a replacement earned another faan on top of the self-draw.',
+  },
+  {
+    id: 'hk-2',
+    track: 'hk',
+    title: 'When to pass a chow',
+    blurb: 'See why a complete hand can fall short of 3 faan, then win on your own draw.',
+    config: { variant: 'hk', opts: { length: 'east', minFaan: 3, flowers: 'count' } },
+    seed: 'lesson-hk-2',
+    wall: {
+      hands: ['111m456p789s99m23s'],
+      draws: ['4z', '1z', '2z', '4s', '1s'],
+    },
+    beats: [
+      {
+        say: 'You have 1 faan for no bonus tiles and 1 for keeping your hand concealed. You need 3 to win. Discard North [4z] to wait on [1s] or [4s].',
+        expect: { do: 'discard', tile: '4z' },
+      },
+      {
+        when: 'claim',
+        on: '4s',
+        say: 'Owl’s [4s] would finish your run, but a discard win would score just 2 faan. Calling a chow would also cost you the concealed faan. Press Pass.',
+        expect: { do: 'pass' },
+        point: 'actions',
+      },
+      {
+        when: 'turn',
+        say: 'You drew [1s] to complete [123s]. The self-draw adds your third faan. Press Self-drawn to win.',
+        expect: { do: 'tsumo' },
+        point: 'actions',
+      },
+    ],
+    done: 'No Bonus Tiles, Concealed Hand and Self-Drawn scored 1 faan each. Before calling, count how many faan you can still earn with an open hand.',
   },
 
   // ───────────────────────────── sichuan ─────────────────────────────
@@ -342,7 +375,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         when: 'setup',
-        say: 'You were passed [123s] in return. Next, each player names a missing suit: one suit they will get rid of entirely, because a winning hand may hold only two suits. Choose dots.',
+        say: 'You received [123s]. Each player now names a missing suit to give up entirely. A winning hand may use either or both of the other suits. Choose Dots.',
         expect: { do: 'dingque', suit: 1 },
       },
       {
@@ -380,7 +413,7 @@ export const LESSONS: Lesson[] = [
     },
     beats: [
       {
-        say: 'In Shanghai not every complete hand may win. At this table a win must be a flush (one suit, alone or with honors), All Pungs, or Seven Pairs.',
+        say: 'At this Shanghai table you need a flush (one suit, alone or with honors), All Pungs, Seven Pairs or a special limit hand to win.',
         expect: { do: 'next' },
       },
       {
@@ -410,7 +443,142 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
     ],
-    done: 'Flowers are added up, with a base of two at this table, and each fan doubles them (All Pungs is a fan). The total is capped by the fence: 100 points here.',
+    done: 'Start with 2 base flowers. Add 1 for your bonus tile and 1 for the White Dragon pung. All Pungs doubles 4 to 8 points. The fence caps any win at 100 points here.',
+  },
+  {
+    id: 'taiwan-1', track: 'taiwan', title: 'Make a fifth set',
+    blurb: 'Build five sets and a pair, then count the dealer bonus.',
+    config: { variant: 'taiwan', opts: { length: 'east' } }, seed: 'lesson-taiwan-1',
+    wall: { hands: ['123555m456p234s77z11p'], draws: ['4z', '7z'] },
+    beats: [
+      { say: 'Taiwanese mahjong starts with 16 tiles. You have drawn one more as East. Count your four complete sets. Here you still need a fifth.', show: '123555m456p234s', expect: { do: 'next' } },
+      { say: 'Keep both pairs, [77z] and [11p]. Either could become your fifth set. Discard the lone North [4z].', expect: { do: 'discard', tile: '4z' } },
+      { when: 'claim', on: '7z', say: 'That Red dragon [7z] makes the fifth set. The [11p] stay as your pair. Take the win.', point: 'actions', expect: { do: 'ron' } },
+    ],
+    done: 'The base is 3. Your concealed hand and dragon pung add 1 tai each. As East you collect 1 extra from the discarder, for 6 in all.',
+  },
+  {
+    id: 'guangdong-1', track: 'guangdong', title: 'A kong pays immediately',
+    blurb: 'Use a kong to earn points and draw your winning tile.',
+    config: { variant: 'guangdong', opts: {} }, seed: 'lesson-guangdong-1',
+    wall: { hands: ['234m456s777p34p88s'], draws: ['7p'], tail: '5p' },
+    beats: [
+      { say: 'In Guangdong Push Down, a discard cannot win your hand. You can still call pungs and kongs. Look at your four [7p] tiles.', show: '7777p', expect: { do: 'next' } },
+      { say: 'Declare a concealed kong. It earns 2 points from each opponent straight away, and you draw a replacement.', expect: { do: 'kan' }, point: 'actions' },
+      { when: 'turn', say: 'Your replacement [5p] completes [345p]. This counts as a self-draw. Take the win.', expect: { do: 'tsumo' }, point: 'actions' },
+    ],
+    done: 'All Simples earns 1 point from each opponent. You collected 6 for the kong and 3 for winning, a gain of 9 points.',
+  },
+  {
+    id: 'zungjung-1', track: 'zungjung', title: 'The same run in three suits',
+    blurb: 'Combine patterns and see how a big hand is paid.',
+    config: { variant: 'zungjung', opts: { length: 'east' } }, seed: 'lesson-zungjung-1',
+    wall: { hands: ['123m123789p12s55s'], draws: ['1z', '3s'] },
+    beats: [
+      { say: 'Look for matching runs. You have [123m] and [123p]. A [3s] would give you the same run in all three suits, worth 35 points.', show: '123m123p12s', expect: { do: 'next' } },
+      { say: 'Discard the single East [1z]. You can win with [3s], even when it comes from a player you cannot chow from.', expect: { do: 'discard', tile: '1z' } },
+      { when: 'claim', on: '3s', say: 'Master Crane threw [3s]. Win now. A winning discard keeps your concealed bonus.', expect: { do: 'ron' }, point: 'actions' },
+    ],
+    done: 'Three Similar Chows earns 35. All Chows and Concealed Hand add 5 each. You get three times 45. Two players pay 25 each and Crane pays the other 85.',
+  },
+  {
+    id: 'mcr-1', track: 'mcr', title: 'Eight before flowers',
+    blurb: 'Turn a complete hand that falls short into a win with three matching chows.',
+    config: { variant: 'mcr', opts: { length: 'east' } }, seed: 'lesson-mcr-1',
+    wall: { hands: ['123456m123p24s55z'], draws: ['1f', '1s'], tail: '3s' },
+    beats: [
+      { say: 'Your flower brought [3s] as a replacement. You have four chows and a pair, but a win here needs eight fan before flowers.', show: '234s', expect: { do: 'next' } },
+      { say: 'Your concealed self-draw earns 4. Matching [123m] and [123p], joining [123456m] and filling the gap in [24s] add 1 each. That makes only 7.', expect: { do: 'next' } },
+      { say: 'Discard [4s]. A [1s] would now give you 123 in every suit. Mixed Triple Chow earns eight fan all by itself.', expect: { do: 'discard', tile: '4s' } },
+      { when: 'claim', on: '1s', say: 'Master Crane threw [1s]. Take the win. Your flower counts now that you cleared the minimum.', expect: { do: 'ron' }, point: 'actions' },
+    ],
+    done: 'Mixed Triple Chow earns 8, Concealed Hand adds 2 and Short Straight adds 1. With the flower that makes 12. Crane pays 20 and the others pay 8 each, a gain of 36.',
+  },
+  {
+    id: 'mcr-2', track: 'mcr', title: 'A knitted straight',
+    blurb: 'Build a pattern across all three suits and call a pung for the extra set.',
+    config: { variant: 'mcr', opts: { length: 'east' } }, seed: 'lesson-mcr-2',
+    wall: { hands: ['147m258p369s55z14z'], draws: ['2m', '5z', '8m', '7p', '2z', '1z'] },
+    beats: [
+      { say: 'Look for numbers three apart. You have [147m], [258p] and [369s]. Together they form a Knitted Straight worth 12 fan.', show: '147m258p369s', expect: { do: 'next' } },
+      { say: 'Keep those nine tiles concealed. You still need a set and a pair. Discard [2m] and keep your honors.', expect: { do: 'discard', tile: '2m' } },
+      { when: 'claim', on: '5z', say: 'You can call the extra set. Make a pung of White dragons [555z].', expect: { do: 'pon' }, point: 'actions' },
+      { say: 'Discard North [4z] and wait for East [1z]. Using a wind, a dragon and all three suits earns another 6 fan for All Types.', expect: { do: 'discard', tile: '4z' } },
+      { when: 'turn', say: 'You drew East [1z] to finish the pair. Take the self-draw.', expect: { do: 'tsumo' }, point: 'actions' },
+    ],
+    done: 'Knitted Straight and All Types give 18 fan. Add 2 for the dragon pung, 1 for Single Wait and 1 for Self-Drawn. Everyone pays 8 plus 22, so you gain 90.',
+  },
+  {
+    id: 'classical-1', track: 'classical', title: 'Points, doubles and East',
+    blurb: 'Turn a dragon pair into a valuable pung and compare the other hands.',
+    config: { variant: 'classical', opts: { length: 'east' } }, seed: 'lesson-classical-1',
+    // South's concealed 4s and West's concealed terminals make the side payments visible.
+    wall: {
+      hands: ['123m456p78s55z22p4z', '444m169p248s1357m', '111s246m378p2579s', '158m1457p2459s26z'],
+      draws: ['6z', '5z', '9s'],
+    },
+    beats: [
+      { say: 'In Chinese Classical, a dragon pung earns points and doubles your whole score. Keep [55z] together. Discard North [4z].', expect: { do: 'discard', tile: '4z' } },
+      { when: 'claim', on: '5z', say: 'Pung the White dragon [5z]. This exposed pung adds 4 points before doubling.', expect: { do: 'pon' }, point: 'actions' },
+      { say: 'Discard the lone Green dragon [6z]. Your [78s] can win with [6s] or [9s].', expect: { do: 'discard', tile: '6z' } },
+      { when: 'claim', on: '9s', say: 'The [9s] completes the run. Take the win and look at the other hands too.', expect: { do: 'ron' }, point: 'actions' },
+    ],
+    done: 'As East, you receive twice your 28 points from each player. The other hands score 4, 8 and 0. The player with 0 pays 4 and 8, and the player with 4 pays the difference of 4 to the player with 8.',
+  },
+  {
+    id: 'sanma-1', track: 'sanma', title: 'A second draw with North',
+    blurb: 'Protect a two-sided wait, then use Kita for a bonus and a replacement tile.',
+    config: { variant: 'sanma', opts: {} }, seed: 'lesson-sanma-1',
+    wall: { hands: ['12345p34578s99m7z'], draws: ['6p', '9m', '1m', '4z'], tail: '9s', dora: '3z' },
+    beats: [
+      { say: 'Sanma has three players. Only [19m] remain in Characters, and nobody can call Chi. Your draw just finished [456p].', show: '456p', expect: { do: 'next' } },
+      { say: 'Discard the lone Red dragon [7z]. Keep [78s] to win on either [6s] or [9s].', expect: { do: 'discard', tile: '7z' } },
+      { when: 'claim', on: '9m', say: 'Pass on this Pon. Your [99m] are already a pair. Keep the hand closed for Pinfu, four sequences and a two-sided wait with a pair worth no fu.', show: '99m', expect: { do: 'pass' }, point: 'actions' },
+      { when: 'turn', say: 'North [4z] can earn a bonus. The West indicator [3z] makes North a dora too. That gives you two bonus han if you win.', show: '4z', expect: { do: 'next' }, point: 'dora' },
+      { say: 'Choose Kita to set North aside. You keep your hand closed and draw a replacement tile. An opponent waiting on North could win on it.', show: '4z', expect: { do: 'kita' }, point: 'actions' },
+      { when: 'turn', say: 'The replacement [9s] completes [789s]. Winning on this draw is itself a yaku. Choose Tsumo.', expect: { do: 'tsumo' }, point: 'actions' },
+    ],
+    done: 'Pinfu, closed self-draw and the replacement draw earn 3 han. North adds 2 for a 5-han mangan. As dealer you collect 4,000 from each of your two opponents, or 8,000 in all.',
+  },
+  {
+    id: 'american-1', track: 'american', title: 'The Charleston and the card',
+    blurb: 'Pass right, across and left. Match a Garden card hand without jokers.',
+    config: { variant: 'american', opts: { hands: 1 } }, seed: 'lesson-american-1',
+    wall: {
+      hands: ['333m333p333s11z45m', '124s567p12f9s', '124p567s579m', '7m8s9p167p789m'],
+      draws: ['8p', '3s'],
+    },
+    bots: {
+      1: { passes: ['124s', '567p', '12f9s'] },
+      2: { passes: ['124p', '567s', '579m'] },
+      3: { passes: ['7m8s9p', '167p', '789m'] },
+    },
+    beats: [
+      { say: 'American Mahjong follows a card of specific hands. Aim for Three bridges on the Garden card. Keep your 3s in all three suits and the pair of Easts [11z].', show: '333m333p333s11z', expect: { do: 'next' } },
+      { say: 'Begin the Charleston. Pass [45m8p] to the right. You can mix suits, but you can never pass a joker.', expect: { do: 'exchange', tiles: '45m8p' } },
+      { when: 'setup', say: 'Now pass across. The tiles you received [7m8s9p] do not fit your pattern. Send all three on.', expect: { do: 'exchange', tiles: '7m8s9p' } },
+      { when: 'setup', say: 'Finish the first round by passing [567s] to the left. You could pass incoming tiles unseen here, but you have three to spare.', expect: { do: 'exchange', tiles: '567s' } },
+      { when: 'setup', say: 'Two flowers [12f] complete the other pair you need. Flowers stay in your hand. Choose Stop to skip the optional second round.', show: '12f', expect: { do: 'exchange', count: 0 } },
+      { when: 'setup', say: 'You can offer up to three more tiles to the player opposite. Choose None for this courtesy pass.', expect: { do: 'exchange', count: 0 } },
+      { when: 'turn', say: 'Discard [9s]. Three bridges needs two groups of three and one group of four. Any fourth 3 will finish it.', expect: { do: 'discard', tile: '9s' } },
+      { when: 'claim', on: '3s', say: 'That [3s] makes [3333s]. You have two pungs, a kong and both required pairs. Choose Mahjong.', expect: { do: 'ron' }, point: 'actions' },
+    ],
+    done: 'Three bridges pays 25. Using no jokers doubles that to 50. The discarder pays twice as much as each other player, so you collect 100 + 50 + 50 = 200.',
+  },
+  {
+    id: 'american-2', track: 'american', title: 'Trade for a joker',
+    blurb: 'Expose a pung with a joker, then get the joker back to complete another group.',
+    config: { variant: 'american', opts: { hands: 1, charleston: false } }, seed: 'lesson-american-2',
+    wall: { hands: ['3m1j333p333s12f11z4z'], draws: ['7z', '3m', '1m', '2m', '4m', '3m'] },
+    beats: [
+      { say: 'Play Three bridges again. Keep both pairs [11z12f]. A joker can stand in for a tile in a group of three or more, but never in a pair or a single.', show: '11z12f', expect: { do: 'next' } },
+      { say: 'Your [3m] and joker can start a pung of 3 Characters. Discard the lone Red dragon [7z].', expect: { do: 'discard', tile: '7z' } },
+      { when: 'claim', on: '3m', say: 'Choose Pung. The discarded [3m] joins your [3m] and joker to make an exposed group of three. This line of the card allows exposures.', point: 'actions', expect: { do: 'expose', tiles: '3m1j' } },
+      { say: 'Discard North [4z]. Your exposed pung is fixed at three tiles. One of your other groups still needs a fourth tile.', expect: { do: 'discard', tile: '4z' } },
+      { when: 'turn', say: 'You drew the real [3m]. Trade it for the joker in your pung. You can do this with anyone’s exposed joker on your turn.', show: '3m', point: 'actions', expect: { do: 'redeem', tile: '3m' } },
+      { when: 'turn', say: 'The freed joker can now turn [333p] or [333s] into a kong. Choose Mahjong to finish the hand.', point: 'actions', expect: { do: 'tsumo' } },
+    ],
+    done: 'The joker completes Three bridges for 25. Winning by joker exchange counts as a self-draw, so all three opponents pay double. You collect 150.',
   },
 ];
 
@@ -420,6 +588,13 @@ export const TRACKS: { id: Track; name: string; blurb: string }[] = [
   { id: 'hk', name: 'Hong Kong Old Style', blurb: 'Faan scoring and bonus tiles.' },
   { id: 'sichuan', name: 'Sichuan', blurb: 'Three suits, a missing suit, and play to the last.' },
   { id: 'shanghai', name: 'Shanghai', blurb: 'Flowers, fan and the fence.' },
+  { id: 'taiwan', name: 'Taiwanese 16-Tile', blurb: 'Five sets, tai and the dealer bonus.' },
+  { id: 'guangdong', name: 'Guangdong Push Down', blurb: 'Self-draws and kong payments.' },
+  { id: 'zungjung', name: 'Zung Jung', blurb: 'Combine patterns to build a score.' },
+  { id: 'mcr', name: 'Mahjong Competition Rules', blurb: 'Reach eight fan and try a knitted straight.' },
+  { id: 'classical', name: 'Chinese Classical', blurb: 'Every hand scores.' },
+  { id: 'sanma', name: 'Three-player Riichi', blurb: 'Sanma, North bonuses and playing without Chi.' },
+  { id: 'american', name: 'American Mahjong', blurb: 'Follow the Garden card, pass tiles and trade jokers.' },
 ];
 
 export function lessonById(id: string): Lesson | undefined {

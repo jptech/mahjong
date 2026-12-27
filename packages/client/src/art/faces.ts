@@ -174,7 +174,7 @@ function bonusFace(kind: number): string {
 /** Where a painting goes on the face (x, y, w, h) — null for none. */
 export function paintingRect(kind: number): [number, number, number, number] | null {
   if (kind === 18) return [9, 9, 82, 118];
-  if (kind >= 34) return [10, 28, 80, 100];
+  if (kind >= 34 && kind < 42) return [10, 28, 80, 100];
   return null;
 }
 
@@ -183,6 +183,15 @@ export function faceSvgBody(kind: number, red = false): string {
   if (kind < 18) return pinFace(kind - 8, red);
   if (kind < 27) return kind === 18 ? '' : souFace(kind - 17, red);
   if (kind < 34) return honorFace(kind);
+  // A gilded, eight-petal rosette. Silhouette and lettering distinguish it even at rack size.
+  if (kind === 42) {
+    const petals = Array.from({ length: 8 }, (_, i) => `<g transform="rotate(${i * 45})">
+      <path d="M0 -43 Q21 -19 0 -7 Q-21 -19 0 -43" fill="${i % 2 ? GREEN : RED}" stroke="#b1893d" stroke-width="1.5"/>
+      <path d="M0 -34 L3 -23 L0 -17 L-3 -23Z" fill="${IVORY}"/></g>`).join('');
+    return `<g transform="translate(50 53)">${petals}<circle r="14" fill="${INK}" stroke="#c69843" stroke-width="3"/>
+      <path d="M0 -10 L3 -3 L10 0 L3 3 L0 10 L-3 3 L-10 0 L-3 -3Z" fill="#ffde89"/></g>
+      <text x="50" y="121" font-family="Georgia,serif" font-weight="bold" font-size="22" text-anchor="middle" fill="${INK}">JOKER</text>`;
+  }
   return bonusFace(kind);
 }
 
@@ -194,6 +203,7 @@ export function faceSvg(kind: number, red = false, background = true): string {
 /** Short index label for the optional corner marks, e.g. "5m", "E", "Wh". */
 export function indexLabel(kind: number): string {
   if (kind < 27) return `${(kind % 9) + 1}${'mps'[Math.floor(kind / 9)]}`;
+  if (kind === 42) return 'J';
   if (kind < 31) return 'ESWN'[kind - 27]!;
   if (kind < 34) return ['Wh', 'Gr', 'Rd'][kind - 31]!;
   return `${kind < 38 ? 'F' : 'S'}${(kind - 34) % 4 + 1}`;

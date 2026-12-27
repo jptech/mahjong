@@ -1,3 +1,4 @@
+/** Online rooms, seats, chat and the transition from a lobby to a live match. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { effect } from '@preact/signals';
 import { defaultsOf, getVariant, WIND_KANJI, type RulesetConfig, type VariantId } from '@mahjong/engine';
@@ -86,7 +87,7 @@ function NameGate({ onDone }: { onDone: () => void }) {
       }}
     >
       <p class="lede" style={{ margin: 0, color: 'var(--ivory-2)', maxWidth: '56ch' }}>
-        Play at one table with up to three friends. Empty seats are filled by the house. Choose the name the others will see.
+        Invite two friends for Three-player Riichi or up to three for the other styles. Empty seats are filled by the house. Choose the name the others will see.
       </p>
       <label class="field" style={{ maxWidth: '360px' }}>
         <span>Your name</span>
@@ -215,12 +216,19 @@ function Room({ c, room }: { c: OnlineClient; room: RoomInfo }) {
           {copied ? 'Link copied' : 'Copy invite link'}
         </button>
         <span style={{ marginLeft: 'auto', color: 'var(--ivory-2)' }}>
-          {v.name}
+          {v.name} · {room.seats.length} seats
           {room.timing.enabled ? `, ${room.timing.turn}s per turn` : ', untimed'}
         </span>
       </div>
       <div class="lobby-cols">
         <section>
+          {!me && room.phase !== 'playing' && (
+            <p class="seat-help">
+              {room.seats.some(s => s.kind === 'open')
+                ? 'You’re watching. Choose “Sit here” to take an open seat, then mark yourself ready.'
+                : 'You’re watching. The host can open a seat for you.'}
+            </p>
+          )}
           {room.seats.map((s) => (
             <div key={s.seat} class="seat-row">
               <span class="w" aria-label={['East', 'South', 'West', 'North'][s.seat]}>
@@ -282,14 +290,17 @@ function Room({ c, room }: { c: OnlineClient; room: RoomInfo }) {
       </div>
       {host && room.phase !== 'playing' ? (
         <section>
-          <button class="link" onClick={() => setEditRules(!editRules)}>
+          <button class="link" aria-expanded={editRules} onClick={e => {
+            if (editRules) e.currentTarget.closest('.sheet-body')?.scrollTo(0, 0);
+            setEditRules(!editRules);
+          }}>
             {editRules ? 'Hide the rules' : 'Change the rules'}
           </button>
           {editRules ? (
             <div class="setup-grid plaque" style={{ marginTop: '0.8rem', boxShadow: 'none' }}>
               <VariantList variant={room.config.variant} onPick={(id) => setConfig({ variant: id, opts: settings.value.lastOpts?.[id] ?? {} })} />
               <div class="setup-detail">
-                <RulesetEditor variant={room.config.variant} opts={stripDefaults(room.config)} onVariant={() => {}} onOpts={(o) => setConfig({ variant: room.config.variant, opts: o })} />
+                <RulesetEditor key={room.config.variant} variant={room.config.variant} opts={stripDefaults(room.config)} onOpts={(o) => setConfig({ variant: room.config.variant, opts: o })} />
                 <label class="switch">
                   <input type="checkbox" checked={room.timing.enabled} onChange={(e) => c.send({ t: 'setConfig', config: room.config, timing: (e.target as HTMLInputElement).checked ? DEFAULT_TIMING : UNTIMED })} />
                   <span class="text">
@@ -302,7 +313,7 @@ function Room({ c, room }: { c: OnlineClient; room: RoomInfo }) {
           ) : null}
         </section>
       ) : null}
-      <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      <div class="room-actions">
         <button
           class="btn quiet"
           onClick={() => {
@@ -346,7 +357,7 @@ export function Online() {
   return (
     <div class="sheet-screen">
       <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
-      <div class="sheet plaque" role="dialog" aria-labelledby="online-title">
+      <div class="sheet plaque online" role="dialog" aria-labelledby="online-title">
         <div class="sheet-head">
           <h2 id="online-title">{room ? 'Your table' : 'Play online'}</h2>
           <span class="spacer" />

@@ -1,12 +1,18 @@
 /**
  * Shanten (tiles-away-from-ready) calculation.
  *
- * Standard form: shanten = 8 - 2·M - T - H, where M counts complete sets (including called melds),
- * T counts partial sets (pairs/adjacent/gapped), capped so that M + T ≤ 4, and H is 1 if a pair is
+ * Standard form: shanten = 2·(target - M) - T - H, where M counts complete sets (including called melds),
+ * T counts partial sets (pairs/adjacent/gapped), capped so that M + T ≤ target, and H is 1 if a pair is
  * used as the head. Each suit is evaluated independently and its Pareto-optimal (M, T, H) options are
  * memoised by suit pattern, so a full evaluation is a handful of table lookups and a small product.
  */
 import type { HandForms } from './agari.ts';
+import { knittedShanten } from '../variants/mcr-shapes.ts';
+
+/** Distance to the nearest competition knitted hand, including the single-honor forms. */
+export function shantenKnitted(c: number[], melds: number): number {
+  return melds <= 1 ? knittedShanten(c, melds, 13) : 99;
+}
 
 // Packed option: head * 100 + sets * 10 + partials
 type Packed = number;
@@ -99,12 +105,12 @@ function groupOptions(c: number[], offset: number, len: number, runs: boolean): 
 }
 
 /** Standard-form shanten. `c` is the concealed part; `melds` the number of called/kan sets. */
-export function shantenStandard(c: number[], melds = 0): number {
+export function shantenStandard(c: number[], melds = 0, sets: 4 | 5 = 4): number {
   const g0 = groupOptions(c, 0, 9, true);
   const g1 = groupOptions(c, 9, 9, true);
   const g2 = groupOptions(c, 18, 9, true);
   const g3 = groupOptions(c, 27, 7, false);
-  let best = 8;
+  let best = 2 * sets;
   for (const a of g0) {
     const ah = (a / 100) | 0;
     const am = ((a / 10) | 0) % 10;
@@ -124,8 +130,8 @@ export function shantenStandard(c: number[], melds = 0): number {
           if (h > 1) continue;
           const m = melds + dm + (((e / 10) | 0) % 10);
           let t = dt + (e % 10);
-          if (m + t > 4) t = Math.max(0, 4 - m);
-          const s = 8 - 2 * m - t - h;
+          if (m + t > sets) t = Math.max(0, sets - m);
+          const s = 2 * (sets - m) - t - h;
           if (s < best) best = s;
         }
       }
@@ -159,12 +165,13 @@ export function shantenOrphans(c: number[]): number {
   return 13 - kinds - pair;
 }
 
-/** Minimum shanten over every form the ruleset allows. Special forms only apply to closed hands. */
+/** Minimum shanten over every form the ruleset allows. A knitted straight can include one call. */
 export function shanten(c: number[], melds: number, forms: HandForms): number {
-  let s = shantenStandard(c, melds);
+  let s = shantenStandard(c, melds, forms.sets);
   if (melds === 0) {
     if (forms.sevenPairs) s = Math.min(s, shantenSevenPairs(c, forms.sevenPairsAllowQuad));
     if (forms.thirteenOrphans) s = Math.min(s, shantenOrphans(c));
   }
+  if (forms.knitted && melds <= 1) s = knittedShanten(c, melds, s);
   return s;
 }

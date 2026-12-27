@@ -1,11 +1,11 @@
 /**
  * Lessons are real hands on the real engine. Each one deals a prepared wall (so every tile is
- * known in advance), scripts the other three players, and walks the player through a sequence of
+ * known in advance), scripts the other players, and walks the player through a sequence of
  * beats: a line of coaching plus the one thing to do next.
  */
-import type { RulesetConfig, Seat, Suit } from '@mahjong/engine';
+import type { RulesetConfig, Seat, Suit, VariantId } from '@mahjong/engine';
 
-export type Track = 'basics' | 'riichi' | 'hk' | 'sichuan' | 'shanghai';
+export type Track = 'basics' | VariantId;
 
 /** What the player does to finish a beat. Tiles are given as kinds in notation ("5p", "46p"). */
 export type Expect =
@@ -20,8 +20,14 @@ export type Expect =
   | { do: 'chi'; tiles?: string }
   /** A kong: from a discard, concealed, or added to a pung. */
   | { do: 'kan' }
+  /** Set North aside for a replacement draw in three-player Riichi. */
+  | { do: 'kita' }
+  /** Expose the listed tiles along with the claimed discard. */
+  | { do: 'expose'; tiles: string }
+  /** Trade a matching natural for a visible joker. */
+  | { do: 'redeem'; tile: string }
   | { do: 'pass' }
-  | { do: 'exchange'; tiles?: string }
+  | { do: 'exchange'; tiles?: string; count?: number }
   | { do: 'dingque'; suit?: Suit }
   /** No restrictions until the lesson ends. */
   | { do: 'free' };
@@ -53,18 +59,20 @@ export interface Beat {
 export interface BotScript {
   /** Exchange-three picks (Sichuan), as kinds; the bot must hold them. */
   exchange?: string;
+  /** First Charleston round, right, across, left. Scripted players then stop and offer zero. */
+  passes?: [string, string, string];
   dingque?: Suit;
 }
 
 export interface WallPlan {
-  /** Starting tiles per seat (up to 13 each; the rest is filler). Seat 0 is you. */
+  /** Starting tiles per seat (up to 13 or 16 each). Seat 0 is you. */
   hands: (string | null)[];
   /**
    * Live draws in order, one entry per draw: the dealer's 14th tile first, then each turn in
    * order. The other players discard what they draw unless the rules make them do otherwise.
    */
   draws?: string[];
-  /** Replacement draws from the tail (kongs, flowers). */
+  /** Replacement draws from the tail (kongs, flowers, Norths). */
   tail?: string;
   dora?: string;
   ura?: string;

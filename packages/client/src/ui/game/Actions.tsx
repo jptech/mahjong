@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+/** The engine's current choices, exchange prompts and tile hints. */
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { screen, settingsOpen } from '../../state/app.ts';
 import { decide, persona, seenCounts } from '@mahjong/ai';
 import { getVariant, isRedId, kindOf, type Action, type ClaimOptions, type PlayerView, type TurnOptions } from '@mahjong/engine';
@@ -28,7 +29,7 @@ function useRedFives(view: PlayerView): boolean {
 function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDef[] {
   const v = view.variant;
   const out: ActionDef[] = [];
-  if (o.tsumo) out.push({ key: 'tsumo', glyph: v === 'riichi' ? '自摸' : '自摸', label: callWord(v, 'tsumo'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'tsumo' }) });
+  if (o.tsumo) out.push({ key: 'tsumo', glyph: '自摸', label: callWord(v, 'tsumo'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'tsumo' }) });
   if (o.riichi.length) {
     const on = s.riichiMode.value;
     out.push({ key: 'riichi', glyph: '立直', label: on ? 'Cancel riichi' : callWord(v, 'riichi'), tone: 'riichi', kbd: 'R', pressed: on, run: () => s.setRiichiMode(!on) });
@@ -41,6 +42,15 @@ function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDe
   for (const t of o.kakan) {
     out.push({ key: `kakan-${t}`, glyph: '槓', label: `${callWord(v, 'kan')} (added)`, tone: 'call', kbd: 'K', tiles: [t], run: () => s.act({ type: 'kakan', tile: t }) });
   }
+  if (o.kita?.length) {
+    const tile = o.kita[0]!;
+    out.push({ key: 'kita', glyph: '北', label: 'Kita', tone: 'call', kbd: 'B', tiles: [tile], run: () => s.act({ type: 'kita', tile }) });
+  }
+  for (const { tile, joker } of o.redeem ?? []) {
+    const owner = view.players.find(p => p.melds.some(m => m.tiles.includes(joker)));
+    const name = owner && owner.seat !== view.seat ? seatName(s, owner.seat) : 'Your set';
+    out.push({ key: `redeem-${tile}-${joker}`, glyph: '', label: `Trade · ${name}`, tone: 'call', kbd: 'J', tiles: [tile, joker], run: () => s.act({ type: 'redeem', tile, joker }) });
+  }
   if (o.kyuushu) out.push({ key: 'kyuushu', glyph: '流', label: 'Nine terminals', tone: 'pass', run: () => s.act({ type: 'kyuushu' }) });
   return out;
 }
@@ -48,14 +58,18 @@ function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDe
 function claimActions(s: GameSession, view: PlayerView, o: ClaimOptions): ActionDef[] {
   const v = view.variant;
   const out: ActionDef[] = [];
-  if (o.ron) out.push({ key: 'ron', glyph: v === 'riichi' ? '和' : '胡', label: callWord(v, 'ron'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'ron' }) });
+  if (o.ron) out.push({ key: 'ron', glyph: getVariant(v).coreRules(view.config.opts).riichi ? '和' : '胡', label: callWord(v, 'ron'), tone: 'win', kbd: 'W', run: () => s.act({ type: 'ron' }) });
+  o.expose?.forEach((tiles, i) => {
+    const label = ['', '', 'Pung', 'Kong', 'Quint', 'Sextet'][tiles.length] ?? 'Expose';
+    out.push({ key: `expose-${i}`, glyph: '', label, tone: 'call', kbd: 'P', tiles, run: () => s.act({ type: 'expose', tiles }) });
+  });
   if (o.minkan) out.push({ key: 'minkan', glyph: '槓', label: callWord(v, 'kan'), tone: 'call', kbd: 'K', run: () => s.act({ type: 'minkan' }) });
   o.pon.forEach((pair, i) =>
-    out.push({ key: `pon-${i}`, glyph: '碰', label: callWord(v, 'pon'), tone: 'call', kbd: i === 0 ? 'P' : undefined, tiles: o.pon.length > 1 ? pair : undefined, run: () => s.act({ type: 'pon', tiles: pair }) }),
+    out.push({ key: `pon-${i}`, glyph: '碰', label: callWord(v, 'pon'), tone: 'call', kbd: 'P', tiles: o.pon.length > 1 ? pair : undefined, run: () => s.act({ type: 'pon', tiles: pair }) }),
   );
   o.chi.forEach((pair, i) => {
     const tiles = [...pair, o.tile].sort((a, b) => kindOf(a) - kindOf(b) || a - b);
-    out.push({ key: `chi-${i}`, glyph: '吃', label: callWord(v, 'chi'), tone: 'call', kbd: i === 0 ? 'C' : undefined, tiles, run: () => s.act({ type: 'chi', tiles: pair }) });
+    out.push({ key: `chi-${i}`, glyph: '吃', label: callWord(v, 'chi'), tone: 'call', kbd: 'C', tiles, run: () => s.act({ type: 'chi', tiles: pair }) });
   });
   // With a win on offer, passing takes a deliberate click: the key that waves calls by must not
   // wave a winning tile by as well.
@@ -63,7 +77,7 @@ function claimActions(s: GameSession, view: PlayerView, o: ClaimOptions): Action
   return out;
 }
 
-export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
+export function ActionBar({ s, view, menuOpen }: { s: GameSession; view: PlayerView; menuOpen: boolean }) {
   const o = s.options.value;
   const redFives = useRedFives(view);
   let actions: ActionDef[] = [];
@@ -74,21 +88,44 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
   const only = s.tutorial?.guide.value.actions;
   if (only) actions = actions.filter((a) => only.includes(typeOf(a)));
   const lessonPoints = s.tutorial?.guide.value.point === 'actions';
-  const advised = s.advice.value?.action;
-  const pulse = (a: ActionDef) => (lessonPoints && a.tone !== 'pass') || (advised !== undefined && typeOf(a) === advised && !(advised === 'riichi' && s.riichiMode.value));
+  const advice = s.advice.value;
+  const pulse = (a: ActionDef) => {
+    if (lessonPoints) return a.tone !== 'pass' || only?.includes('pass');
+    if (!advice || typeOf(a) !== advice.action || (advice.action === 'riichi' && s.riichiMode.value)) return false;
+    // Several chows, red-five choices or kongs can share a verb. Point to exactly one.
+    if (typeOf(a) === 'expose' && a.tiles?.length !== advice.callTiles?.length) return false;
+    return !a.tiles || !advice.callTiles || advice.callTiles.every((t) => a.tiles!.includes(t));
+  };
+  // A shortcut belongs to one visible button. In practice, let the player follow
+  // the coach with a key even when its recommended set comes second in the row.
+  const shortcuts = new Map<string, ActionDef>();
+  for (const a of actions) {
+    if (!a.kbd) continue;
+    const other = shortcuts.get(a.kbd);
+    if (other && (!pulse(a) || pulse(other))) {
+      delete a.kbd;
+      continue;
+    }
+    if (other) delete other.kbd;
+    shortcuts.set(a.kbd, a);
+  }
   const canWin = actions.some((a) => a.tone === 'win');
   const kong = callWord(view.variant, 'kan').toLowerCase();
 
-  useEffect(() => {
+  // Update bindings in the same frame as the visible buttons.
+  useLayoutEffect(() => {
+    if (menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (screen.value !== 'game' || settingsOpen.value) return;
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
       const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      const a = actions.find((x) => x.kbd === key);
+      const a = shortcuts.get(key);
       if (a) {
         e.preventDefault();
         a.run();
-      } else if (key === 'Escape' && o?.kind === 'claim' && !canWin) {
+      } else if (key === 'Escape' && o?.kind === 'claim' && !canWin && actions.some((x) => x.key === 'pass')) {
         e.preventDefault();
         s.act({ type: 'pass' });
       }
@@ -99,11 +136,11 @@ export function ActionBar({ s, view }: { s: GameSession; view: PlayerView }) {
 
   if (!actions.length) return null;
   return (
-    <div class="actions" role="toolbar" aria-label="Your options">
+    <div class={`actions${actions.length > 3 ? ' many' : ''}`} role="toolbar" aria-label="Your options">
       {o?.kind === 'claim' ? (
         <div class={`claim-context plaque${canWin ? ' win' : ''}`}>
           <span>
-            {o.source === 'discard' ? `${seatName(s, o.from)} discarded` : `${seatName(s, o.from)} declared a ${kong} with`}
+            {o.source === 'discard' ? `${seatName(s, o.from)} discarded` : o.source === 'kita' ? `${seatName(s, o.from)} set aside` : `${seatName(s, o.from)} declared a ${kong} with`}
           </span>
           <Tile id={o.tile} redFives={redFives} size={26} />
           {canWin ? <strong>It completes your hand</strong> : null}
@@ -163,6 +200,39 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
         s.syncInteraction();
       }
     };
+    const c = o.charleston;
+    if (c) {
+      const chosen = s.tutorial?.beat?.expect;
+      const forced = chosen?.do === 'exchange' ? chosen.count : undefined;
+      const vote = c.stage === 'vote';
+      const offer = c.stage === 'offer';
+      const courtesy = c.stage === 'courtesy';
+      const direction = ['', 'right', 'across', 'left'][c.direction];
+      const pick = (count: number) => s.act({ type: 'exchange', tiles: [], count });
+      const blind = c.blind && o.count - sel.length;
+      const title = vote ? 'Another Charleston?' : offer ? 'Offer a courtesy pass' :
+        (courtesy ? 'Courtesy pass' : `Charleston ${c.round}`) + ' · Pass ' + direction;
+      const detail = vote ? 'Only a unanimous yes starts the second round.' : offer ? 'Choose how many to swap across. The lower offer sets the count.' :
+        c.blind ? 'Pick up to three. Forward the rest unseen. Keep all jokers.' :
+        `Choose ${o.count} ${o.count === 1 ? 'tile' : 'tiles'} of any suit or kind. Keep all jokers.`;
+      return (
+        <div class="prompt plaque charleston" role="dialog" aria-label={title}>
+          <h3>{title}</h3>
+          <p>{detail}</p>
+          <div class="row">
+            {vote || offer ? Array.from({ length: o.count + 1 }, (_, count) =>
+              <button key={count} disabled={forced !== undefined && forced !== count} class={`btn small ${s.advice.value?.count === count ? 'primary' : 'quiet'}`} onClick={() => pick(count)}>
+                {vote ? (count ? 'Yes, continue' : 'Stop') : count === 0 ? 'None' : count}
+              </button>) : <>
+              <button class="btn small quiet" onClick={suggest}>Suggest</button>
+              <button class="btn small primary" disabled={sel.length < (s.tutorial?.guide.value.exchange?.length ?? (o.count - (c.blind ?? 0)))} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
+                {blind ? `Pass ${sel.length} + ${blind} blind` : `Pass ${sel.length}/${o.count} ${direction}`}
+              </button>
+            </>}
+          </div>
+        </div>
+      );
+    }
     return (
       <div class="prompt plaque" role="dialog" aria-label="Exchange three tiles">
         <h3>Pass three tiles</h3>
@@ -171,7 +241,7 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
           <button class="btn small quiet" onClick={suggest}>
             Suggest
           </button>
-          <button class="btn small primary" disabled={sel.length !== 3} onClick={() => s.act({ type: 'exchange', tiles: sel as [number, number, number] })}>
+          <button class="btn small primary" disabled={sel.length !== 3} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
             Pass {sel.length}/3 tiles
           </button>
         </div>
@@ -180,7 +250,7 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
   }
   if (o.kind === 'dingque') {
     const lesson = s.tutorial?.guide.value.dingque ?? null;
-    const suggested = lesson ?? o.suggested;
+    const suggested = lesson ?? s.advice.value?.dingque ?? o.suggested;
     return (
       <div class="prompt plaque" role="dialog" aria-label="Choose your missing suit">
         <h3>Choose a suit to give up</h3>
@@ -224,6 +294,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
     const inset = el.offsetWidth / 2 + 8;
     const x = Math.max(inset, Math.min(h.x, el.parentElement.clientWidth - inset));
     el.style.left = `${x}px`;
+    el.style.top = `${Math.max(el.offsetHeight + 20, Math.min(h.y, el.parentElement.clientHeight))}px`;
   });
   if (!h) return null;
   const o = s.options.value;
@@ -240,19 +311,23 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   if (!showName && !hint && !blocked) return null;
   const rules = variantOf(view).coreRules(view.config.opts);
   const info = tileInfo(kindOf(h.tile), isRedId(h.tile, rules.redFives));
+  const cardFlower = rules.cardHand && info.kind >= 34 && info.kind < 42;
+  const noteForTile = cardFlower ? 'All flowers and seasons count as flowers on the card.' :
+    rules.kita && info.kind === 30 ? 'Keep North in your hand or use Kita for a bonus and a replacement draw.' : info.note;
   const context: string[] = [];
-  if (info.category === 'Wind') {
+  if (!rules.cardHand && info.category === 'Wind') {
     const w = info.kind - 27;
-    if (view.variant !== 'sichuan' && w === view.roundWind) context.push('Round wind');
+    if (rules.honors && w === view.roundWind) context.push('Round wind');
     if (view.seat !== null && w === view.players[view.seat]!.wind) context.push('Your seat wind');
   }
   // how a tile in the discards got there: worth knowing when you read another player's hand
   const thrown = view.players.flatMap((p) => p.discards).find((d) => d.tile === h.tile && !d.claimed);
-  const unseen = st.hints && info.kind < 34 ? seenCounts(view).unseen[info.kind] ?? 0 : null;
+  const unseen = st.hints && (info.kind < 34 || rules.cardHand) ? seenCounts(view).unseen[cardFlower ? 34 : info.kind] ?? 0 : null;
   return (
     <div class="hint plaque tile-tip" ref={tip} style={{ top: `${h.y}px` }} role="tooltip">
       {showName ? (
         <div class="tip-name">
+          <Tile id={h.tile} redFives={rules.redFives} size={32} />
           <span class="tip-native" lang="zh-Hant">{info.native}</span>
           <span class="tip-words">
             <strong>{info.name}</strong>
@@ -265,7 +340,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
           </span>
         </div>
       ) : null}
-      {showName && info.note ? <small class="tip-note">{info.note}</small> : null}
+      {showName && noteForTile ? <small class="tip-note">{noteForTile}</small> : null}
       {showName && unseen !== null && !hint ? (
         <small class="muted num">{unseen === 0 ? 'Every copy is in view' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} unseen`}</small>
       ) : null}
@@ -281,7 +356,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
               </span>
               <span class="tiles">
                 {hint.waits.map((w) => (
-                  <span key={w.kind} class={`wait${w.ron || w.tsumo ? '' : ' dead'}`}>
+                  <span key={w.kind} class={`wait${w.left && (w.ron || w.tsumo) ? '' : ' dead'}`}>
                     <Tile kind={w.kind} />
                     <small class="muted num">{waitLabel(hint, w)}</small>
                   </span>

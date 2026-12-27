@@ -10,6 +10,13 @@
  * tile images. `example` fields hold bare notation (no brackets) for a representative hand.
  */
 import type { VariantId } from '@mahjong/engine';
+import { TAIWAN } from './taiwan.ts';
+import { AMERICAN } from './american.ts';
+import { MCR } from './mcr.ts';
+import { sanmaGuide } from './sanma.ts';
+import { CLASSICAL } from './classical.ts';
+import { GUANGDONG } from './guangdong.ts';
+import { ZUNGJUNG } from './zungjung.ts';
 
 export interface RuleTable {
   caption?: string;
@@ -62,16 +69,20 @@ export const BASICS: RuleSection[] = [
       'Each suit runs from 1 to 9. In tile notation, m stands for characters, p for dots and s for bamboo. Honors have no numbers. There are four copies of each suited tile and honor.',
       'The winds are East, South, West and North. The dragons are White, Green and Red, in that order.',
       'The 1s and 9s are terminals and the 2s to 8s are simples. Terminals and honors together matter for many scoring patterns.',
-      'Hong Kong and Shanghai add eight bonus tiles, the flowers [1234f] and the seasons [1234y]. Riichi marks one five of each suit red by default ([0m], [0p], [0s]); a red five is still an ordinary five, but it is worth a bonus.',
+      'Hong Kong, Shanghai, Taiwanese and Chinese Classical games usually add eight bonus tiles, the flowers [1234f] and the seasons [1234y]. Riichi marks one five of each suit red by default ([0m], [0p], [0s]). Each red five is an ordinary five with a scoring bonus.',
     ],
     table: {
       caption: 'Tiles used by each style',
       head: ['Style', 'Tiles', 'What is in the set'],
       rows: [
+        ['Three-player Riichi', '108', 'No 2–8 Characters. Set North aside for a bonus or keep it.'],
+        ['American', '152', 'Eight interchangeable flowers and seasons plus eight jokers [1j]. Match a line on the Garden card.'],
+        ['Competition Rules', '144', 'All suits, honors, flowers and seasons. Flowers do not count toward the eight fan minimum.'],
         ['Riichi', '136', 'Suits and honors, with red fives by default'],
-        ['Hong Kong Old Style', '144', 'Suits, honors, flowers and seasons'],
-        ['Sichuan', '108', 'Suits only'],
-        ['Shanghai', '144', 'Suits, honors, flowers and seasons'],
+        ['Hong Kong Old Style and Chinese Classical', '144 or 136', 'Suits and honors. Flowers and seasons are on by default.'],
+        ['Sichuan and Guangdong', '108', 'Suits only'],
+        ['Shanghai and Taiwanese', '144', 'Suits, honors, flowers and seasons'],
+        ['Zung Jung', '136', 'Suits and honors'],
       ],
     },
   },
@@ -89,17 +100,25 @@ export const BASICS: RuleSection[] = [
     id: 'complete-hand',
     title: 'A complete hand',
     body: [
-      'A winning hand has 14 tiles: four sets and a pair, such as [234m567p22789s555z]. Each kong adds one tile, so a hand with kongs holds more than 14.',
+      'Most winning hands have four sets and a pair, such as [234m567p22789s555z]. Taiwanese hands need five sets and a pair. Count an extra tile for each kong in a hand of sets.',
+      'American Mahjong uses an exact 14-tile card line, including any exposed groups. Competition Rules also allow special hands with three suits of spaced numbers, called knitted hands.',
       'Some styles also accept two special shapes. Seven Pairs is seven different pairs, like [1199m3344p5566s77z]. Thirteen Orphans is one of every terminal and honor plus a second copy of any one of them, like [19m19p19s12345677z].',
-      'When one more tile would complete your hand, you are ready (tenpai, 聴牌 / 听牌). The tiles that would complete it are your waits.',
+      'The tiles that would complete your hand are your waits. A complete shape may still need a scoring pattern, a minimum score or a self-draw to win. Check the ready card at the table.',
     ],
     table: {
       caption: 'Winning shapes by style',
-      head: ['Shape', 'Riichi', 'Hong Kong', 'Sichuan', 'Shanghai'],
+      head: ['Style', 'Sets plus one pair', 'Seven Pairs', 'Thirteen Orphans'],
       rows: [
-        ['Four sets and a pair', 'Yes', 'Yes', 'Yes', 'Yes'],
-        ['Seven Pairs', 'Yes', 'Option (off by default)', 'Yes, and four of a kind may count as two pairs', 'Yes'],
-        ['Thirteen Orphans', 'Yes', 'Yes', 'No (there are no honors)', 'Yes'],
+        ['American', 'Follow the Garden card', 'Only card lines', 'No'],
+        ['Competition Rules', '4', 'Yes, quads count twice', 'Yes'],
+        ['Riichi and Three-player Riichi', '4', 'Yes', 'Yes'],
+        ['Hong Kong', '4', 'Off by default', 'Yes'],
+        ['Sichuan', '4', 'Yes, quads count twice', 'No'],
+        ['Shanghai', '4', 'On by default', 'On by default'],
+        ['Taiwanese', '5', 'No', 'No'],
+        ['Guangdong', '4', 'On by default, quads count twice', 'No'],
+        ['Zung Jung', '4', 'Yes, quads count twice', 'Yes'],
+        ['Chinese Classical', '4', 'No', 'Yes'],
       ],
     },
   },
@@ -107,19 +126,19 @@ export const BASICS: RuleSection[] = [
     id: 'turns',
     title: 'Taking turns',
     body: [
-      'Everyone is dealt 13 tiles. The dealer (East) draws first, so starts with 14, and discards. Play then moves counter-clockwise: the player on your right goes after you.',
+      'Everyone receives 13 tiles, or 16 in Taiwanese play. The dealer (East) draws first. Play then moves counter-clockwise, with the player on your right going after you.',
       'On your turn you draw a tile from the wall. If your hand is now complete you may declare a win (a self-draw). You may also declare a kong. Then you discard one tile face up.',
-      'Replacement tiles for kongs and bonus tiles come from the back end of the wall. If the wall runs out with no winner, the hand ends in an exhaustive draw.',
+      'When a style gives replacement tiles for kongs or flowers, they come from the back of the wall. American flowers stay in your hand. If the wall runs out with no winner, the hand ends in an exhaustive draw.',
     ],
   },
   {
     id: 'calling',
     title: 'Calling discards',
     body: [
-      'When another player discards, you may claim the tile to complete a set or to win. You can chow only the discard of the player on your left (the one who plays just before you). You can pung, kong or win on anyone’s discard.',
-      'After a chow or pung you do not draw: you discard straight away, and play continues to your right, skipping anyone in between. You cannot declare a win or a kong on that same turn.',
-      'After an exposed kong you draw a replacement tile, then discard. On your own turn you can also declare a concealed kong from four tiles in your hand, or add the fourth tile from your hand to one of your exposed pungs (an added kong).',
-      'When someone adds a tile to a pung, any player who can win with that tile may take it instead. This is robbing the kong. Nobody may call the very last discard of a hand except to win on it.',
+      'A chow can take a discard only from the player on your left. Sichuan, Guangdong, American and Three-player Riichi allow no chow calls. Pungs and kongs can take discards from any seat. Every style except Guangdong allows winning on an ordinary discard.',
+      'In a hand of sets, discard after calling a chow or pung. You cannot declare a win or a kong on that same turn. Play continues to your right, skipping anyone in between.',
+      'In American play, discard after making an exposure, even a kong. You may exchange jokers first. In the other styles you draw a replacement after an exposed kong, then discard. On your own turn you can also declare a concealed kong from four tiles in your hand, or add the fourth tile from your hand to one of your exposed pungs (an added kong).',
+      'Taking the tile added to a pung to win is called robbing the kong. Guangdong lets you switch this off. Nobody may call the very last discard of a hand except to win on it.',
     ],
   },
   {
@@ -135,7 +154,9 @@ export const BASICS: RuleSection[] = [
         ['Riichi', 'Up to two may win (double ron). Three winners abort the hand. Option: head bump.'],
         ['Hong Kong Old Style', 'Head bump: only the first player in turn order after the discarder wins.'],
         ['Sichuan', 'All of them win, and the discarder pays each one.'],
-        ['Shanghai', 'Head bump: only the first player in turn order after the discarder wins.'],
+        ['Three-player Riichi', 'Both opponents may win by default. Head bump limits it to the first.'],
+        ['American, Competition Rules, Shanghai, Taiwanese, Zung Jung and Chinese Classical', 'First winner in turn order after the discarder.'],
+        ['Guangdong', 'First in turn order when robbing a kong. No ordinary discard wins.'],
       ],
     },
   },
@@ -147,7 +168,7 @@ export const BASICS: RuleSection[] = [
       head: ['Term', 'Meaning'],
       rows: [
         ['Dealer', 'The East seat for this hand. The dealer draws first, and seat winds are counted from the dealer.'],
-        ['Seat wind', 'Your own wind this hand: East for the dealer, then South, West and North in turn order.'],
+        ['Seat wind', 'Your own wind this hand: East for the dealer, then South, West and North in turn order. In three-player play, stop at West.'],
         ['Prevailing wind', 'The wind of the current round. Games start in the East round. Riichi calls it the prevalent or round wind.'],
         ['Concealed (closed)', 'You have not claimed any discard to make a set. Concealed kongs keep a hand concealed.'],
         ['Exposed (open)', 'You have called at least one chow, pung or exposed kong.'],
@@ -163,19 +184,24 @@ export const BASICS: RuleSection[] = [
   },
   {
     id: 'styles',
-    title: 'The four styles at a glance',
+    title: 'Choose a style',
     body: [
-      'All four styles share the tiles, sets and turn order above. They differ in what you need to win, how hands are scored and how a hand ends.',
+      'New to mahjong? Try the basics lessons, then the Casual preset in Hong Kong Old Style. Any complete hand can win there. For other tables, compare the default rules below.',
     ],
     table: {
-      head: ['Rule', 'Riichi', 'Hong Kong', 'Sichuan', 'Shanghai'],
+      head: ['Style', 'What to aim for', 'How it scores'],
       rows: [
-        ['Tiles', '136', '144', '108', '144'],
-        ['Chow', 'Yes', 'Yes', 'No', 'Yes'],
-        ['To win you need', 'At least one yaku', '3 faan (default)', 'No tiles of your missing suit', 'A flush, All Pungs or Seven Pairs (default)'],
-        ['Furiten', 'Yes, three kinds', 'No', 'Only after passing a win', 'No'],
-        ['Hand ends', 'At the first win', 'At the first win', 'When three have won or the wall is empty', 'At the first win'],
-        ['Score unit', 'Han and fu', 'Faan', 'Fan', 'Flowers and fan'],
+        ['Riichi', 'At least one yaku. Watch for furiten.', 'Han and fu'],
+        ['Hong Kong', 'At least 3 faan', 'Faan and a payout table'],
+        ['Sichuan', 'Clear the missing suit. Play continues after a win.', 'Fan and kong payments'],
+        ['Shanghai', 'A flush, All Pungs, Seven Pairs or a limit hand', 'Flowers and fan, capped by the fence'],
+        ['Taiwanese', 'Five sets and a pair', 'Base plus tai'],
+        ['Guangdong', 'A self-draw or a robbed kong', 'Units and kong payments'],
+        ['Zung Jung', 'Combine matching patterns', 'Add points, then collect three shares'],
+        ['Three-player Riichi', 'Get a yaku and consider extracting North', 'Han and fu, two opponents pay on self-draw'],
+        ['American', 'Follow one of the Garden card lines', 'Card value with doubles for qualifying jokerless wins and self-draws'],
+        ['Competition Rules', 'Reach eight fan before flowers', 'Eight points from each opponent, plus the value of the hand from the discarder or everyone on a self-draw'],
+        ['Chinese Classical', 'Build valuable sets even if someone else wins', 'Points and doubles for all four hands'],
       ],
     },
   },
@@ -188,12 +214,12 @@ const RIICHI: VariantGuide = {
   name: 'Riichi',
   native: '立直麻雀',
   summary:
-    'The modern Japanese game and the most widely played competitive style online. Every win needs at least one yaku (scoring pattern), you can declare riichi on a closed ready hand for extra value, and dora bonus tiles can turn a small hand into a big one. Furiten rules stop you winning on tiles you have already thrown, so reading other players’ discards and defending well matter as much as building hands. It suits players who enjoy careful play and a deep, well-standardised scoring system.',
+    'In Japanese mahjong every win needs a yaku (scoring pattern). Keep your hand closed and you can declare riichi once you are ready. That gives you a yaku, but it locks your hand. Before declaring, check your own discards and consider how safe your next discard might be.',
   facts: [
     '136 tiles, no flowers; one red five per suit by default',
-    'You need at least one yaku to win; dora do not count',
+    'You need at least one yaku. Dora add points once you have one.',
     'Scoring in han and fu, with limits from mangan to yakuman',
-    'Furiten: no winning on a discard once you have thrown or passed a winning tile',
+    'Furiten blocks wins on discards but allows self-draws',
     '14-tile dead wall; up to four kans per hand',
     'East and South rounds by default, 25,000 points each',
     'Up to two players can win on one discard',
@@ -206,6 +232,15 @@ const RIICHI: VariantGuide = {
         'Each player is dealt 13 tiles and the dealer draws first. The last 14 tiles of the wall form the dead wall: they are never drawn as normal draws, but supply replacement tiles after a kan and hold the dora indicators.',
         'Play continues until someone wins or the live wall runs out. The first win ends the hand, although two players may win on the same discard (double ron).',
         'Everyone starts with 25,000 points by default. Every payment, including riichi deposits, moves points between players.',
+      ],
+    },
+    {
+      id: 'presets',
+      title: 'Choosing a table',
+      body: [
+        'Standard plays East and South with red fives and open All Simples. Quick plays East only, with a possible South extension. Classic removes red fives and double yakuman and rounds borderline hands up to mangan.',
+        'Tournament uses our house competition rules. Play out East and South, even if a player goes below zero. Start and return on 30,000 with +15 / +5 / −5 / −15 uma. The first winning claim in turn order takes the discard.',
+        'Tournament rounds up to mangan, counts Blessing of Man as a mangan and awards 2 fu for a double-wind pair. It turns off red fives, double yakuman, nagashi mangan, abortive draws, the early finish for a leading dealer and sudden death.',
       ],
     },
     {
@@ -241,13 +276,14 @@ const RIICHI: VariantGuide = {
       title: 'Furiten (振聴)',
       body: [
         'Furiten stops you winning on a discard. You can always still win by self-draw. There are three kinds, and the app tracks all of them for you.',
-        'Temporary furiten applies even if your hand would have had no yaku: what matters is that a tile you were waiting on went by.',
+        'If [34s] waits on [2s] and [5s], an earlier [2s] in your own discards blocks a win on either discard. Drawing either tile yourself still works if you have a yaku.',
+        'Temporary furiten applies even if your hand would have had no yaku. What matters is that a tile you were waiting on went by.',
       ],
       table: {
         head: ['Kind', 'When it applies', 'How long it lasts'],
         rows: [
           ['Discard furiten', 'Any tile you are waiting on is in your own discards, even one another player called.', 'Until your waits change so that none of them is in your discards'],
-          ['Temporary furiten', 'A tile you are waiting on is discarded, or added to a kan, and you do not win on it.', 'Until your next discard'],
+          ['Temporary furiten', 'You let a discard that completes your hand go by, or pass a chance to rob a kan.', 'Until your next draw or call'],
           ['Riichi furiten', 'You let a winning tile go by after declaring riichi.', 'For the rest of the hand'],
         ],
       },
@@ -293,7 +329,7 @@ const RIICHI: VariantGuide = {
           ['Kan of terminals or honors: exposed / concealed', '+16 / +32'],
           ['Pair of dragons, your seat wind or the prevalent wind', '+2'],
           ['Pair of a wind that is both your seat and the prevalent wind', '+4 (option: +2)'],
-          ['Closed wait ([46m] for [5m]), edge wait ([12p] for [3p]) or pair wait', '+2'],
+          ['Closed wait ([46s] for [5s]), edge wait ([12p] for [3p]) or pair wait', '+2'],
         ],
       },
     },
@@ -379,7 +415,7 @@ const RIICHI: VariantGuide = {
           ['Nine terminals (九種九牌)', 'On your first turn, before any call, you hold nine or more different terminals and honors. You may choose to end the hand.'],
           ['Four winds (四風連打)', 'The first four discards are all the same wind, with no calls.'],
           ['Four riichi (四家立直)', 'All four players have declared riichi.'],
-          ['Four kans (四槓散了)', 'Four kans have been made by more than one player. The hand ends once the next discard passes.'],
+          ['Four kans (四槓散了)', 'More than one player has made the four kans. You may still win on the replacement tile or the next discard. Otherwise the hand ends.'],
           ['Triple ron (三家和)', 'Three players win on the same discard. This has its own option (on by default) and applies only while double ron is allowed.'],
         ],
       },
@@ -416,6 +452,7 @@ const RIICHI: VariantGuide = {
         rows: [
           ['None', '0', '0', '0', '0'],
           ['+10 / +5', '+10', '+5', '−5', '−10'],
+          ['+15 / +5', '+15', '+5', '−5', '−15'],
           ['+20 / +10', '+20', '+10', '−10', '−20'],
           ['+30 / +10', '+30', '+10', '−10', '−30'],
         ],
@@ -427,7 +464,7 @@ const RIICHI: VariantGuide = {
       title: '1 han',
       items: [
         { name: 'Riichi', native: '立直', value: '1 han (closed only)', description: 'Declare riichi on a closed ready hand.' },
-        { name: 'Ippatsu', native: '一発', value: '1 han (riichi only)', description: 'After declaring riichi, win before your next discard, with no call or kan by anyone in between.' },
+        { name: 'Ippatsu', native: '一発', value: '1 han (riichi only)', description: 'After declaring riichi, win before your next discard with no call or completed kan in between. Robbing a kan preserves Ippatsu.' },
         { name: 'Fully Concealed Self-Draw', native: '門前清自摸和', value: '1 han (closed only)', description: 'Win by self-draw with a closed hand.' },
         {
           name: 'Pinfu',
@@ -510,7 +547,7 @@ const RIICHI: VariantGuide = {
           name: 'Twice Pure Double Sequence',
           native: '二盃口',
           value: '3 han (closed only)',
-          description: 'Two different pairs of identical chows. Replaces Pure Double Sequence, and is scored instead of Seven Pairs.',
+          description: 'Two pairs of identical chows, even four copies of the same chow. Replaces Pure Double Sequence. A Seven Pairs reading is scored separately and the better result wins.',
           example: '223344m556677p11s',
         },
         { name: 'Full Flush', native: '清一色', value: '6 han (5 open)', description: 'Tiles from one suit only, with no honors.', example: '12334455678999p' },
@@ -605,7 +642,7 @@ const HK: VariantGuide = {
   summary:
     'The classic Cantonese game, played with flowers and seasons. There is no riichi, no furiten and no dora: you build towards valuable patterns such as flushes, All Pungs and dragon pungs, and you need a minimum number of faan (scoring points) to win. Bigger hands pay far more, so it suits players who like bold, flashy hands and a quick, straightforward flow.',
   facts: [
-    '144 tiles, including four flowers and four seasons',
+    '144 tiles by default, or 136 without flowers and seasons',
     'You need at least 3 faan to win (default)',
     'Faan limit of 13; limit hands score the limit',
     'Half-spicy payout table by default',
@@ -630,13 +667,16 @@ const HK: VariantGuide = {
         'The bonus tiles are the flowers [1234f] (plum, orchid, chrysanthemum, bamboo) and the seasons [1234y] (spring, summer, autumn, winter). They never form part of a set.',
         'Whenever you draw a bonus tile, including in your starting hand, it is set aside face up and you draw a replacement from the back of the wall. Winning on that replacement scores Win on a Bonus Tile.',
         'Each bonus tile is numbered 1 to 4 to match a seat: East (the dealer) is 1, South 2, West 3 and North 4. The flower or season with your own number scores a faan.',
+        'The Club preset removes all eight bonus tiles. No Bonus Tiles earns nothing in a game without flowers.',
       ],
     },
     {
       id: 'minimum',
       title: 'Minimum faan (起糊)',
       body: [
-        'A winning hand needs at least 3 faan by default (options: 0, 1, 2 or 3). Faan from flowers and from how you won count towards it.',
+        'Choose a minimum of 0, 1, 2 or 3 faan. The default is 3. A self-draw or another bonus for how you won can help you qualify.',
+        'By default, flower and season scores count toward the minimum. With “Score only after qualifying”, you must reach the minimum before adding No Bonus Tiles, a matching flower or season, or a full set.',
+        'For example, a concealed hand of four chows with no bonus tiles earns 3 faan on a discard. If flowers count only after qualifying, it has just 2 toward the minimum. Draw the winning tile yourself and the extra faan qualifies you, for 4 faan in all.',
         'If your hand is complete but under the minimum, the app does not offer the win. Limit hands always qualify.',
       ],
     },
@@ -683,8 +723,17 @@ const HK: VariantGuide = {
       body: [
         'If you win on a discard, the discarder pays the full value from the table by default. With the “discarder pays half” option, the discarder pays half and the other two players a quarter each.',
         'If you self-draw, each of the other three players pays half the value, so you collect one and a half times the table value.',
-        'The dealer pays and receives the same as everyone else. Example: a 3-faan hand on the half-spicy table is worth 32. Won on a discard, the discarder pays 32; self-drawn, each opponent pays 16.',
+        'The dealer pays and receives the same as everyone else. A 3-faan hand on the half-spicy table is worth 32. On a discard, the discarder usually pays 32. On a self-draw, each opponent usually pays 16.',
         'There is no bust: points can go below zero and play continues.',
+      ],
+    },
+    {
+      id: 'liability',
+      title: 'Liability payments (包牌)',
+      body: [
+        'The Club preset turns liability on. If your discard gives another player their fourth meld or third dragon pung or kong, you cover all three shares if they later self-draw. For a 3-faan win that costs you 48 points.',
+        'Concealed kongs count toward the number of declared sets but create no liability themselves. Adding a tile to a pung keeps its original supplier. If two calls create liability, the later one takes priority.',
+        'If someone robs an added kong, the player who added the tile pays all three shares. The winner gets the Robbing the Kong faan. Ordinary discard wins still use the selected discard payment rule.',
       ],
     },
     {
@@ -731,12 +780,12 @@ const HK: VariantGuide = {
           description: 'Pungs or kongs of two dragons and a pair of the third. Includes the faan for the two dragon pungs.',
           example: '123m456p55566677z',
         },
-        { name: 'Great Dragons', native: '大三元', value: '8 faan', description: 'Pungs or kongs of all three dragons. Includes the faan for the dragon pungs.', example: '123m55p555666777z' },
+        { name: 'Great Dragons', native: '大三元', value: '8 faan', description: 'Pungs or kongs of all three dragons. Includes their dragon faan. Optionally scores the limit on its own.', example: '123m55p555666777z' },
         {
           name: 'Small Winds',
           native: '小四喜',
           value: '6 faan',
-          description: 'Pungs or kongs of three winds and a pair of the fourth. Your seat and prevailing wind pungs still score on top.',
+          description: 'Pungs or kongs of three winds and a pair of the fourth. Add your seat and prevailing wind faan unless the option makes this a limit hand.',
           example: '123m11122233344z',
         },
       ],
@@ -798,7 +847,9 @@ const HK: VariantGuide = {
     'Head bump: only one player can win on a discard.',
     'The dealer keeps the deal after a drawn hand (option, on by default).',
     'Seven Pairs is off by default (strict Old Style); when on it scores 4 faan.',
-    'Great Dragons is 8 faan, Small Winds 6 faan and Small Dragons 5 faan; they are not limit hands.',
+    'Great Dragons is 8 faan, Small Winds 6 faan and Small Dragons 5 faan. An option makes Great Dragons and Small Winds limit hands.',
+    'Flower scores count toward the minimum by default. You can also count them only for payment, or remove the eight bonus tiles.',
+    'Liability is off by default. The Club preset enables it, removes flowers, caps hands at 10 faan and passes the deal on a draw.',
     'Common Hand only needs four chows; flowers and the pair do not matter.',
     'Concealed Hand scores 1 faan on both discard wins and self-draws.',
     'Earthly Hand means winning on the dealer’s first discard.',
@@ -807,7 +858,7 @@ const HK: VariantGuide = {
     'There is no dead wall, no furiten and no swap-calling restriction.',
     'There are no false-win penalties, because the app only offers you a win when your hand qualifies.',
     'Stake of 4 per table point; starting points 2,000; no bust.',
-    'Variations elsewhere: many Hong Kong tables treat Great Dragons or Small Winds as limit hands, only award Common Hand without flowers, or let eight bonus tiles win at once.',
+    'Some other tables only award Common Hand without flowers, or let eight bonus tiles win at once.',
   ],
 };
 
@@ -842,7 +893,7 @@ const SICHUAN: VariantGuide = {
       title: 'Exchange three (换三张)',
       body: [
         'Right after the deal, each player picks three tiles of one suit to pass on. All four players pass at the same time, in a direction chosen at random: to the next player, across the table, or to the previous player.',
-        'The exchange is on by default; the No exchange preset turns it off.',
+        'The exchange is on by default. The No exchange and Three fan presets turn it off.',
       ],
     },
     {
@@ -894,7 +945,8 @@ const SICHUAN: VariantGuide = {
       body: [
         'A hand is worth 10 × 2^fan points, so each fan doubles it. Fan above the cap (4 by default; 3 to 6 as options) are ignored.',
         'If you win on a discard, the discarder pays that value. If you self-draw, every player still in the hand pays it, plus 10 each (自摸加底, the default). With the self-draw option set to +1 fan (自摸加番), a self-draw scores one extra fan instead.',
-        'Example: Pure One Suit with All Pungs is 3 fan, worth 80. On a discard, the discarder pays 80; self-drawn, each player still in pays 90.',
+        'A Pure One Suit hand with All Pungs is 3 fan, worth 80. On a discard, the discarder pays 80. On a self-draw, each remaining opponent pays 90. With two earlier winners, only one player pays.',
+        'The Three fan preset caps a hand at 80 points before the self-draw bonus. It turns off four extra patterns. All 2-5-8 Pungs scores as ordinary All Pungs, and Terminals in Every Set, Heavenly Hand and Earthly Hand earn no special bonus.',
       ],
       table: {
         head: ['Fan', 'Value'],
@@ -949,12 +1001,12 @@ const SICHUAN: VariantGuide = {
           example: '11223355m446688p',
         },
         { name: 'Pure One Suit', native: '清一色', value: '2 fan', description: 'Every tile from one suit.', example: '12334455678999p' },
-        { name: 'Terminals in Every Set', native: '全带幺', value: '2 fan', description: 'Every set and the pair include a 1 or a 9.', example: '11123789m123999p' },
+        { name: 'Terminals in Every Set', native: '全带幺', value: '2 fan', description: 'Every set and the pair include a 1 or a 9. Requires Extra hand patterns, on by default.', example: '11123789m123999p' },
         {
           name: 'All 2-5-8 Pungs',
           native: '将对',
           value: '3 fan',
-          description: 'All Pungs where every set and the pair are 2s, 5s or 8s. Scored instead of All Pungs.',
+          description: 'Every set and the pair are 2s, 5s or 8s. With Extra hand patterns on, this replaces All Pungs.',
           example: '222555888m22255p',
         },
         {
@@ -984,7 +1036,7 @@ const SICHUAN: VariantGuide = {
     },
     {
       title: 'Limit hands',
-      intro: 'These score the fan cap (4 fan, worth 160, by default).',
+      intro: 'With Extra hand patterns on, these score the fan cap (4 fan, worth 160, by default).',
       items: [
         { name: 'Heavenly Hand', native: '天胡', value: 'Cap', description: 'The dealer’s starting 14 tiles are already a winning hand.' },
         { name: 'Earthly Hand', native: '地胡', value: 'Cap', description: 'A non-dealer wins by self-draw on their first draw, before any pung or kong.' },
@@ -997,6 +1049,7 @@ const SICHUAN: VariantGuide = {
     'Self-draw adds 10 from each payer by default (自摸加底). Option: +1 fan instead (自摸加番).',
     'Fan cap 4 (worth 160) by default; options 3 to 6.',
     'Call transfer (呼叫转移) is on by default; only the first winner on the discard receives the kong income.',
+    'Extra hand patterns are on by default. Three fan turns them and the exchange off, keeping the 10-point self-draw bonus and call transfer.',
     'Seven Pairs may include four identical tiles, which also score a Root (often called dragon seven pairs, 龙七对, elsewhere).',
     'All 2-5-8 Pungs replaces All Pungs rather than adding to it.',
     'Earthly Hand means a non-dealer’s self-draw on their first draw.',
@@ -1014,12 +1067,12 @@ const SHANGHAI: VariantGuide = {
   name: 'Shanghai',
   native: '上海麻将',
   summary:
-    'A lively local style with its own way of counting. You add up flowers (bonus tiles, honor pungs and kongs) and double the total for every fan, up to a cap called the fence. Under the default Qing-Hun-Peng rule you can only win with a flush, All Pungs or Seven Pairs, so you commit to a plan early. Shanghai rules vary from family to family; this app plays one documented house ruleset, described exactly here.',
+    'Add up flowers for bonus tiles, honor pungs and kongs. Double the total for every fan up to a cap called the fence. By default you need a flush, All Pungs, Seven Pairs or a limit hand. Shanghai tables vary, so check the house rules here before you play.',
   facts: [
     '144 tiles, including flowers and seasons',
     'Score = (base + flowers) × 2 for each fan, capped at the fence',
     'Base 2 flowers and fence 100 by default',
-    'Qing-Hun-Peng: win only with a flush, All Pungs or Seven Pairs',
+    'Win with a flush, All Pungs, Seven Pairs or a limit hand',
     'Chow, pung and kong allowed; no furiten',
     'On a self-draw all three opponents pay',
   ],
@@ -1065,7 +1118,9 @@ const SHANGHAI: VariantGuide = {
       title: 'Qing-Hun-Peng (清混碰)',
       body: [
         'By default a win must include Pure One Suit (清), Mixed One Suit (混), All Pungs (碰) or Seven Pairs, or be a limit hand. Any other hand cannot be declared, however many flowers it has.',
-        'So plan early: pick a suit to flush, or start collecting pungs. The “Any complete hand” option, used by the Open hands preset, removes the requirement.',
+        'Strict Qing-Hun-Peng requires four sets and a pair. You still need a flush, All Pungs or a limit hand. Seven Pairs and Thirteen Orphans are unavailable.',
+        'Keep your options open until you pick a suit or start collecting pungs. Calling a chow rules out All Pungs, so keep your chows in one suit if you want a flush.',
+        'The “Any complete hand” option, used by the Open hands preset, removes the pattern requirement.',
       ],
     },
     {
@@ -1073,6 +1128,7 @@ const SHANGHAI: VariantGuide = {
       title: 'Who pays',
       body: [
         'If you win on a discard, the discarder pays your score. If you self-draw, each of the other three players pays your score.',
+        'Robbing a kong normally pays like a discard. The Strict preset turns on three-share payment. The player who added the tile pays three times your score after the fence is applied.',
         'The dealer pays and receives the same as everyone else. Nobody pays on a drawn hand, and there is no bust: points can go below zero.',
       ],
     },
@@ -1098,9 +1154,9 @@ const SHANGHAI: VariantGuide = {
           native: '字碰',
           value: '+1 flower',
           description: 'An exposed pung of winds or dragons. A pung completed with a discard counts as exposed.',
-          example: '123m456p78999s555z',
+          example: '12345678999s555z',
         },
-        { name: 'Concealed honor pung', native: '字暗刻', value: '+2 flowers', description: 'A pung of winds or dragons made without calling.', example: '123m456p78999s555z' },
+        { name: 'Concealed honor pung', native: '字暗刻', value: '+2 flowers', description: 'A pung of winds or dragons made without calling.', example: '12345678999s555z' },
         { name: 'Exposed kong', native: '明杠', value: '+1 flower', description: 'An exposed or added kong. A kong of winds or dragons scores 2 flowers.' },
         { name: 'Concealed kong', native: '暗杠', value: '+2 flowers', description: 'A concealed kong. A kong of winds or dragons scores 3 flowers.' },
       ],
@@ -1112,8 +1168,8 @@ const SHANGHAI: VariantGuide = {
         { name: 'Pure One Suit', native: '清一色', value: '3 fan', description: 'Tiles from one suit only, with no honors.', example: '12334455678999p' },
         { name: 'Mixed One Suit', native: '混一色', value: '1 fan', description: 'Tiles from one suit plus honors.', example: '12334578999m777z' },
         { name: 'All Pungs', native: '碰碰和', value: '1 fan', description: 'Four pungs or kongs and a pair.', example: '222m555p888s11777z' },
-        { name: 'Seven Pairs', native: '七对子', value: '2 fan', description: 'Seven different pairs.', example: '1199m3344p5566s77z' },
-        { name: 'Little Three Dragons', native: '小三元', value: '2 fan', description: 'Pungs or kongs of two dragons and a pair of the third.', example: '123m456p55566677z' },
+        { name: 'Seven Pairs', native: '七对子', value: '2 fan', description: 'Seven different pairs. Unavailable under Strict Qing-Hun-Peng.', example: '1199m3344p5566s77z' },
+        { name: 'Little Three Dragons', native: '小三元', value: '2 fan', description: 'Pungs or kongs of two dragons and a pair of the third.', example: '123456m55566677z' },
         { name: 'Little Four Winds', native: '小四喜', value: '2 fan', description: 'Pungs or kongs of three winds and a pair of the fourth.', example: '123m11122233344z' },
         { name: 'Big Hanging (single wait)', native: '大吊车', value: '1 fan', description: 'You have made four melds and win on your single remaining tile.' },
         { name: 'Concealed Hand', native: '门前清', value: '1 fan', description: 'No called sets (concealed kongs are fine).' },
@@ -1128,7 +1184,7 @@ const SHANGHAI: VariantGuide = {
       title: 'Limit hands',
       intro: 'A limit hand scores exactly the fence (100 by default).',
       items: [
-        { name: 'Thirteen Orphans', native: '十三幺', value: 'Fence', description: 'One of each terminal and honor plus one duplicate.', example: '19m19p19s12345677z' },
+        { name: 'Thirteen Orphans', native: '十三幺', value: 'Fence', description: 'One of each terminal and honor plus one duplicate. Unavailable under Strict Qing-Hun-Peng.', example: '19m19p19s12345677z' },
         { name: 'Heavenly Hand', native: '天和', value: 'Fence', description: 'The dealer’s starting 14 tiles are already a winning hand.' },
         { name: 'Earthly Hand', native: '地和', value: 'Fence', description: 'A non-dealer wins by self-draw on their first draw, before any call.' },
         { name: 'All Honors', native: '字一色', value: 'Fence', description: 'Only winds and dragons.', example: '11122255566677z' },
@@ -1151,6 +1207,7 @@ const SHANGHAI: VariantGuide = {
   houseRules: [
     'This is one documented house ruleset; Shanghai tables vary widely.',
     'Qing-Hun-Peng is on by default. The Open hands preset allows any complete hand.',
+    'Strict removes Seven Pairs and Thirteen Orphans and makes a robbed kong cost three shares. The two settings can also be chosen separately.',
     'Base 2 flowers and fence 100 by default.',
     'No bonus tiles counts as 10 flowers (on by default).',
     'Kong flowers: exposed 1, concealed 2, plus 1 for a kong of winds or dragons. Honor pungs: exposed 1, concealed 2. Suited pungs score nothing.',
@@ -1167,9 +1224,16 @@ const SHANGHAI: VariantGuide = {
 
 export const GUIDES: Record<VariantId, VariantGuide> = {
   riichi: RIICHI,
+  sanma: sanmaGuide(RIICHI),
+  mcr: MCR,
+  american: AMERICAN,
   hk: HK,
   sichuan: SICHUAN,
   shanghai: SHANGHAI,
+  taiwan: TAIWAN,
+  classical: CLASSICAL,
+  guangdong: GUANGDONG,
+  zungjung: ZUNGJUNG,
 };
 
 // ───────────────────────────── Controls ─────────────────────────────
@@ -1179,8 +1243,9 @@ export const CONTROLS: RuleSection[] = [
     id: 'discard',
     title: 'Discarding',
     body: [
-      'On your turn, click a tile in your hand to discard it.',
-      'If you would rather not misclick, turn on Confirm discards in Settings: the first click raises the tile and a second click discards it.',
+      'On your turn, click or tap a tile in your hand to discard it.',
+      'To inspect a tile without discarding, hover over it or press and hold on a touch screen. Slide across your hand to compare discards and lift your finger when you’re done.',
+      'Turn on Confirm discards in Settings for an extra check. Tap once to raise the tile, then again to discard it.',
     ],
   },
   {
@@ -1219,7 +1284,17 @@ export const CONTROLS: RuleSection[] = [
     title: 'Automatic play',
     body: [
       'Three switches in the corner of the table handle routine moves. Auto-win takes any win as soon as it is offered. No calls passes on every chow, pung and kong without asking, but never on a win. Auto-discard throws back each tile you draw, stops when you could win, and turns itself off at the end of the hand.',
-      'After you declare riichi, tiles you draw that cannot win are thrown back for you, since the rules allow nothing else. If the tile could make a concealed kan, you are asked first.',
+      'After you declare riichi, tiles you draw that cannot win are thrown back for you, since the rules allow nothing else. You can still choose an available concealed kan or North extraction. Auto-discard pauses when a North extraction or joker exchange is available.',
+    ],
+  },
+  {
+    id: 'special-actions',
+    title: 'American and three-player actions',
+    body: [
+      'Open Garden card to see the original patterns during American play. With hints or coaching on, the card highlights a possible match for your rack. In a timed room the clock keeps running.',
+      'Select tiles to pass in the Charleston, or choose Suggest. The last pass each round lets you send fewer tiles and forward the balance unseen. Vote to continue or stop, then choose an offer across.',
+      'An exposure button shows the tiles you contribute to the discard. Trade swaps the first tile pictured for a joker in the named player’s exposure. If the trade completes your hand, choose Mahjong.',
+      'In Three-player Riichi, choose Kita to set North aside and draw a replacement. You may also keep it for a pair, set or Thirteen Orphans.',
     ],
   },
   {
@@ -1239,7 +1314,9 @@ export const CONTROLS: RuleSection[] = [
         ['← and →', 'Move between the tiles in your hand'],
         ['Enter', 'Discard the selected tile, or go on to the next hand'],
         ['W', 'Win (ron, tsumo or hu) when you can'],
-        ['P', 'Call pon / pung'],
+        ['P', 'Call pon / pung or the indicated American exposure'],
+        ['B', 'Set North aside with Kita'],
+        ['J', 'Exchange a matching tile for the indicated joker'],
         ['C', 'Call chi / chow (first option)'],
         ['A', 'Turn Auto-win on or off'],
         ['N', 'Turn No calls on or off'],
@@ -1255,6 +1332,16 @@ export const CONTROLS: RuleSection[] = [
 // ───────────────────────────── Sources ─────────────────────────────
 
 export const SOURCES: { label: string; url: string }[] = [
+  { label: 'Hong Kong Mahjong Association rules', url: 'https://www.hkmahjong.org/rules?lang=en' },
+  { label: 'Mahjong International League on Bloody Mahjong', url: 'https://mahjong-mil.org/wp-content/uploads/2024/08/Brief_Introduction_to_Bloody_Mahjong-1.pdf' },
+  { label: 'Shanghai table rules (Pook)', url: 'https://www.pook.com/games/shmaj.html' },
+  { label: 'Taiwanese scoring variations (Mahjong Wiki)', url: 'https://mahjong.wikidot.com/rules%3Ataiwanese-scoring' },
+  { label: 'Guangdong Push Down (Mahjong Pros)', url: 'https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong' },
+  { label: 'Zung Jung v3.3 by Alan Kwan', url: 'https://www.zj-mahjong.info/zj33_rules_eng.html' },
+  { label: 'American play and the Charleston (Yellow Mountain Imports)', url: 'https://www.ymimports.com/pages/how-to-play-american-mahjong' },
+  { label: 'Three-player Riichi (Tenhou, Japanese)', url: 'https://tenhou.net/man/' },
+  { label: 'Mahjong Competition Rules (World Mahjong Organization)', url: 'https://www.mindmahjong.com/adobe/MCR2021.pdf' },
+  { label: 'Chinese Classical (Four Winds)', url: 'https://www.4windsmj.com/kb/rules/chinese_classical/rules05.htm' },
   { label: 'Japanese mahjong (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Japanese_mahjong' },
   { label: 'Hong Kong mahjong scoring rules (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Hong_Kong_mahjong_scoring_rules' },
   { label: 'Scoring in mahjong (Wikipedia)', url: 'https://en.wikipedia.org/wiki/Scoring_in_Mahjong' },

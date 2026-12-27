@@ -17,6 +17,8 @@ export interface Threat {
 
 export function assessThreats(view: PlayerView, me: Seat): Threat[] {
   const threats: Threat[] = [];
+  // Only an added kong can be robbed here. Discarding into an open hand is harmless.
+  if (view.variant === 'guangdong') return threats;
   // only where a player may not win on their own discards is a discarded tile proof of safety
   const furiten = rulesOf(view).furiten === 'full';
   for (const p of view.players) {
@@ -77,8 +79,8 @@ export function tileDanger(view: PlayerView, k: Kind, threat: Threat, seen: Seen
     const gone = (x: number) => x < 0 || x > 8 || seen.unseen[base + x] === 0;
     // ryanmen shapes that could be waiting on k: (n-2,n-1) also waits n-3 ; (n+1,n+2) also waits n+3
     let ryanmen = 0;
-    if (n >= 2 && !(n - 3 >= 0 && safe(n - 3)) && !gone(n - 1) && !gone(n - 2)) ryanmen += n - 3 >= 0 ? 1 : 0.9;
-    if (n <= 6 && !(n + 3 <= 8 && safe(n + 3)) && !gone(n + 1) && !gone(n + 2)) ryanmen += n + 3 <= 8 ? 1 : 0.9;
+    if (n >= 3 && !safe(n - 3) && !gone(n - 1) && !gone(n - 2)) ryanmen++;
+    if (n <= 5 && !safe(n + 3) && !gone(n + 1) && !gone(n + 2)) ryanmen++;
     // penchan shapes: 1-2 waiting 3, 8-9 waiting 7
     if (n === 2 && !gone(0) && !gone(1)) ryanmen += 0.35;
     if (n === 6 && !gone(7) && !gone(8)) ryanmen += 0.35;
@@ -87,8 +89,12 @@ export function tileDanger(view: PlayerView, k: Kind, threat: Threat, seen: Seen
     d = 3.2 * ryanmen + 1.2 * kanchan + pairWait;
     if (n >= 3 && n <= 5) d *= 1.08;
   }
+  // Suit information is especially strong in a missing-suit game. An opponent may
+  // change plans, but can never win with a tile from their declared missing suit.
+  if (k < 27 && view.players[threat.seat]!.missingSuit === Math.floor(k / 9)) return 0;
+  if (threat.flush !== null && k < 27) d *= Math.floor(k / 9) === threat.flush ? 1.4 : 0.7;
   // dora are expensive to deal in with
-  if (view.doraIndicators.some((ind) => doraFromIndicator(kindOf(ind)) === k)) d *= 1.35;
+  if (view.doraIndicators.some((ind) => doraFromIndicator(kindOf(ind), view.players.length === 3) === k)) d *= 1.35;
   return d;
 }
 

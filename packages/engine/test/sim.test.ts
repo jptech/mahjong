@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Game, VARIANT_LIST, type Action, type Decision, type GameState, Rng, kindOf } from '../src/index.ts';
+import { Game, VARIANT_LIST, type Action, type Decision, type GameState, Rng, isJoker, kindOf, type ExchangeOptions } from '../src/index.ts';
 
 /** A naive legal policy: wins when it can, otherwise random choices. */
 export function randomPolicy(rng: Rng) {
@@ -8,18 +8,21 @@ export function randomPolicy(rng: Rng) {
     switch (o.kind) {
       case 'turn':
         if (o.tsumo) return { type: 'tsumo' };
+        if (o.kita?.length && rng.next() < 0.8) return { type: 'kita', tile: rng.pick(o.kita) };
+        if (o.redeem?.length && rng.next() < 0.8) return { type: 'redeem', ...rng.pick(o.redeem) };
         if (o.ankan.length && rng.next() < 0.5) return { type: 'ankan', kind: o.ankan[0]! };
         if (o.kakan.length && rng.next() < 0.5) return { type: 'kakan', tile: o.kakan[0]! };
         if (o.riichi.length && rng.next() < 0.7) return { type: 'discard', tile: rng.pick(o.riichi), riichi: true };
         return { type: 'discard', tile: rng.pick(o.discard) };
       case 'claim':
         if (o.ron) return { type: 'ron' };
+        if (o.expose?.length && rng.next() < 0.4) return { type: 'expose', tiles: rng.pick(o.expose) };
         if (o.minkan && rng.next() < 0.3) return { type: 'minkan' };
         if (o.pon.length && rng.next() < 0.3) return { type: 'pon', tiles: o.pon[0]! };
         if (o.chi.length && rng.next() < 0.2) return { type: 'chi', tiles: o.chi[0]! };
         return { type: 'pass' };
       case 'exchange': {
-        return { type: 'exchange', tiles: [] as never };
+        throw new Error('exchangePick requires the rack');
       }
       case 'dingque':
         return { type: 'dingque', suit: o.suggested };
@@ -54,11 +57,15 @@ export function checkInvariants(g: Game): void {
   expect(inPlay + undrawn + uniqueRon).toBe(total);
   // points conservation
   const sum = s.points.reduce((a, b) => a + b, 0) + s.pot;
-  expect(sum).toBe(4 * s.rules.startingPoints);
+  expect(sum).toBe(s.points.length * s.rules.startingPoints);
 }
 
-function exchangePick(g: Game, seat: number): Action {
+function exchangePick(g: Game, seat: number, o: ExchangeOptions): Action {
   const hand = g.state.hand!.players[seat]!.hand;
+  if (o.charleston) {
+    if (o.charleston.stage === 'vote' || o.charleston.stage === 'offer') return { type: 'exchange', tiles: [], count: 1 };
+    return { type: 'exchange', tiles: hand.filter(t => !isJoker(t)).slice(0, o.count) };
+  }
   for (let suit = 0; suit < 3; suit++) {
     const ts = hand.filter((t) => t < 108 && Math.floor(kindOf(t) / 9) === suit);
     if (ts.length >= 3) return { type: 'exchange', tiles: [ts[0]!, ts[1]!, ts[2]!] };
@@ -76,7 +83,7 @@ export function runGame(variantId: string, seed: string, opts: Record<string, un
     const ds = g.decisions();
     if (!ds.length) throw new Error('stalled');
     const d = ds[0]!;
-    const a = d.options.kind === 'exchange' ? exchangePick(g, d.seat) : policy(d);
+    const a = d.options.kind === 'exchange' ? exchangePick(g, d.seat, d.options) : policy(d);
     g.act(d.seat, a);
     if (g.state.hand && g.state.hand.phase.t !== 'handEnd' && g.state.hand.phase.t !== 'gameEnd') checkInvariants(g);
     if (++steps > 200000) throw new Error('runaway game');
@@ -89,7 +96,7 @@ describe('simulation', () => {
     test(`${v.id}: random full games terminate with conserved tiles and points`, () => {
       for (let i = 0; i < 8; i++) {
         const g = runGame(v.id, `${v.id}-${i}`, v.id === 'riichi' ? { length: 'east' } : v.id === 'sichuan' ? {} : { length: 'east', minFaan: 0, requirement: 'any', dealerRepeatsOnDraw: false });
-        expect(g.state.standings!.length).toBe(4);
+        expect(g.state.standings!.length).toBe(g.state.rules.playerCount ?? 4);
         // replay determinism
         const r = Game.replay(g.state.config, g.state.seed, g.log);
         expect(r.state.points).toEqual(g.state.points);

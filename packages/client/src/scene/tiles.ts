@@ -8,9 +8,11 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
+  Mesh,
   MeshPhysicalMaterial,
   MeshLambertMaterial,
   Quaternion,
+  Ray,
   Raycaster,
   SRGBColorSpace,
   Sphere,
@@ -19,6 +21,7 @@ import {
   Vector3,
   type BufferGeometry,
   type Camera,
+  type Intersection,
   type WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -29,6 +32,8 @@ import { TD, TH, TW, type Placement, type Region } from './layout.ts';
 import type { Seat } from '@mahjong/engine';
 
 const CAPACITY = 168;
+const BEVEL = 0.105;
+const TILE_RADIUS_SQ = (TW * TW + TH * TH + TD * TD) / 4;
 
 export interface TileTheme {
   face: string;
@@ -81,6 +86,8 @@ export interface Motion {
 
 export interface ReconcileOptions {
   now: number;
+  /** Start with a clean table on a fresh deal or a resync, even when keys match. */
+  reset?: boolean;
   /** Key renames applied to the current state before matching (old → new). */
   renames?: Map<string, string>;
   /** Start transforms for keys that appear without a predecessor. */
@@ -117,7 +124,7 @@ export class TileField {
     // The shader projects the artwork in local space. Drop the box UV seams
     // and share the bevel vertices across triangles, including the shadow pass.
     const roundedTile = (segments: number) => {
-      const box = new RoundedBoxGeometry(TW, TH, TD, segments, 0.105);
+      const box = new RoundedBoxGeometry(TW, TH, TD, segments, BEVEL);
       box.deleteAttribute('uv');
       return mergeVertices(box);
     };
@@ -238,12 +245,14 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     this.matte.customProgramCacheKey = mat.customProgramCacheKey;
 
     this.mesh = new InstancedMesh(this.geometry, mat, CAPACITY);
+    this.pickMesh = new Mesh(this.geometry, mat);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.cellAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY).fill(-1), 1);
     this.tintAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
     this.dimAttr = new InstancedBufferAttribute(new Float32Array(CAPACITY), 1);
     for (const a of [this.cellAttr, this.tintAttr, this.dimAttr]) a.setUsage(DynamicDrawUsage);
     for (const geo of [this.geometry, this.simpleGeometry]) {
+      geo.computeBoundingBox();
       geo.setAttribute('aCell', this.cellAttr);
       geo.setAttribute('aTint', this.tintAttr);
       geo.setAttribute('aDim', this.dimAttr);
@@ -304,9 +313,18 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     return this.slots.some((s) => s.animating);
   }
 
-  /** Move every tile to its placement. */
-  reconcile(placements: Placement[], opts: ReconcileOptions): void {
+  /** Move every tile to its placement and return the time until the last tile lands (ms). */
+  reconcile(placements: Placement[], opts: ReconcileOptions): number {
     const speed = opts.speed ?? 1;
+    if (opts.reset) {
+      this.byKey.clear();
+      for (const s of this.slots) {
+        s.key = s.region = null;
+        s.id = s.nextCell = null;
+        s.visible = s.dying = s.animating = false;
+        s.lift = s.liftTarget = 0;
+      }
+    }
     // 1. renames
     if (opts.renames?.size) {
       const moves: [number, string][] = [];
@@ -317,7 +335,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
       for (const [i] of moves) this.byKey.delete(this.slots[i]!.key!);
       for (const [i, to] of moves) {
         const existing = this.byKey.get(to);
-        if (existing !== undefined && existing !== i) this.release(existing, opts.now, opts.instant);
+        if (existing !== undefined && existing !== i) this.release(existing, opts.now, opts.instant, speed);
         this.slots[i]!.key = to;
         this.byKey.set(to, i);
       }
@@ -335,6 +353,8 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
         fresh = true;
         const s = this.slots[i]!;
         s.key = p.key;
+        s.nextCell = null;
+        s.lift = s.liftTarget = 0;
         this.byKey.set(p.key, i);
         const o = opts.origins?.get(p.key);
         if (o) {
@@ -356,7 +376,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
       s.dying = false;
       const moved = fresh || !s.toPos.equals(p.pos) || !s.toQuat.equals(p.quat) || s.toScale !== p.scale;
       const cellChange = s.cell !== p.cell;
-      if (!moved && !cellChange) continue;
+      if (!moved && !cellChange && !(opts.instant && s.animating)) continue;
       const m = opts.motion?.(p.key, p, moved) ?? {};
       if (opts.instant) {
         s.pos.copy(p.pos);
@@ -394,10 +414,13 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     for (const [key, i] of [...this.byKey]) {
       if (!seen.has(key)) {
         this.byKey.delete(key);
-        this.release(i, opts.now, opts.instant);
+        this.release(i, opts.now, opts.instant, speed);
       }
     }
     this.dirty = true;
+    let end = opts.now;
+    for (const s of this.slots) if (s.animating) end = Math.max(end, s.t0 + s.dur);
+    return end - opts.now;
   }
 
   /** Send tiles (by key) to a destination, then let them vanish (e.g. tiles passed to another player). */
@@ -441,7 +464,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     return -1;
   }
 
-  private release(i: number, now: number, instant?: boolean): void {
+  private release(i: number, now: number, instant?: boolean, speed = 1): void {
     const s = this.slots[i]!;
     s.key = null;
     s.region = null;
@@ -460,7 +483,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     s.toQuat.copy(s.quat);
     s.toScale = s.scale;
     s.t0 = now;
-    s.dur = 650;
+    s.dur = 650 / speed;
     s.arc = 0;
     s.animating = true;
   }
@@ -469,6 +492,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
   update(now: number, dt: number): boolean {
     const refresh = this.dirty;
     let changed = refresh;
+    let cellChanged = false;
     let count = 0;
     this.dirty = false;
     const k = 1 - Math.exp(-dt / 70);
@@ -505,6 +529,10 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
       if (s.visible) count = i + 1;
       if (touch || refresh) {
         this.writeSlot(i);
+        if (this.cellAttr.getX(i) !== s.cell) {
+          this.cellAttr.setX(i, s.cell);
+          cellChanged = true;
+        }
         changed = true;
       }
     }
@@ -512,7 +540,7 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
       // Keep slot numbers stable for picking, but skip the unused tail of the buffers.
       this.mesh.count = this.contacts.count = count;
       this.mesh.instanceMatrix.needsUpdate = true;
-      this.cellAttr.needsUpdate = true;
+      if (cellChanged) this.cellAttr.needsUpdate = true;
     }
     return changed;
   }
@@ -527,22 +555,37 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
       this.m4.compose(this.tmpV, s.quat, this.tmpS.set(s.scale, s.scale, s.scale));
     }
     this.mesh.setMatrixAt(i, this.m4);
-    this.cellAttr.setX(i, s.cell);
   }
 
   // ───────────────────────────── highlights & picking ─────────────────────────────
 
   /** Set per-tile emissive tint and dimming. */
   paint(fn: (key: string, region: Region | null, id: number | null) => { tint?: [number, number, number]; dim?: number } | null): void {
-    for (let i = 0; i < this.slots.length; i++) {
+    // Compare at GPU precision so a steady decimal tint doesn't trigger a new upload.
+    const colors = this.tintAttr.array;
+    const dims = this.dimAttr.array;
+    let tintChanged = false;
+    let dimChanged = false;
+    for (let i = 0; i < this.mesh.count; i++) {
       const s = this.slots[i]!;
       const r = s.key ? fn(s.key, s.region, s.id) : null;
-      const t = r?.tint ?? [0, 0, 0];
-      this.tintAttr.setXYZ(i, t[0], t[1], t[2]);
-      this.dimAttr.setX(i, r?.dim ?? 0);
+      const t = r?.tint;
+      const red = t ? Math.fround(t[0]) : 0;
+      const green = t ? Math.fround(t[1]) : 0;
+      const blue = t ? Math.fround(t[2]) : 0;
+      const j = 3 * i;
+      if (colors[j] !== red || colors[j + 1] !== green || colors[j + 2] !== blue) {
+        this.tintAttr.setXYZ(i, red, green, blue);
+        tintChanged = true;
+      }
+      const dim = Math.fround(r?.dim ?? 0);
+      if (dims[i] !== dim) {
+        this.dimAttr.setX(i, dim);
+        dimChanged = true;
+      }
     }
-    this.tintAttr.needsUpdate = true;
-    this.dimAttr.needsUpdate = true;
+    if (tintChanged) this.tintAttr.needsUpdate = true;
+    if (dimChanged) this.dimAttr.needsUpdate = true;
   }
 
   setLift(key: string | null, amount: number): void {
@@ -554,16 +597,54 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
   }
 
   private raycaster = new Raycaster();
+  private tableRay = new Ray();
+  private tileRay = new Ray();
+  private pickMesh: Mesh;
+  private bevelHits: Intersection[] = [];
+
   pick(ndc: Vector2, camera: Camera, filter: (key: string, region: Region | null, faceUp: boolean) => boolean): string | null {
     this.raycaster.setFromCamera(ndc, camera);
-    const hits = this.raycaster.intersectObject(this.mesh, false);
-    for (const h of hits) {
-      const i = h.instanceId;
-      if (i === undefined) continue;
+    const { ray } = this.raycaster;
+    const { matrixWorld, instanceMatrix, geometry } = this.mesh;
+    this.tableRay.copy(ray).applyMatrix4(this.m4.copy(matrixWorld).invert());
+    const bounds = geometry.boundingBox!;
+    let nearest = Infinity;
+    let key: string | null = null;
+    for (let i = 0; i < this.mesh.count; i++) {
       const s = this.slots[i]!;
-      if (s.key && s.visible && !s.dying && filter(s.key, s.region, s.cell >= 0 && s.id !== null)) return s.key;
+      if (!s.key || !s.visible || s.dying) continue;
+      // Read the rendered center (including hover lift). Only nearby tiles need a local ray.
+      this.tmpV.fromArray(instanceMatrix.array, 16 * i + 12);
+      if (this.tableRay.distanceSqToPoint(this.tmpV) > TILE_RADIUS_SQ * s.scale * s.scale) continue;
+      if (!filter(s.key, s.region, s.cell >= 0 && s.id !== null)) continue;
+
+      this.mesh.getMatrixAt(i, this.m4);
+      this.pickMesh.matrixWorld.multiplyMatrices(matrixWorld, this.m4);
+      this.tileRay.copy(ray).applyMatrix4(this.m4.copy(this.pickMesh.matrixWorld).invert());
+      const p = this.tileRay.intersectBox(bounds, this.tmpV);
+      if (!p) continue;
+      // The box matches each flat face. At rounded edges, test the actual triangles
+      // so clicks in the gap between two corners still pass through.
+      const edges = Number(Math.abs(p.x) > TW / 2 - BEVEL)
+        + Number(Math.abs(p.y) > TH / 2 - BEVEL)
+        + Number(Math.abs(p.z) > TD / 2 - BEVEL);
+      let distance = p.applyMatrix4(this.pickMesh.matrixWorld).distanceTo(ray.origin);
+      const inside = bounds.containsPoint(this.tileRay.origin);
+      if (!inside && distance >= nearest) continue;
+      if (edges > 1 || inside) {
+        this.pickMesh.geometry = geometry;
+        this.pickMesh.material = this.mesh.material;
+        this.pickMesh.raycast(this.raycaster, this.bevelHits);
+        distance = Infinity;
+        for (const hit of this.bevelHits) distance = Math.min(distance, hit.distance);
+        this.bevelHits.length = 0;
+      }
+      if (distance < nearest) {
+        nearest = distance;
+        key = s.key;
+      }
     }
-    return null;
+    return key;
   }
 
   /** Tile id shown by a slot, if its face is known. */
@@ -572,6 +653,11 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     if (i === undefined) return null;
     const s = this.slots[i]!;
     return s.cell >= 0 ? s.id : null;
+  }
+
+  regionOf(key: string): Region | null {
+    const i = this.byKey.get(key);
+    return i === undefined ? null : this.slots[i]!.region;
   }
 
   /** Screen-space anchor of a tile (for tooltips). */

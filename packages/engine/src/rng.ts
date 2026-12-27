@@ -38,10 +38,10 @@ function hashSeed(str: string): RngState {
 export class Rng {
   private s: RngState;
 
-  constructor(seed: string | RngState) {
+  constructor(seed: string | RngState, warmup = 12) {
     this.s = typeof seed === 'string' ? hashSeed(seed) : { ...seed };
-    // warm up
-    for (let i = 0; i < 12; i++) this.nextU32();
+    // A snapshot is already at the next draw. Only a fresh seed needs mixing.
+    if (typeof seed === 'string') for (let i = 0; i < warmup; i++) this.nextU32();
   }
 
   get state(): RngState {

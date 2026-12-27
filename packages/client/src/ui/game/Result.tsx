@@ -1,3 +1,4 @@
+/** The hand, scoring breakdown and settlement at the end of play. */
 import { useEffect, useState } from 'preact/hooks';
 import { doraFromIndicator, getVariant, kindOf, type Transfer, type HandResult, type Meld, type PlayerView, type WinRecord } from '@mahjong/engine';
 import type { GameSession } from '../../state/session.ts';
@@ -5,6 +6,7 @@ import { seatName } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { go, returnTo, rulesPage, screen } from '../../state/app.ts';
 import { settings } from '../../state/settings.ts';
+import { callWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
 import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
 import { RichText, Tile } from '../Tile.tsx';
@@ -26,8 +28,9 @@ function stillIn(result: HandResult): string {
   return `The wall ran out with ${others} players still in${result.tenpai.length ? '' : none}.`;
 }
 
-function MeldTiles({ m, redFives, owner }: { m: Meld; redFives: boolean; owner: number }) {
-  const rel = m.from !== undefined ? (m.from - owner + 4) % 4 : -1;
+function MeldTiles({ m, redFives, owner, players }: { m: Meld; redFives: boolean; owner: number; players: number }) {
+  const offset = m.from !== undefined ? (m.from - owner + players) % players : -1;
+  const rel = offset === players - 1 ? 3 : offset;
   const tiles = m.tiles.slice().sort((a, b) => a - b);
   return (
     <span class="tiles">
@@ -44,30 +47,29 @@ function MeldTiles({ m, redFives, owner }: { m: Meld; redFives: boolean; owner: 
   );
 }
 
-function Indicator({ id, redFives }: { id: number; redFives: boolean }) {
+function Indicator({ id, redFives, kita }: { id: number; redFives: boolean; kita: boolean }) {
   return (
     <span class="tiles">
       <Tile id={id} size={22} redFives={redFives} />
       <span aria-label="indicates">→</span>
-      <Tile kind={doraFromIndicator(kindOf(id))} size={22} />
+      <Tile kind={doraFromIndicator(kindOf(id), kita)} size={22} />
     </span>
   );
 }
 
-function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
+function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view: PlayerView }) {
   const split = scoredSplit(w);
   const concealed = w.hand.filter((t) => t !== w.tile).sort((a, b) => kindOf(a) - kindOf(b) || a - b);
   return (
     <div class="result-hand">
-      <span class="tiles" aria-label={split ? 'The winning hand, in the sets it was scored as' : 'The winning hand'}>
+      <span class={`tiles${split ? ' grouped' : ''}`} aria-label={split ? 'The winning hand, in the sets it was scored as' : 'The winning hand'}>
         {split ? (
           split.map((g, i) => (
-            <>
-              {i > 0 ? <span class="gap set" /> : null}
+            <span class="tiles" key={i}>
               {g.map((t) => (
                 <Tile key={t.id} id={t.id} redFives={redFives} hl={t.win} />
               ))}
-            </>
+            </span>
           ))
         ) : (
           <>
@@ -79,18 +81,14 @@ function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
           </>
         )}
         {w.melds.map((m, i) => (
-          <>
-            <span class="gap" />
-            <MeldTiles key={i} m={m} redFives={redFives} owner={w.seat} />
-          </>
+          <MeldTiles players={view.players.length} key={i} m={m} redFives={redFives} owner={w.seat} />
         ))}
         {w.flowers.length ? (
-          <>
-            <span class="gap" />
+          <span class="tiles">
             {w.flowers.map((t) => (
               <Tile key={t} id={t} size={26} />
             ))}
-          </>
+          </span>
         ) : null}
       </span>
       {w.doraIndicators.length ? (
@@ -98,7 +96,7 @@ function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
           {[w.doraIndicators, w.uraIndicators].map((ids, i) => ids.length > 0 && (
             <span class="tiles" key={i}>
               {i === 0 ? 'Indicator → Dora' : 'Hidden → Ura dora'}
-              {ids.map((id) => <Indicator key={id} id={id} redFives={redFives} />)}
+              {ids.map((id) => <Indicator kita={view.players.length === 3} key={id} id={id} redFives={redFives} />)}
             </span>
           ))}
         </div>
@@ -108,6 +106,8 @@ function WinHand({ w, redFives }: { w: WinRecord; redFives: boolean }) {
 }
 
 function itemValue(value: number, unit: string, limit?: boolean): string {
+  if (value === 1 && unit === 'units') return '1 unit';
+  if (value === 1 && unit === 'doubles') return '1 double';
   if (unit === '×') return value > 1 ? `Yakuman ×${value}` : 'Yakuman';
   if (unit === 'flowers' && value === 1) return '1 flower';
   if (limit && unit === 'pts') return 'Limit';
@@ -117,18 +117,20 @@ function itemValue(value: number, unit: string, limit?: boolean): string {
 
 const reasons: Record<string, string> = {
   tsumo: 'Self-draw', ron: 'Discard', 'self-drawn': 'Self-draw', discard: 'Discard', share: 'Shared payment',
-  pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
+  base: 'Base payment', pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
   'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
-  'not ready': 'Not ready', 'kong refund': 'Kong refund',
+  'not ready': 'Not ready', 'kong refund': 'Kong refund', kong: 'Kong', 'robbed kong': 'Robbed kong',
+  'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
 };
 
-function Transfers({ s, transfers, draw }: { s: GameSession; transfers: Transfer[]; draw?: boolean }) {
+function Transfers({ s, transfers, showRecipient, robbery }: { s: GameSession; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
   const name = (seat: Transfer['from']) => seat === 'pot' ? 'Table' : seatName(s, seat);
+  const reason = (t: Transfer) => robbery && (t.reason === 'ron' || t.reason === 'discard') ? robbery : reasons[t.reason] ?? t.reason;
   return (
     <ul class="score-lines">
       {transfers.map((t, i) => (
         <li key={i}>
-          <span>{name(t.from)}{draw && ` → ${name(t.to)}`} <small>{reasons[t.reason] ?? t.reason}</small></span>
+          <span>{name(t.from)}{showRecipient && ` → ${name(t.to)}`} <small>{reason(t)}</small></span>
           <b class="num">{points(t.amount)}</b>
         </li>
       ))}
@@ -141,7 +143,11 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
   const redFives = v.coreRules(view.config.opts).redFives;
   const [expanded, setExpanded] = useState(!!s.tutorial || settings.value.coach);
   const gained = w.transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
-  const how = w.tsumo ? 'Self-drawn' : w.from === view.seat ? 'On your discard' : `On ${seatName(s, w.from!)}’s discard`;
+  const scores = w.evaluation.extra?.scores;
+  const differences = w.transfers.filter(t => t.to !== w.seat);
+  const kong = callWord(view.variant, 'kan').toLowerCase();
+  const owner = w.from === view.seat ? 'your' : w.from !== null ? `${seatName(s, w.from)}’s` : '';
+  const how = w.tsumo ? 'Self-drawn' : w.robbedKita ? `On ${owner} North extraction` : w.robbedKong ? `Robbed ${owner} ${kong}` : `On ${owner} discard`;
   const fu = w.evaluation.summary['fu'];
   const han = w.evaluation.summary['han'];
   return (
@@ -152,7 +158,7 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
           <h2>{seatName(s, w.seat) === 'You' ? 'You win' : `${seatName(s, w.seat)} wins`}</h2>
           <p>
             {how}
-            {view.variant === 'riichi' && han !== undefined && fu !== undefined && !w.evaluation.title.includes('han') ? ` · ${han} han ${fu} fu` : ''}
+            {getVariant(view.variant).coreRules(view.config.opts).riichi && han !== undefined && fu !== undefined && !w.evaluation.title.includes('han') ? ` · ${han} han ${fu} fu` : ''}
           </p>
         </div>
         <div class="value">
@@ -162,7 +168,7 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
           <small>{w.evaluation.title}</small>
         </div>
       </div>
-      <WinHand w={w} redFives={redFives} />
+      <WinHand view={view} w={w} redFives={redFives} />
       <div class="score-guide">
         <button class="score-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <span>How this hand scored</span>
@@ -180,7 +186,9 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
                 </li>
               );
             })}
-            {!w.evaluation.items.length && (
+            {!w.evaluation.items.length && w.evaluation.summary.tai !== undefined ? (
+              <li><span>Base payment only</span><b class="num">0 tai</b></li>
+            ) : !w.evaluation.items.length && (
               <li>
                 <span>Plain hand <small>雞糊</small></span>
                 <b class="num">0 faan</b>
@@ -192,8 +200,13 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
             <div class="score-math">
               {explainWin(view, w).map((line) => <p key={line}>{line}</p>)}
               <h3>{w.seat === view.seat ? 'Payments to you' : `Payments to ${seatName(s, w.seat)}`}</h3>
-              <Transfers s={s} transfers={w.transfers} />
+              <Transfers s={s} transfers={w.transfers.filter(t => t.to === w.seat)} robbery={w.robbedKong ? `Robbed ${kong}` : undefined} />
               <div class="score-sum">Total received <b class="num">+{points(gained)}</b></div>
+              {Array.isArray(scores) && <>
+                <h3>Other hands</h3>
+                <p>{view.players.filter(p => p.seat !== w.seat).map(p => `${seatName(s, p.seat)} ${points(scores[p.seat])}`).join(' · ')}</p>
+                {!!differences.length && <Transfers s={s} transfers={differences} showRecipient />}
+              </>}
             </div>
           )}
         </div>
@@ -307,13 +320,13 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
               <p>
                 {result.kind === 'abortive'
                   ? ABORT_TEXT[result.abortive ?? ''] ?? 'The hand ends without a winner.'
-                  : view.variant === 'hk' || view.variant === 'shanghai'
-                    ? 'The wall ran out with no winner. No points change hands.'
+                  : !result.wins.length && !result.tenpai.length && !result.transfers.length
+                    ? 'The wall ran out without a winner. There is no draw payment.'
                   : result.wins.length
                     ? stillIn(result)
                   : result.tenpai.length
                     ? `The wall ran out with no winner. Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
-                    : 'The wall ran out with no winner, and nobody was ready.'}
+                    : 'The wall ran out without a winner.'}
               </p>
             </div>
           </div>
@@ -325,18 +338,24 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
             ))}
           </ul>
         ) : null}
+        {result?.kongPayments && (
+          <div class="score-math">
+            <h3>Kong payments</h3>
+            <p>Paid during play and included in the hand totals below.</p>
+            <Transfers s={s} transfers={result.kongPayments} showRecipient />
+          </div>
+        )}
         {result && result.transfers.length > 0 && (
           <div class="score-math">
             <h3>Draw payments</h3>
             {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
-            <Transfers s={s} transfers={result.transfers} draw />
+            <Transfers s={s} transfers={result.transfers} showRecipient />
           </div>
         )}
         {result && (
           <div class="hand-net">
             <h3>Scores after the hand</h3>
-            {view.variant === 'riichi' && view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs 1,000 points. The hand totals below include that cost.</p>}
-            {view.variant === 'sichuan' && <p>Net changes include every win, kong payment and penalty this hand.</p>}
+            {view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs 1,000 points. The hand totals below include that cost.</p>}
             <Payments s={s} view={view} result={result} />
           </div>
         )}
@@ -365,7 +384,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
 export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view: PlayerView; onLeave: () => void; onRematch?: () => void }) {
   const st = view.standings;
   if (!st || view.phase !== 'gameEnd') return null;
-  const scored = view.variant === 'riichi';
+  const rules = getVariant(view.variant).coreRules(view.config.opts);
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Final standings">
       <div class="result plaque">
@@ -388,7 +407,8 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
                 <b>{seatName(s, x.seat)}</b>
                 <span class="final num">
                   {x.points.toLocaleString('en-US')}
-                  {scored ? <small>{x.score > 0 ? `+${x.score.toFixed(1)}` : x.score.toFixed(1)} after uma</small> : null}
+                  {rules.riichi ? <small>{x.score > 0 ? `+${x.score.toFixed(1)}` : x.score.toFixed(1)} after uma</small> : null}
+                  {rules.placementPoints && <small>{x.score.toLocaleString('en-US', { maximumFractionDigits: 2 })} table {x.score === 1 ? 'point' : 'points'}</small>}
                 </span>
               </div>
             ))}

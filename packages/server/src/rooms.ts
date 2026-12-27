@@ -51,7 +51,7 @@
  * Empty rooms are deleted shortly after the last member leaves.
  */
 import { persona as personaById } from '@mahjong/ai';
-import type { RulesetConfig, Seat } from '@mahjong/engine';
+import { seatCount, type RulesetConfig, type Seat } from '@mahjong/engine';
 import {
   DEFAULT_PACING,
   MatchHost,
@@ -178,7 +178,7 @@ export class Session {
 
 export class Room {
   phase: Phase = 'lobby';
-  readonly seats: RoomSeat[] = [{ kind: 'open' }, { kind: 'open' }, { kind: 'open' }, { kind: 'open' }];
+  readonly seats: RoomSeat[];
   /** Everyone in the room, seated or not, in join order. */
   readonly members = new Set<Session>();
   host: Session | null = null;
@@ -190,7 +190,24 @@ export class Room {
     readonly code: string,
     public config: RulesetConfig,
     public timing: TimingConfig,
-  ) {}
+  ) {
+    this.seats = Array.from({ length: seatCount(config) }, () => ({ kind: 'open' }));
+  }
+
+  /** Keep all humans seated when shrinking a room, including a host sitting at North. */
+  resize(count: number): void {
+    while (this.seats.length < count) this.seats.push({ kind: 'open' });
+    if (this.seats.length === count) return;
+    const seats = this.seats.slice(0, count);
+    for (const seat of this.seats.slice(count)) {
+      if (seat.kind !== 'human') continue;
+      let vacancy = seats.findIndex(s => s.kind === 'open');
+      if (vacancy < 0) vacancy = seats.findIndex(s => s.kind === 'bot');
+      if (vacancy < 0) fail('too_many_players', 'Please open a seat before switching to three-player rules.');
+      seats[vacancy] = seat;
+    }
+    this.seats.splice(0, this.seats.length, ...seats);
+  }
 
   seatOf(s: Session): number {
     return this.seats.findIndex((x) => x.kind === 'human' && x.session === s);
@@ -508,7 +525,9 @@ export class Lobby {
   private setConfig(s: Session, config: RulesetConfig, timing: TimingConfig | undefined): void {
     const room = this.requireHost(s);
     this.requireLobby(room);
-    room.config = sanitizeConfig(config) ?? fail('bad_config', `unknown variant ${String(config.variant)}`);
+    const next = sanitizeConfig(config) ?? fail('bad_config', `unknown variant ${String(config.variant)}`);
+    room.resize(seatCount(next));
+    room.config = next;
     if (timing) room.timing = { ...timing };
     for (const x of room.seats) if (x.kind === 'human') x.ready = false;
     this.broadcastRoom(room);
@@ -517,6 +536,7 @@ export class Lobby {
   private setSeat(s: Session, seat: Seat, kind: 'bot' | 'open', persona: string | undefined): void {
     const room = this.requireHost(s);
     this.requireLobby(room);
+    if (!room.seats[seat]) fail('seat_taken', 'there is no such seat at this table');
     if (kind === 'bot') {
       if (persona !== undefined && !isPersona(persona)) return fail('bad_persona', `unknown persona ${persona}`);
       const others = room.seats.flatMap((x, i) => (x.kind === 'bot' && i !== seat ? [x.persona] : []));

@@ -8,12 +8,12 @@
  * non-ready players refund kong income (退税).
  */
 import type { GameState } from '../core/state.ts';
-import type { CoreRules, HandResult, Meld, OptionDef, OptionValue, ScoreItem, Seat, Transfer, WinEvaluation } from '../core/types.ts';
+import type { CoreRules, HandResult, Meld, OptionDef, OptionValue, ScoreItem, Seat, Transfer, WinEvaluation, WinRecord } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { waitsOf } from '../hand/waits.ts';
-import { countIds, kindOf, suitOf, type TileId } from '../tiles.ts';
+import { countIds, isTerminal, kindOf, suitOf, type TileId } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
-import { countAll, isSetLike, item, readings, suitProfile, withGroups, type Reading } from './shared.ts';
+import { countAll, isSetLike, item, readings, setHasTerminal, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface SichuanOpts {
   hands: number;
@@ -21,6 +21,7 @@ interface SichuanOpts {
   selfDraw: 'base' | 'fan';
   exchangeThree: boolean;
   callTransfer: boolean;
+  extraPatterns: boolean;
   startingPoints: number;
 }
 
@@ -46,17 +47,20 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
   const rs = readings(ctx, game.rules.forms);
   if (!rs.length) return null;
   const op = o(game);
+  const counts = countAll(ctx);
+  const prof = suitProfile(counts);
+  const gen = counts.filter((n) => n === 4).length;
+  const extra = op.extraPatterns !== false;
+  let bestRaw = -1;
   let best: Fan | null = null;
   for (const r of rs) {
     const items: ScoreItem[] = [];
     const add = (key: string, name: string, native: string, v: number) => items.push(item(key, name, native, v, U));
-    const counts = countAll(ctx);
-    const prof = suitProfile(counts);
     let limit = false;
-    if (situational && ctx.tenhou) {
+    if (extra && situational && ctx.tenhou) {
       items.push(item('heavenly', 'Heavenly Hand', '天胡', op.cap, U, true));
       limit = true;
-    } else if (situational && ctx.chiihou) {
+    } else if (extra && situational && ctx.chiihou) {
       items.push(item('earthly', 'Earthly Hand', '地胡', op.cap, U, true));
       limit = true;
     } else {
@@ -65,14 +69,12 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
         const sets = r.sets;
         const allSets = sets.every(isSetLike);
         const is258 = (k: number) => [1, 4, 7].includes(k % 9);
-        if (allSets && sets.every((s) => is258(s.kind)) && is258(r.pair)) add('jiang_dui', 'All 2-5-8 Pungs', '将对', 3);
+        if (extra && allSets && sets.every((s) => is258(s.kind)) && is258(r.pair)) add('jiang_dui', 'All 2-5-8 Pungs', '将对', 3);
         else if (allSets) add('all_pungs', 'All Pungs', '对对胡', 1);
-        const hasYao = (s: (typeof sets)[number]) => (s.type === 'run' ? s.kind % 9 === 0 || s.kind % 9 === 6 : s.kind % 9 === 0 || s.kind % 9 === 8);
-        if (sets.every(hasYao) && (r.pair % 9 === 0 || r.pair % 9 === 8)) add('outside', 'Terminals in Every Set', '全带幺', 2);
+        if (extra && sets.every(setHasTerminal) && isTerminal(r.pair)) add('outside', 'Terminals in Every Set', '全带幺', 2);
         if (ctx.melds.length === 4) add('golden_hook', 'Golden Hook', '金钩钓', 1);
       }
       if (prof.pure) add('pure_suit', 'Pure One Suit', '清一色', 2);
-      const gen = counts.filter((n) => n === 4).length;
       if (gen) add('gen', 'Root (four of a kind)', '根', gen);
       if (situational) {
         if (ctx.rinshan) add('kong_bloom', 'Bloom on the Kong', '杠上开花', 1);
@@ -85,8 +87,10 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
       if (!items.length) add('basic', 'Basic Win', '平胡', 0);
     }
     const raw = items.reduce((a, b) => a + b.value, 0);
-    const fan = Math.min(op.cap, raw);
-    if (!best || fan > best.fan) best = { items, fan, limit, reading: r };
+    if (raw > bestRaw) {
+      bestRaw = raw;
+      best = { items, fan: Math.min(op.cap, raw), limit, reading: r };
+    }
   }
   return best;
 }
@@ -94,22 +98,25 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
 const valueOf = (fan: number) => 2 ** fan * STAKE;
 
 function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
+  // Standalone scoring can be asked about a hand that could never have arisen in the game.
+  if (ctx.melds.some((m) => m.type === 'chi' || m.tiles.some((t) => t >= 108)) || ctx.concealed.some((t) => t >= 108)) return null;
   const f = fanOf(game, ctx, true);
   if (!f) return null;
   const op = o(game);
   const missing = holdsMissing(ctx.concealed, ctx.melds, ctx.missingSuit);
+  const allSuits = ctx.missingSuit === null && suitProfile(countAll(ctx)).suits.size === 3;
   const v = valueOf(f.fan);
   const title = f.fan >= op.cap ? 'Capped' : f.fan === 0 ? 'Basic Win' : `${f.fan} Fan`;
   return {
-    valid: !missing,
-    ...(missing ? { invalidReason: 'Still holding tiles of the missing suit' } : {}),
+    valid: !missing && !allSuits,
+    ...(missing ? { invalidReason: 'Still holding tiles of the missing suit' } : allSuits ? { invalidReason: 'Needs at most two suits' } : {}),
     items: f.items,
     ...withGroups(ctx, f.reading),
     summary: { fan: f.fan },
     title,
     grade: f.limit ? 3 : f.fan >= op.cap ? 2 : f.fan >= 2 ? 1 : 0,
     basePoints: v,
-    value: ctx.tsumo ? (v + (op.selfDraw === 'base' ? STAKE : 0)) * 3 : v,
+    value: ctx.tsumo ? (v + (op.selfDraw === 'base' ? STAKE : 0)) * (3 - ctx.priorWins) : v,
   };
 }
 
@@ -225,18 +232,22 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
     for (const t of income) transfers.push({ from: s, to: t.from as Seat, amount: t.amount, reason: 'kong refund' });
   }
   if (ready.size) for (const s of ready.keys()) notes.push({ seat: s, text: 'Ready' });
-  return { transfers, notes, tenpai: [...ready.keys()], reveal: active, dealerRepeats: false };
+  return { transfers, notes, tenpai: [...ready.keys()], reveal: active, dealerRepeats: dealerRepeats(game) };
 }
+
+/** The first win sets the deal, even if other players go on to exhaust the wall. */
+function nextDealer(dealer: Seat, wins: WinRecord[]): Seat {
+  const [first, second] = wins;
+  if (!first) return dealer;
+  if (second && first.from !== null && first.from === second.from && first.tile === second.tile) return first.from;
+  return first.seat;
+}
+
+const dealerRepeats = (game: GameState) => nextDealer(game.dealer, game.hand!.wins) === game.dealer;
 
 function advance(game: GameState, result: HandResult): { over: boolean } {
   const op = o(game);
-  const wins = result.wins;
-  if (wins.length) {
-    const a = wins[0]!;
-    const b = wins[1];
-    const multi = b && !a.tsumo && !b.tsumo && a.from === b.from && a.tile === b.tile;
-    game.dealer = multi ? a.from! : a.seat;
-  }
+  game.dealer = nextDealer(game.dealer, result.wins);
   game.handNumber++;
   return { over: game.handsPlayed + 1 >= op.hands };
 }
@@ -255,6 +266,13 @@ const optionDefs: OptionDef[] = [
     ],
   },
   { key: 'exchangeThree', label: 'Exchange three tiles (换三张)', type: 'bool', default: true },
+  {
+    key: 'extraPatterns',
+    label: 'Extra hand patterns',
+    description: 'Score All 2-5-8 Pungs, Terminals in Every Set, Heavenly Hand and Earthly Hand.',
+    type: 'bool',
+    default: true,
+  },
   { key: 'callTransfer', label: 'Kong income transfers on a kong-cannon (呼叫转移)', type: 'bool', default: true },
   { key: 'startingPoints', label: 'Starting points', type: 'select', default: 1000, choices: [500, 1000, 2000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
@@ -272,6 +290,7 @@ export const sichuan: Variant = {
     { id: 'standard', name: 'Standard', description: '8 hands, exchange three, 4-fan cap.', opts: {} },
     { id: 'long', name: 'Long session', description: '16 hands.', opts: { hands: 16 } },
     { id: 'classic', name: 'No exchange', description: 'Missing suit only, no tile passing.', opts: { exchangeThree: false } },
+    { id: 'simple', name: 'Three fan', description: 'No exchange or extra hand patterns. Each win is capped at 3 fan.', opts: { cap: 3, exchangeThree: false, extraPatterns: false } },
   ],
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as SichuanOpts;
@@ -305,6 +324,7 @@ export const sichuan: Variant = {
   evaluate,
   winTransfers,
   exhaustiveDraw,
+  dealerRepeatsAfterWin: dealerRepeats,
   kanTransfers,
   advance,
   standings: simpleStandings,
