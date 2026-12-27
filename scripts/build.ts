@@ -36,3 +36,16 @@ const rows = result.outputs
   .sort((a, b) => b.kb - a.kb);
 for (const r of rows) console.log(`  ${r.kb.toFixed(1).padStart(8)} KB  ${r.path}`);
 console.log(`\nBuilt ${rows.length} files (${(total / 1024 / 1024).toFixed(2)} MB) into dist/ in ${Math.round(performance.now() - started)} ms.`);
+
+// Keep the original copyright notices with redistributed code and embedded fonts.
+const notices = [
+  ['Mahjong', 'LICENSE'],
+  ['Alegreya Sans', 'assets/fonts/AlegreyaSans-OFL.txt'],
+  ['Kaisei Decol', 'assets/fonts/KaiseiDecol-OFL.txt'],
+  ['Preact', 'packages/client/node_modules/preact/LICENSE'],
+  ['Preact Signals and Signals Core', 'packages/client/node_modules/@preact/signals/LICENSE'],
+  ['Three.js', 'packages/client/node_modules/three/LICENSE'],
+  ['QR', 'packages/client/node_modules/qr/LICENSE-MIT'],
+] as const;
+const licenses = await Promise.all(notices.map(async ([name, path]) => name + '\n\n' + (await Bun.file(resolve(root, path)).text()).trim()));
+await Bun.write(resolve(outdir, 'licenses.txt'), licenses.join('\n\n') + '\n');

@@ -123,3 +123,9 @@ Rules were checked against these references. Where traditions disagree, the rule
 - **Artwork** (title key art, backdrop, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
 - **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
 - **Sound**, the rain outside included, is synthesized at runtime with WebAudio. There are no audio files.
+
+## Deployment and license
+
+The [Pages workflow](.github/workflows/pages.yml) builds the static client on pushes to `main`. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys.
+
+Mahjong is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The fonts and derived glyphs use the SIL Open Font License ([Kaisei Decol](assets/fonts/KaiseiDecol-OFL.txt), [Alegreya Sans](assets/fonts/AlegreyaSans-OFL.txt)). The static build includes these notices in `licenses.txt`.
