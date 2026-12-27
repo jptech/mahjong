@@ -58,7 +58,7 @@ export function isValidCode(code: string): boolean {
 
 /** Unguessable session token (192 bits, base64url). */
 export function newToken(): string {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
+  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_');
 }
 
 // Control characters, zero-width and bidi-override characters (used for spoofing).

@@ -1,13 +1,13 @@
 /**
- * Online play: one WebSocket to the server, with automatic reconnection (exponential backoff,
- * session token kept in localStorage). Exposes lobby state as signals and the running match as a
- * MatchTransport.
+ * Shared lobby and match client. WebSockets can reconnect automatically, while a lost
+ * nearby connection needs a new pairing before it can reclaim a seat.
  */
 import { signal } from '@preact/signals';
 import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
 import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type RoomInfo, type ServerMessage, type TimingConfig } from '@mahjong/protocol';
 import type { MatchTransport } from './transport.ts';
 import { KEYS } from '../state/storage.ts';
+import { NearbyGuest, NearbyHost, type Nearby } from './nearby.ts';
 
 const TOKEN_KEY = KEYS.token;
 const ROOM_KEY = KEYS.room;
@@ -77,6 +77,7 @@ export class OnlineClient {
   private ws: WebSocket | null = null;
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private gameListeners = new Set<(u: GameUpdate) => void>();
   private lastGame: GameUpdate | null = null;
@@ -87,10 +88,39 @@ export class OnlineClient {
 
   constructor(
     private profile: { name: string; avatar: string },
-    private url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+    readonly nearby?: Nearby,
   ) {
-    this.connect();
+    if (nearby) {
+      this.joinTimer = setTimeout(() => {
+        this.error.value = 'The table did not respond. Ask the host for a new invite.';
+        this.close();
+      }, 15000);
+      nearby.receive = raw => this.receive(raw);
+      nearby.disconnected = () => {
+        if (this.closedByUser) return;
+        this.error.value = this.state.value === 'outdated' ? 'Different game versions. Reload the game on both devices.'
+          : this.state.value === 'replaced' ? 'Your seat is open in another tab.'
+          : 'Table disconnected. If the host is still playing, pair again in this tab to return to your seat.';
+        this.close();
+      };
+      this.hello(nearby instanceof NearbyGuest ? nearby.token : undefined);
+    } else this.connect();
     document.addEventListener('visibilitychange', this.onVisible);
+  }
+
+  private hello(token?: string): void {
+    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) });
+  }
+
+  private receive(raw: string): void {
+    if (this.closedByUser) return;
+    let m: ServerMessage;
+    try {
+      m = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (m && typeof m.t === 'string') this.handle(m);
   }
 
   private onVisible = () => {
@@ -107,25 +137,14 @@ export class OnlineClient {
     this.greeted = false;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     } catch {
       this.scheduleReconnect();
       return;
     }
     this.ws = ws;
-    ws.onopen = () => {
-      const token = localStorage.getItem(TOKEN_KEY) ?? undefined;
-      ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) } satisfies ClientMessage));
-    };
-    ws.onmessage = (ev) => {
-      let m: ServerMessage;
-      try {
-        m = JSON.parse(String(ev.data)) as ServerMessage;
-      } catch {
-        return;
-      }
-      this.handle(m);
-    };
+    ws.onopen = () => this.hello(localStorage.getItem(TOKEN_KEY) ?? undefined);
+    ws.onmessage = ev => this.receive(String(ev.data));
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
@@ -156,7 +175,8 @@ export class OnlineClient {
   private handle(m: ServerMessage): void {
     switch (m.t) {
       case 'welcome':
-        localStorage.setItem(TOKEN_KEY, m.token);
+        if (!this.nearby) localStorage.setItem(TOKEN_KEY, m.token);
+        if (this.nearby instanceof NearbyGuest) this.nearby.remember(m);
         this.name.value = m.name;
         this.greeted = true;
         this.retry = 0;
@@ -166,10 +186,15 @@ export class OnlineClient {
         this.pingTimer = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 15000);
         break;
       case 'room':
+        if (m.room && this.joinTimer) clearTimeout(this.joinTimer);
         this.room.value = m.room;
         if (!m.room) this.lastGame = null;
-        if (m.room) rememberRoom(m.room.code);
-        else forgetRoom();
+        if (!this.nearby) {
+          if (m.room) rememberRoom(m.room.code);
+          else forgetRoom();
+        } else if (!m.room && this.nearby instanceof NearbyGuest) {
+          this.joinRoom(this.nearby.details.code);
+        }
         break;
       case 'game':
         this.lastGame = m.update;
@@ -182,8 +207,13 @@ export class OnlineClient {
         this.latency.value = Math.round(performance.now() - m.at);
         break;
       case 'error':
+        if (m.code === 'bad_protocol') this.state.value = 'outdated';
         if (m.code === 'session_replaced') this.state.value = 'replaced';
         this.error.value = ERROR_TEXT[m.code] ?? m.message;
+        if (this.nearby && !this.room.value) {
+          this.close();
+          return;
+        }
         setTimeout(() => {
           if (this.error.value === (ERROR_TEXT[m.code] ?? m.message)) this.error.value = null;
         }, 5000);
@@ -192,6 +222,8 @@ export class OnlineClient {
   }
 
   send(m: ClientMessage): void {
+    if (this.closedByUser) return;
+    if (this.nearby && (this.greeted || m.t === 'hello')) return this.nearby.send(m);
     if (this.ws && this.ws.readyState === WebSocket.OPEN && (this.greeted || m.t === 'hello' || m.t === 'ping')) this.ws.send(JSON.stringify(m));
     else if (m.t !== 'ping') this.outbox.push(m);
   }
@@ -202,12 +234,15 @@ export class OnlineClient {
   joinRoom(code: string): void {
     this.send({ t: 'joinRoom', code: code.trim() });
   }
-  leaveRoom(): void {
+  leaveRoom(): boolean {
+    if (this.nearby instanceof NearbyHost && !confirm('End this table for everyone? The game cannot be resumed.')) return false;
     this.send({ t: 'leaveRoom' });
     // drop the room locally at once, so nothing routes back to a table we are leaving
     this.room.value = null;
     this.lastGame = null;
-    forgetRoom();
+    if (this.nearby) this.close();
+    else forgetRoom();
+    return true;
   }
 
   /** The running match as a transport (valid while the room is playing). */
@@ -233,11 +268,18 @@ export class OnlineClient {
   }
 
   close(): void {
+    if (this.closedByUser) return;
     this.closedByUser = true;
     document.removeEventListener('visibilitychange', this.onVisible);
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.joinTimer) clearTimeout(this.joinTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.ws?.close(1000);
+    this.nearby?.close();
+    if (this.nearby) {
+      this.room.value = null;
+      this.lastGame = null;
+    }
     this.state.value = 'closed';
   }
 }

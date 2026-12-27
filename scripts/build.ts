@@ -1,9 +1,7 @@
 /**
  * Static production build of the browser client: `bun run build` → dist/.
  *
- * The output plays fully offline against the house from any static host. Online play needs the
- * game server (`bun run start`), which serves this same client itself, bundled on the fly, so
- * dist/ is only for static hosting.
+ * Static hosts support solo and nearby tables. The Bun server also enables WebSocket rooms.
  */
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -18,9 +16,9 @@ const result = await Bun.build({
   entrypoints: [resolve(root, 'packages/client/index.html')],
   outdir,
   minify: true,
-  sourcemap: 'linked',
+  sourcemap: 'none',
   target: 'browser',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { __STATIC_BUILD__: 'true', 'process.env.NODE_ENV': '"production"' },
 });
 
 if (!result.success) {
@@ -37,4 +35,4 @@ const rows = result.outputs
   .filter((r) => !r.path.endsWith('.map'))
   .sort((a, b) => b.kb - a.kb);
 for (const r of rows) console.log(`  ${r.kb.toFixed(1).padStart(8)} KB  ${r.path}`);
-console.log(`\nBuilt ${rows.length} files (${(total / 1024 / 1024).toFixed(2)} MB with source maps) into dist/ in ${Math.round(performance.now() - started)} ms.`);
+console.log(`\nBuilt ${rows.length} files (${(total / 1024 / 1024).toFixed(2)} MB) into dist/ in ${Math.round(performance.now() - started)} ms.`);

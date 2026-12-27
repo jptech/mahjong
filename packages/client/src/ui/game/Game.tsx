@@ -6,6 +6,7 @@ import { persona } from '@mahjong/ai';
 import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
+import { NearbyHost } from '../../net/nearby.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
@@ -110,7 +111,7 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
     }
     const isOnline = s.transport.kind === 'online';
     // leave the room first, so the lobby does not route us straight back to this table
-    if (isOnline) online.value?.leaveRoom();
+    if (isOnline && online.value && !online.value.leaveRoom()) return;
     s.close();
     session.value = null;
     go(isOnline ? 'online' : 'title');
@@ -138,6 +139,9 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
       >
         Rules of {view ? getVariant(view.variant).name : 'this game'}
       </button>
+      {s.transport.kind === 'online' && online.value?.nearby instanceof NearbyHost && (
+        <button class="btn quiet" role="menuitem" onClick={() => go('online')}>Reconnect a player</button>
+      )}
       <button class="btn quiet" role="menuitem" onClick={leave}>
         {s.tutorial ? 'Leave the lesson' : s.transport.kind === 'online' ? 'Leave the table' : 'Save and leave'}
       </button>

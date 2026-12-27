@@ -1,13 +1,15 @@
 /** Online rooms, seats, chat and the transition from a lobby to a live match. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { effect } from '@preact/signals';
-import { defaultsOf, getVariant, WIND_KANJI, type RulesetConfig, type VariantId } from '@mahjong/engine';
+import { effect, signal } from '@preact/signals';
+import { defaultsOf, getVariant, VARIANT_LIST, WIND_KANJI, type RulesetConfig, type VariantId } from '@mahjong/engine';
 import { PERSONAS, persona } from '@mahjong/ai';
 import { DEFAULT_TIMING, UNTIMED, type RoomInfo } from '@mahjong/protocol';
 import { BACKDROP, portrait } from './art.ts';
 import { go, online, screen, session } from '../state/app.ts';
 import { settings, updateSettings } from '../state/settings.ts';
 import { OnlineClient, rememberedRoom } from '../net/online.ts';
+import { NearbyHost, serverEnabled, type Nearby } from '../net/nearby.ts';
+import { Pairing } from './Pairing.tsx';
 import { GameSession, type SeatDisplay } from '../state/session.ts';
 import { RulesetEditor, VariantList } from './Setup.tsx';
 import { KEYS } from '../state/storage.ts';
@@ -23,15 +25,23 @@ function seatsOf(room: RoomInfo): SeatDisplay[] {
   }));
 }
 
-let wired = false;
+let unwire: (() => void) | undefined;
 function wire(client: OnlineClient) {
-  if (wired) return;
-  wired = true;
+  unwire?.();
   // enter the table when a match starts; keep seat names fresh
-  effect(() => {
+  unwire = effect(() => {
+    if (online.value !== client) return;
     const room = client.room.value;
     const s = session.value;
-    if (room?.phase === 'playing' && !s && online.value === client) {
+    if (client.nearby && client.state.value === 'closed') {
+      if (s?.transport.kind === 'online') {
+        s.close();
+        session.value = null;
+        go('online');
+      }
+      return;
+    }
+    if (room?.phase === 'playing' && !s) {
       session.value = new GameSession(client.match(), seatsOf(room));
       go('game');
     } else if (room && s && s.transport.kind === 'online') {
@@ -43,15 +53,15 @@ function wire(client: OnlineClient) {
 
 /** On load: if this browser was at a table, reconnect; the server puts us back in our seat. */
 export function resumeOnline(): void {
-  if (!rememberedRoom()) return;
+  if (!serverEnabled || !rememberedRoom()) return;
   const c = connect();
   // nothing came back (the seat expired or the room closed): forget it quietly
   setTimeout(() => {
-    if (!c.room.value) rememberedRoomExpired();
+    if (online.value === c && !c.room.value) rememberedRoomExpired();
   }, 8000);
   effect(() => {
     const room = c.room.value;
-    if (room && room.phase !== 'playing' && screen.value === 'title') go('online');
+    if (online.value === c && room && room.phase !== 'playing' && screen.value === 'title') go('online');
   });
 }
 
@@ -63,13 +73,10 @@ function rememberedRoomExpired() {
   }
 }
 
-function connect(): OnlineClient {
-  let c = online.value;
-  if (!c || c.state.value === 'closed') {
-    c = new OnlineClient({ name: settings.value.name || 'Player', avatar: settings.value.avatar });
-    online.value = c;
-    wired = false;
-  }
+function connect(nearby?: Nearby): OnlineClient {
+  online.value?.close();
+  const c = new OnlineClient({ name: settings.value.name || 'Player', avatar: settings.value.avatar }, nearby);
+  online.value = c;
   wire(c);
   return c;
 }
@@ -188,33 +195,38 @@ function Chat({ c }: { c: OnlineClient }) {
   );
 }
 
-function Room({ c, room }: { c: OnlineClient; room: RoomInfo }) {
+function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: () => void }) {
   const host = !!room.youAreHost;
   const me = room.seats.find((s) => s.you);
   const [copied, setCopied] = useState(false);
   const [editRules, setEditRules] = useState(false);
   const v = getVariant(room.config.variant);
   const humansReady = room.seats.every((s) => s.kind !== 'human' || s.ready || s.seat === room.hostSeat);
-  const link = `${location.origin}/?room=${room.code}`;
+  const link = `${location.origin}${location.pathname}?room=${room.code}`;
   const setConfig = (config: RulesetConfig) => c.send({ t: 'setConfig', config, timing: room.timing });
   return (
     <div class="lobby">
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1.2rem', flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ color: 'var(--ivory-3)', fontSize: 'var(--t-sm)' }}>Room code</div>
-          <div class="room-code">{room.code}</div>
-        </div>
-        <button
-          class="btn small"
-          onClick={() => {
-            void navigator.clipboard?.writeText(link).then(() => {
+        {c.nearby ? <>
+          {host && <button class="btn primary" onClick={invite}>{room.phase === 'playing' ? 'Reconnect player' : 'Invite player'}</button>}
+          <span class="nearby-note">{host ? 'Keep this page open. Closing it ends the table.' : 'Playing nearby'}</span>
+        </> : <>
+          <div>
+            <div style={{ color: 'var(--ivory-3)', fontSize: 'var(--t-sm)' }}>Room code</div>
+            <div class="room-code">{room.code}</div>
+          </div>
+          <button class="btn small" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(link);
               setCopied(true);
               setTimeout(() => setCopied(false), 1800);
-            });
-          }}
-        >
-          {copied ? 'Link copied' : 'Copy invite link'}
-        </button>
+            } catch {
+              window.prompt('Copy this invite link', link);
+            }
+          }}>
+            {copied ? 'Link copied' : 'Copy invite link'}
+          </button>
+        </>}
         <span style={{ marginLeft: 'auto', color: 'var(--ivory-2)' }}>
           {v.name} · {room.seats.length} seats
           {room.timing.enabled ? `, ${room.timing.turn}s per turn` : ', untimed'}
@@ -322,12 +334,12 @@ function Room({ c, room }: { c: OnlineClient; room: RoomInfo }) {
         >
           Leave room
         </button>
-        {me && !host ? (
+        {me && !host && room.phase !== 'playing' ? (
           <button class={`btn${me.ready ? '' : ' primary'}`} onClick={() => c.send({ t: 'ready', ready: !me.ready })}>
             {me.ready ? 'Not ready' : "I'm ready"}
           </button>
         ) : null}
-        {host ? (
+        {host && room.phase !== 'playing' ? (
           <button class="btn primary" disabled={!humansReady} onClick={() => c.send({ t: 'start' })} title={humansReady ? undefined : 'Waiting for everyone seated to be ready'}>
             {room.phase === 'finished' ? 'Start a rematch' : 'Start the game'}
           </button>
@@ -349,31 +361,81 @@ function stripDefaults(config: RulesetConfig): Record<string, boolean | number |
   return out;
 }
 
+export const pendingInvite = signal('');
+
+function NearbyHome({ join }: { join: () => void }) {
+  const supported = typeof RTCPeerConnection !== 'undefined' && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+  const host = () => {
+    const variant = VARIANT_LIST.find(v => v.id === settings.value.lastVariant)?.id ?? 'riichi';
+    connect(new NearbyHost()).createRoom({ variant, opts: settings.value.lastOpts?.[variant] ?? {} }, UNTIMED);
+  };
+  return (
+    <div class="lobby">
+      {online.value?.error.value && <div class="seat-help" role="alert">{online.value.error.value}</div>}
+      {supported ? <div class="lobby-cols nearby-home">
+        <section class="pair-step">
+          <h3>Host a table</h3>
+          <p>Play on the same Wi-Fi. Invite each friend by QR code or link. Keep this tab open and your screen awake.</p>
+          <button class="btn primary" onClick={host}>Create nearby table</button>
+        </section>
+        <section class="pair-step">
+          <h3>Join a table</h3>
+          <p>Scan the host’s code or paste their invite. You’ll get a reply to show them.</p>
+          <button class="btn" onClick={join}>Join nearby table</button>
+        </section>
+      </div> : <p>Nearby play needs a browser with WebRTC and compression support. Try updating your browser.</p>}
+      {serverEnabled && <div class="server-option"><button class="link" onClick={() => connect()}>Play online with a room code</button></div>}
+    </div>
+  );
+}
+
 export function Online() {
   const [named, setNamed] = useState(!!settings.value.name);
-  const c = named ? connect() : null;
+  const [pairing, setPairing] = useState(!!pendingInvite.value);
+  useEffect(() => {
+    if (named && !pendingInvite.value && serverEnabled && sessionStorage.getItem(KEYS.join) && !online.value) connect();
+  }, [named]);
+  const current = online.value;
+  const c = named && current?.state.value !== 'closed' ? current : null;
   const room = c?.room.value ?? null;
   const state = c?.state.value;
+  const cancel = () => {
+    pendingInvite.value = '';
+    setPairing(false);
+  };
+  const back = () => {
+    if (pairing && named) return cancel();
+    if (session.value) return go('game');
+    if (room && c && !c.leaveRoom()) return;
+    pendingInvite.value = '';
+    if (c && !room) {
+      c.close();
+      online.value = null;
+    } else go('title');
+  };
   return (
     <div class="sheet-screen">
       <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
       <div class="sheet plaque online" role="dialog" aria-labelledby="online-title">
         <div class="sheet-head">
-          <h2 id="online-title">{room ? 'Your table' : 'Play online'}</h2>
+          <h2 id="online-title">{pairing ? 'Pair devices' : room ? 'Your table' : c && !c.nearby ? 'Play online' : 'Play nearby'}</h2>
           <span class="spacer" />
           {c ? <span style={{ color: 'var(--ivory-3)', fontSize: 'var(--t-sm)' }}>{state === 'open' ? `Connected as ${c.name.value}` : state === 'reconnecting' ? 'Reconnecting…' : state === 'connecting' ? 'Connecting…' : state === 'replaced' ? 'Opened in another tab' : state === 'outdated' ? 'Please reload the page' : ''}</span> : null}
           <button
             class="btn quiet small"
-            onClick={() => {
-              if (room?.phase === 'playing' && session.value) go('game');
-              else go('title');
-            }}
+            onClick={back}
           >
             Back
           </button>
         </div>
         <div class="sheet-body">
-          {!named ? <NameGate onDone={() => setNamed(true)} /> : room ? <Room c={c!} room={room} /> : <Home c={c!} />}
+          {!named ? <NameGate onDone={() => setNamed(true)} />
+            : pairing ? <Pairing host={c?.nearby instanceof NearbyHost ? c.nearby : undefined} code={room?.code}
+                invite={pendingInvite.value} joined={guest => { cancel(); if (guest) connect(guest); }} cancel={cancel} />
+            : c && room ? <Room c={c} room={room} invite={() => setPairing(true)} />
+            : c && !c.nearby ? <Home c={c} />
+            : c ? <div class="lobby">Connecting to the table…</div>
+            : <NearbyHome join={() => setPairing(true)} />}
         </div>
         {c?.error.value ? <div class="toast plaque" role="alert">{c.error.value}</div> : null}
       </div>

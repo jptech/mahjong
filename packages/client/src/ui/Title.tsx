@@ -1,4 +1,6 @@
+/** Main menu for the static and server editions. */
 import { useMemo } from 'preact/hooks';
+import { serverEnabled } from '../net/nearby.ts';
 import { getVariant, VARIANT_LIST } from '@mahjong/engine';
 import { KEYART } from './art.ts';
 import { go, returnTo, rulesPage, session, settingsOpen } from '../state/app.ts';
@@ -78,7 +80,7 @@ export function Title() {
             go('online');
           }}
         >
-          <MenuIcon name="friends" /> Play online with friends
+          <MenuIcon name="friends" /> {serverEnabled ? 'Play with friends' : 'Play nearby'}
         </button>
         <button
           class="btn"

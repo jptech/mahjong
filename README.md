@@ -1,6 +1,6 @@
 # Mahjong
 
-Play three- or four-player mahjong in the browser at a 3D table. Join friends online, play against the house, or learn from scratch with guided lessons. Eleven rulesets and 33 presets share one engine.
+[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Eleven rulesets and 33 presets share one engine.
 
 | Ruleset | What makes it different |
 | --- | --- |
@@ -41,7 +41,7 @@ Requires [Bun](https://bun.sh) 1.5+.
 bun install
 bun run dev        # game server with hot reload at http://localhost:3000 (single-player and online)
 bun run start      # the same server in production mode
-bun run build      # static build in dist/ (plays offline against the house on any static host)
+bun run build      # static build in dist/ (solo, lessons and nearby multiplayer)
 bun test           # engine, AI, host, server and lesson tests
 bun run typecheck
 bun run sim all 5  # bot-vs-bot games for every ruleset, with stats
@@ -54,9 +54,17 @@ URL flags for development: `?autoplay` lets the house play your seat, `?autoplay
 
 Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson headlessly and prints its log. `bun packages/client/test/advice-sample.ts [games]` prints one example of each kind of coach advice from bot games, for reading the wording in bulk.
 
-## How to play online
+## Play nearby on GitHub Pages
 
-Choose **Play online with friends**, then **Create a room**, and share the code or the invite link. Guests choose **Sit here** on an open seat and then **I'm ready**. The host picks the ruleset, seats and turn timer. Changing the rules clears the ready checks. The house fills empty seats and plays for disconnected players. Reloading the page restores a seat during the reconnect window.
+1. Connect everyone to the same Wi-Fi. On one device choose **Play nearby → Create nearby table → Invite player**.
+2. The guest opens the invite link and selects **Create reply**, or chooses **Join nearby table → Scan invite**. The host scans the guest’s reply in the original tab. Both codes also work with copy and paste.
+3. The guest chooses **Sit here** and **I'm ready**. Make a fresh invite for each friend, then start the game. The house fills empty seats.
+
+Keep the host tab open and awake. Closing or refreshing it ends the game. Play with trusted friends because the host device runs the game and holds all hands. Some guest Wi-Fi networks block direct connections. See [nearby multiplayer](docs/webrtc.md) for reconnects and troubleshooting.
+
+## Play over the internet with the Bun server
+
+Run `bun run start` on a host with WebSocket support. Everyone opens that deployment and chooses **Play with friends → Play online with a room code**. Choose **Create a room** and share the code or invite link. Guests choose **Sit here** and **I'm ready**. The host picks the ruleset, seats and turn timer. Changing the rules clears the ready checks. The house fills empty seats and plays for disconnected players. Reloading the page restores a seat during the reconnect window.
 
 Sanma rooms have three seats. Switch back to another style to reopen a fourth seat. Everyone must use protocol 3, so reload older browser tabs when updating the server. The current engine replays saved action logs and may discard an older save if its moves are no longer legal.
 
@@ -77,7 +85,7 @@ scripts/     simulation, static build, asset pipelines (fonts, glyphs, images, C
 
 **Engine.** All state is plain data, and every random choice comes from a seeded RNG, so `Game.replay(config, seed, actions)` reproduces any match exactly. Each turn the engine lists the decisions waiting on each seat with their legal options. Callers submit actions, and the engine rejects any action that isn't one of those options. Variants plug in through one interface: `coreRules` flags (honors, flowers, chi, kan, furiten style, bloody battle, exchange, missing suit, …) drive the shared game loop, and `evaluate` / `winTransfers` / `exhaustiveDraw` / `advance` / `standings` handle scoring and progression.
 
-**Information boundary.** `projectView(state, seat)` and `redactEvent(event, seat)` are the only way state leaves the engine. Concealed tiles become `HIDDEN`, and the wall order is never sent. A client cannot learn what it shouldn't, even by reading the network.
+**Information boundary.** `projectView(game, seat)` and `redactEvent(event, seat)` control what players receive. Concealed tiles become `HIDDEN`, and the wall order is never sent. The authority runs on the Bun server for online games or the hosting device for nearby games.
 
 **One host for both modes.** Single-player runs `MatchHost` in the browser behind the same `MatchTransport` interface that the online client uses. Decisions carry a decision id, so stale or duplicate submissions are ignored. Timeouts and disconnected players fall back to the AI. A match serializes to its seed plus its action log. That one format is the browser save and the server's crash-safe persistence.
 

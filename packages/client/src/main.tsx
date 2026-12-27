@@ -7,7 +7,9 @@ import { buildAtlas } from './art/atlas.ts';
 import { atlas, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
-import { resumeOnline } from './ui/Online.tsx';
+import { pendingInvite, resumeOnline } from './ui/Online.tsx';
+import { INVITE } from './net/pairing.ts';
+import { serverEnabled } from './net/nearby.ts';
 
 render(<App />, document.getElementById('app')!);
 
@@ -46,7 +48,11 @@ async function boot() {
   if (params.has('autoplay')) (globalThis as { __autoplay?: boolean }).__autoplay = true;
   if (params.get('autoplay') === 'hold') (globalThis as { __autoplayHold?: boolean }).__autoplayHold = true;
   const room = params.get('room');
-  if (room) {
+  if (location.hash.startsWith(INVITE)) {
+    pendingInvite.value = location.hash;
+    history.replaceState(null, '', location.pathname);
+    screen.value = 'online';
+  } else if (room && serverEnabled) {
     sessionStorage.setItem(KEYS.join, room.toUpperCase());
     history.replaceState(null, '', location.pathname);
     screen.value = 'online';

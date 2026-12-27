@@ -61,6 +61,8 @@ Tests drive a host with a fake scheduler and instant pacing. See `packages/host/
 
 ## Online (`packages/protocol`, `packages/server`)
 
+For [nearby multiplayer](webrtc.md), the hosting browser runs the same lobby with an in-memory host connection and one WebRTC data channel per guest. Both paths use `OnlineClient` and the same match transport. Keep the `@mahjong/server/lobby` entry point browser-safe.
+
 `packages/protocol` holds the wire types (`ClientMessage`, `ServerMessage`, `GameUpdate`, `RoomInfo`, `TimingConfig`), `PROTOCOL_VERSION`, and validators for everything that arrives from a client (`parseClientMessage`, `validAction`, `validConfig`). The server never trusts a client value it has not validated. It also passes configs through `sanitizeConfig`, which keeps only known options with legal values.
 
 `PROTOCOL_VERSION` is 3. The previous client cannot represent a three-seat room or the new American and Kita actions. Reload older tabs when updating the server. A room can shrink only if everyone seated still fits. Switching to four seats adds an open place.

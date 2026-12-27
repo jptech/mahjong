@@ -9,6 +9,7 @@ export const KEYS = {
   room: 'mahjong:room',
   /** sessionStorage: a room code from an invite link, waiting for the online screen. */
   join: 'mahjong:join',
+  nearby: 'mahjong:nearby:v1',
   /** Lessons finished. */
   lessons: 'mahjong:lessons:v1',
 } as const;

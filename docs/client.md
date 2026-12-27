@@ -4,7 +4,7 @@
 
 ## Boot and screens
 
-`src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen (or the online screen for a `?room=` invite link).
+`src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen. A `#nearby=` invite opens [nearby pairing](webrtc.md). Server deployments also accept `?room=` links.
 
 Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn'`). Switch with `go(screen)`. `returnTo` remembers where the rule book and settings were opened from. `ui/App.tsx` routes:
 

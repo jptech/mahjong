@@ -28,7 +28,7 @@ bun run sim all 4               # bot-vs-bot games for each ruleset with stats a
 bun run sim presets 1           # full match per preset with point conservation and exact replay checks
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
-bun run build                   # static client in dist/ (offline play only)
+bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
 ```
 
 Run typecheck, tests and the simulation after every meaningful change. The full suite needs loopback sockets for its online matches.
@@ -57,7 +57,7 @@ packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
   state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts
-  net/               transport.ts (interface), local.ts (single-player + save), online.ts
+  net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
