@@ -18,7 +18,7 @@ const explanations: Record<Fan, [string, string?]> = {
   four_hidden: ['Keep all four pungs or kongs concealed. A winning discard can only finish the pair.', '222666m111p444s22z'],
   pure_ends: ['In one suit make 123 twice, 789 twice and a pair of 5s.', '11223355778899p'],
   quadruple: ['Make the same chow four times in one suit. Do not add Tile Hog for those four copies.', '111122223333m55p'],
-  four_shifted_pungs: ['Make four pungs of consecutive numbers in one suit.', '111222333444m88s'],
+  four_shifted_pungs: ['Make four pungs of consecutive numbers in one suit. A pung of 1s or 9s adds one point. Skip All Pungs.', '111222333444m88s'],
   four_shifted_chows: ['Start four chows in one suit one or two numbers apart. Keep the same step throughout.', '123345567789s22z'],
   three_kongs: ['Declare three kongs. Concealed kongs can earn extra points.'],
   mixed_terminals: ['Use both honors and terminals, with no numbers from 2 to 8.', '111999s999p11155z'],

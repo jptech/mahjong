@@ -161,7 +161,7 @@ function score(ctx: WinContext, r: Split, onlyWait: boolean): WinEvaluation {
     else if (dragons === 2) add(isDragon(r.pair) ? 'little_three' : 'dragons');
     else if (dragons === 1) add('dragon');
     const onlyEnds = suit.allYaochu || suit.allTerminals || suit.allHonors;
-    if (!onlyEnds && !has('gates') && !has('four_shifted_pungs')) {
+    if (!onlyEnds && !has('gates')) {
       const plainWinds = winds.length >= 3 ? 0 : winds.filter(s => s.kind !== seat && s.kind !== round).length;
       add('terminal_pung', plainWinds + pungs.filter(s => isTerminal(s.kind)).length);
     }

@@ -1,5 +1,5 @@
 import type { Kind, Suit, TileId } from '../tiles.ts';
-import type { GameState } from './state.ts';
+import type { GameState, PlayerState } from './state.ts';
 import type {
   CoreRules,
   HandResult,
@@ -44,7 +44,8 @@ export interface WinContext {
   lastCopy?: boolean;
   /** Won on a discard made right after the discarder's kan. */
   afterKanDiscard: boolean;
-  /** The discarder's kan payments transfer on such a win (Sichuan). */
+  /** Win on East's opening discard before any interruption. */
+  openingDiscard?: boolean;
   tenhou: boolean;
   chiihou: boolean;
   /** Ron before the winner's own first draw with no calls. */
@@ -61,6 +62,15 @@ export interface WinSettlement {
   from: Seat | null;
   tsumo: boolean;
   evaluation: WinEvaluation;
+}
+
+/** One seat's qualification at exhaustion, independent of who else qualifies. */
+export type DrawHand = Pick<PlayerState, 'hand' | 'melds' | 'discards' | 'missingSuit'>;
+export interface DrawStatus {
+  ready: boolean;
+  nagashi?: boolean;
+  flowerPig?: boolean;
+  readyValue?: number;
 }
 
 export interface DrawSettlement {
@@ -104,6 +114,9 @@ export interface Variant {
 
   /** Payments for each win. `index`/`count` locate this win among simultaneous wins on one discard. */
   winTransfers(game: GameState, win: WinSettlement, index: number, count: number): Transfer[];
+
+  /** Tables that check individual hands at a draw use the same test for last-discard advice. */
+  drawStatus?(game: GameState, seat: Seat, player: DrawHand): DrawStatus;
 
   /** Exhaustive draw settlement. */
   exhaustiveDraw(game: GameState): DrawSettlement;

@@ -91,7 +91,7 @@ function evaluateReading(g: GameState, ctx: WinContext, r: Reading, single: bool
   if (r.form === 'thirteenOrphans') return limit('orphans', 'Thirteen Orphans', '十三么');
   if (r.form !== 'standard') throw new Error('Unexpected Chinese Classical hand');
   if (ctx.tenhou) return limit('heaven', 'Heavenly Hand', '天胡');
-  if (ctx.renhou && ctx.from === g.hand!.dealer && g.hand!.discardCount === 1) return limit('earth', 'Earthly Hand', '地胡');
+  if (ctx.openingDiscard) return limit('earth', 'Earthly Hand', '地胡');
   const win = kindOf(ctx.tile);
   if ((ctx.haitei || ctx.houtei) && win === 9) return limit('moon', 'Moon from the Sea', '海底撈月');
   if (ctx.rinshan && win === 13) return limit('plum', 'Plum Blossom on the Roof', '梅花落頂');

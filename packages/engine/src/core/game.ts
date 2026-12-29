@@ -536,7 +536,7 @@ export class Game {
       afterKanDiscard: false,
       tenhou: tsumo && isDealer && h.discardCount === 0 && !h.interrupted,
       chiihou: tsumo && !isDealer && p.discards.length === 0 && !h.interrupted,
-      renhou: !tsumo && !isDealer && p.discards.length === 0 && !h.interrupted,
+      renhou: false,
       doraIndicators: this.doraIndicators(),
       uraIndicators: this.rules.uraDora && riichi ? this.uraIndicators() : [],
       missingSuit: p.missingSuit,
@@ -567,6 +567,19 @@ export class Game {
     return waits.some((k) => discarded.has(k));
   }
 
+  /** Both the offer and settlement must distinguish a discard from a robbed declaration. */
+  private ronContext(seat: Seat, tile: TileId, from: Seat, source: ClaimOptions['source'], afterKan: boolean): WinContext {
+    const h = this.hand;
+    const discard = source === 'discard';
+    return this.winContext(seat, tile, false, from, {
+      chankan: source === 'kakan' || source === 'ankan',
+      houtei: discard && this.remainingLive() <= 0,
+      afterKanDiscard: afterKan,
+      renhou: discard && !h.interrupted && seat !== h.dealer && !h.players[seat]!.discards.length,
+      openingDiscard: discard && !h.interrupted && from === h.dealer && h.discardCount === 1,
+    });
+  }
+
   /** Evaluate a ron for `seat` on `tile` (null if not a legal win). */
   private evaluateRon(seat: Seat, tile: TileId, from: Seat, source: ClaimOptions['source'], afterKan: boolean): WinEvaluation | null {
     const h = this.hand;
@@ -581,11 +594,7 @@ export class Game {
       if (p.furitenTemp) return null;
       if (this.isFuritenPermanent(seat)) return null;
     }
-    const ctx = this.winContext(seat, tile, false, from, {
-      chankan: source === 'kakan' || source === 'ankan',
-      houtei: source === 'discard' && this.remainingLive() <= 0,
-      afterKanDiscard: afterKan,
-    });
+    const ctx = this.ronContext(seat, tile, from, source, afterKan);
     if (source === 'ankan') {
       // Only thirteen orphans may rob a concealed kan.
       const ev = this.variant.evaluate(this.state, ctx);
@@ -1207,11 +1216,7 @@ export class Game {
       const p = h.players[w.seat]!;
       const ctx = w.tsumo
         ? this.winContext(w.seat, w.tile, true, null, this.drawFlags(ph.t === 'turn' ? ph.draw : null))
-        : this.winContext(w.seat, w.tile, false, w.from, {
-            chankan: ron!.source === 'kakan' || ron!.source === 'ankan',
-            houtei: ron!.source === 'discard' && this.remainingLive() <= 0,
-            afterKanDiscard: ron!.afterKan,
-          });
+        : this.ronContext(w.seat, w.tile, w.from!, ron!.source, ron!.afterKan);
       const evaluation = this.variant.evaluate(s, ctx);
       if (!evaluation || !evaluation.valid) throw new Error('declared win does not evaluate');
       const transfers = this.variant.winTransfers(s, { seat: w.seat, from: w.from, tsumo: w.tsumo, evaluation }, i, wins.length);

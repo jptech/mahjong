@@ -7,7 +7,7 @@
  */
 import type { GameState } from '../core/state.ts';
 import type { CoreRules, HandResult, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
-import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
+import type { DrawHand, DrawSettlement, DrawStatus, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { countDora } from '../core/game.ts';
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isDragon, isHonor, isRedId, isSimple, isWind, isYaochu, kindOf, type Kind } from '../tiles.ts';
@@ -397,28 +397,30 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
   return t.filter((x) => x.amount > 0);
 }
 
+function drawStatus(game: GameState, _seat: Seat, p: DrawHand): DrawStatus {
+  // A completed shape suffices even without a yaku, in furiten or with every out visible.
+  const c = countIds(p.hand);
+  const held = c.slice();
+  for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
+  for (const k of game.rules.excludedKinds ?? []) held[k] = 4;
+  return {
+    ready: waitsOf(c, game.rules.forms, held).length > 0,
+    nagashi: o(game).nagashi && p.discards.length > 0 && p.discards.every(d => isYaochu(kindOf(d.tile)) && !d.claimed),
+  };
+}
+
 function exhaustiveDraw(game: GameState): DrawSettlement {
   const h = game.hand!;
-  const op = o(game);
   const tenpai: Seat[] = [];
+  const nagashi: Seat[] = [];
   const players = h.players.length;
   for (let s = 0; s < players; s++) {
-    const p = h.players[s]!;
-    const c = countIds(p.hand);
-    const held = c.slice();
-    for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
-    for (const k of game.rules.excludedKinds ?? []) held[k] = 4;
-    if (waitsOf(c, game.rules.forms, held).length) tenpai.push(s);
+    const status = drawStatus(game, s, h.players[s]!);
+    if (status.ready) tenpai.push(s);
+    if (status.nagashi) nagashi.push(s);
   }
   const transfers: Transfer[] = [];
   const notes: DrawSettlement['notes'] = [];
-  const nagashi: Seat[] = [];
-  if (op.nagashi) {
-    for (let s = 0; s < players; s++) {
-      const p = h.players[s]!;
-      if (p.discards.length && p.discards.every((d) => isYaochu(kindOf(d.tile)) && !d.claimed)) nagashi.push(s);
-    }
-  }
   if (nagashi.length) {
     for (const s of nagashi) {
       notes.push({ seat: s, text: 'Nagashi Mangan' });
@@ -646,6 +648,7 @@ export const riichi: Variant = {
   },
   evaluate,
   winTransfers,
+  drawStatus,
   exhaustiveDraw,
   advance,
   standings,

@@ -94,6 +94,23 @@ describe('Sanma table', () => {
 });
 
 describe('North timing and privacy', () => {
+  test('Blessing of Man requires a discard, even before the first Kita completes', () => {
+    const rules = { ...config, opts: { renhou: 'yakuman' } };
+    const spec = { hands: [null, '123456p789s111m4z', northWait], draws: '4z' };
+    const draw = deal(spec, rules);
+    kita(draw);
+    expect(draw.optionsFor(1)).toBeNull();
+    draw.act(2, { type: 'ron' });
+    expect(draw.hand.wins[0]!.evaluation.items.map(i => i.key)).toContain('chiitoitsu');
+    expect(draw.hand.wins[0]!.evaluation.summary.yakuman).toBeUndefined();
+
+    const discard = deal(spec, rules);
+    discard.act(0, { type: 'discard', tile: discard.hand.players[0]!.drawn! });
+    discard.act(1, { type: 'ron' });
+    pass(discard);
+    expect(discard.hand.wins[0]!.evaluation.items.map(i => i.key)).toEqual(['renhou']);
+  });
+
   test('replacement win stays closed, consumes a live draw, earns rinshan, no dealer blessing or new indicator', () => {
     const g = deal({ hands: [ready], draws: '4z', tail: '9s', dora: '3z' });
     const north = g.hand.players[0]!.drawn!;

@@ -14,7 +14,7 @@ import { Game, variantFor } from './game.ts';
 import { lastCopy } from './last-copy.ts';
 import type { GameState } from './state.ts';
 import type { Meld, RulesetConfig, WinEvaluation } from './types.ts';
-import type { WinContext } from './variant.ts';
+import type { DrawStatus, WinContext } from './variant.ts';
 import type { PlayerView } from './view.ts';
 
 /** One started game per ruleset configuration: the scorers read only its options and rules. */
@@ -31,6 +31,20 @@ function stateFor(config: RulesetConfig): GameState {
     states.set(key, s);
   }
   return s;
+}
+
+/** What this seat qualifies for if the final discard goes unclaimed. Other hands stay unknown. */
+export function drawOutlook(view: PlayerView, discard: TileId): DrawStatus | null {
+  const { seat, options } = view;
+  const check = variantFor(view.variant).drawStatus;
+  if (!check || seat === null || view.wall.remaining || options?.kind !== 'turn' || !options.discard.includes(discard)) return null;
+  const me = view.players[seat]!;
+  const tiles = view.drawn === null ? view.hand : [...view.hand, view.drawn];
+  const seq = view.players.reduce((n, p) => n + p.discards.length, 0);
+  return check(stateFor(view.config), seat, {
+    hand: tiles.filter(t => t !== discard), melds: me.melds, missingSuit: me.missingSuit,
+    discards: [...me.discards, { tile: discard, tsumogiri: discard === view.drawn, riichi: false, claimed: false, seq }],
+  });
 }
 
 /** American flowers and seasons form one group of eight, as do the jokers. */
@@ -205,8 +219,18 @@ export function readyDrawCount(
       if (!shapeReady) continue;
     } else if (card.progress([...concealed, tile], melds) > 0) continue;
 
+    // Throwing the draw straight back normally changes nothing. In Competition Rules it
+    // can expose the third copy and turn the fourth into a qualifying Last Tile win.
+    if (rules.lastCopy && copies === 2) {
+      const proposedDiscards = [kindOf(o.discarding), kind];
+      if (lastCopy(view.players, kind, undefined, melds, proposedDiscards) &&
+          waitOutlook(view, concealed, { melds, proposedDiscards }).some(w => w.kind === kind && (w.ron || w.tsumo))) {
+        total += copies;
+        continue;
+      }
+    }
     for (const [discardKind, discard] of discards) {
-      if (discardKind === kind) continue; // the hand would keep the same shape and gain no waits
+      if (discardKind === kind) continue;
       if (!card) {
         counts[kind]!++;
         counts[discardKind]!--;

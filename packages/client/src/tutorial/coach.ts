@@ -5,7 +5,7 @@
  */
 import { americanAdvice, explain, persona, seenCounts, type Explanation, type PlanInfo, type Threat } from '@mahjong/ai';
 import { countIds, getVariant, kindOf, previewWin, tileToString, type PlayerView, type Seat, type Suit, type TileId } from '@mahjong/engine';
-import { discardField, discardHint, distanceWords, readyDrawWords, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
+import { discardField, discardHint, distanceWords, finalDiscardNote, readyDrawWords, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
 import { kindNotation, SUIT_NAMES } from '../tiles/names.ts';
 import { callWord } from '../state/words.ts';
 
@@ -307,6 +307,8 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       return { say: `Let ${tn(o.tile)} go: ${why}.`, action: 'pass' };
     }
     case 'discard': {
+      const final = finalDiscardNote(view, a.tile);
+      if (final) return { say: `Discard ${tn(a.tile)}. ${final}`, tile: a.tile };
       const me = view.players[view.seat]!;
       if (a.riichi) {
         const h = discardHint(view, a.tile, { riichi: true });

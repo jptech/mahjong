@@ -4,7 +4,7 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
-import { countIds, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { countIds, drawOutlook, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 
 export interface WaitHint {
@@ -95,9 +95,22 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
 /** A view never changes once made, so what each discard leaves is worked out once per view. */
 const memo = new WeakMap<PlayerView, Map<string, DiscardHint | null>>();
 
+/** The final discard can still be claimed, but cannot lead to another draw. */
+export function finalDiscardNote(view: PlayerView, tile: TileId): string | null {
+  if (view.wall.remaining || view.options?.kind !== 'turn' || !view.options.discard.includes(tile)) return null;
+  const draw = drawOutlook(view, tile);
+  if (draw?.nagashi) return 'At an exhaustive draw, this discard earns Nagashi Mangan.';
+  if (draw?.flowerPig) return 'You still hold your missing suit and face the flower pig penalty at a draw.';
+  if (draw?.readyValue) return `At a draw, your ready hand is worth ${draw.readyValue} points per payer.`;
+  if (draw) return draw.ready ? 'Your hand counts as ready at a draw.' : 'Your hand won’t count as ready at a draw.';
+  if (kindOf(tile) === JOKER) return 'Nobody can claim a joker. This ends the hand in a draw.';
+  if (getVariant(view.variant).coreRules(view.config.opts).noDiscardWins) return 'The wall is empty. Nobody can win on a discard, so the hand ends in a draw.';
+  return 'The wall is empty. If nobody wins on this discard, the hand ends in a draw.';
+}
+
 /** What discarding `tile` leaves you with. */
 export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
-  if (view.seat === null) return null;
+  if (view.seat === null || !view.wall.remaining) return null;
   const opts = view.options;
   if (opts?.kind !== 'turn' || !(o.riichi ? opts.riichi : opts.discard).includes(tile)) return null;
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
@@ -221,6 +234,7 @@ export function waysNote(h: DiscardHint): string | null {
  * and whether those tiles can win. Null when it is not one tile from complete.
  */
 export function handStatus(view: PlayerView): { hint: DiscardHint; note: string | null } | null {
+  if (!view.wall.remaining) return null;
   if (view.seat === null || (view.phase !== 'turn' && view.phase !== 'claim')) return null;
   if (view.players[view.seat]!.won) return null;
   // The winning tile is already in view. The action bar explains this win, including any
@@ -231,7 +245,10 @@ export function handStatus(view: PlayerView): { hint: DiscardHint; note: string 
   if (getVariant(view.variant).card) {
     if (view.hand.length + view.players[view.seat]!.melds.flatMap((m) => m.tiles).length !== 13) return null;
   } else if (view.hand.filter((t) => t < 136).length % 3 !== 1) return null;
-  const hint = handHint(view, view.hand);
+  // Throwing back the draw can expose the third copy for Last Tile. Use the same
+  // projection as the tip, including the proposed discard.
+  const hint = view.drawn !== null && o?.kind === 'turn' && getVariant(view.variant).coreRules(view.config.opts).lastCopy
+    ? discardHint(view, view.drawn) : handHint(view, view.hand);
   if (!hint || !hint.waits.length) return null;
   return { hint, note: waysNote(hint) };
 }

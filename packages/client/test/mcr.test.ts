@@ -1,6 +1,6 @@
 /** The competition coach and house players must judge the same visible hand as the scorer. */
 import { expect, test } from 'bun:test';
-import { Game, kindOf, parseKinds, projectView, stackWall } from '@mahjong/engine';
+import { Game, kindOf, parseKinds, projectView, readyDrawCount, stackWall } from '@mahjong/engine';
 import { explain, handProgress, persona } from '@mahjong/ai';
 import { advise } from '../src/tutorial/coach.ts';
 import { discardHint, handStatus, waitLabel, waysNote } from '../src/state/hints.ts';
@@ -72,6 +72,33 @@ test('only the Chicken Hand wait is marked discard-only alongside a Mixed Straig
   expect(hint.waits.map(w => waitLabel(hint, w))).toEqual(['3 unseen · discard', '4 unseen']);
   expect(waysNote(hint)).toContain('marked “discard”');
   expect(tip.say).toContain('[3m] only from a discard');
+});
+
+test('throwing back a third copy can get a short hand ready on Last Tile', () => {
+  const wall = stackWall(config, { hands: ['123m123p456m35s55z'], draws: '4z44s7z6z123p4s4s' });
+  const g = Game.create(config, 'third copy', { walls: [wall] });
+  g.start();
+  const four = parseKinds('4s')[0]!;
+  for (let i = 0; i < 10; i++) {
+    const seat = i % 4;
+    const v = projectView(g, seat);
+    if (i === 4) {
+      // Isolate the two unseen copies of 4 Bamboo from all other improvements.
+      const unseen = Array<number>(34).fill(0);
+      unseen[four] = 2;
+      expect(readyDrawCount(v, v.hand, unseen, { melds: [], discarding: v.drawn! })).toBe(2);
+    }
+    if (i === 8) {
+      expect(v.options).toMatchObject({ tsumo: false });
+      expect(handStatus(v)?.hint.waits).toEqual([{ kind: four, left: 1, ron: true, tsumo: true }]);
+      expect(handStatus(v)?.hint).toEqual(discardHint(v, v.drawn!)!);
+    }
+    g.act(seat, { type: 'discard', tile: v.drawn! });
+    for (const d of g.decisions()) if (d.options.kind === 'claim') {
+      g.act(d.seat, { type: i === 9 && d.seat === 0 ? 'ron' : 'pass' });
+    }
+  }
+  expect(g.hand.wins[0]!.evaluation.items.map(i => i.key)).toContain('last_copy');
 });
 
 test('the bot protects the knitted numbers and the ready card counts the live knitted waits', () => {

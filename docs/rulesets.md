@@ -77,7 +77,7 @@ The winning hand needs eight fan before flowers. Everyone pays eight base points
    const e = scoreHand({ variant: 'hk', hand: '123m456p789s1122z', win: '2z', tsumo: true, seatWind: 0 })!;
    expect(e.items.map((i) => i.key)).toContain('self_drawn'); // 3 faan: no flowers, self-drawn, concealed
    ```
-   `HandSpec` (`testing.ts`) covers melds (`'pon:555z'`, `'chi:234m'`, `'ankan:1111p'`), flowers, dora, ura, the riichi flags and `missingSuit`.
+   `HandSpec` (`testing.ts`) covers melds (`'pon:555z'`, `'chi:234m'`, `'ankan:1111p'`), flowers, dora, ura, the riichi flags and `missingSuit`. Use `openingDiscard: true` for Earthly Hand on East’s first uninterrupted discard in Hong Kong, Chinese Classical and Zung Jung. This also sets `renhou`, which covers any uninterrupted discard before the winner’s first draw. Robbing a North extraction in Sanma qualifies for neither.
 
 ### Change game flow
 
@@ -108,7 +108,9 @@ A hand one tile from complete is not always a hand that can win: Riichi needs a 
 
 Neither considers furiten or situational bonuses (last tile, replacement draws, ippatsu, ura dora). The view carries furiten separately: `view.furiten` and `view.furitenWhy` (`discards`, `passed`, `riichi`).
 
-`readyDrawCount` uses the same scorer to check a hypothetical draw and discard. It applies Riichi's discard restrictions and furiten and requires an unseen winning copy after accounting for the hypothetical draw. It counts individual copies supplied by the caller's visible-tile tally.
+`readyDrawCount` uses the same scorer to check a hypothetical draw and discard. It applies Riichi's discard restrictions and furiten and requires an unseen winning copy after accounting for the hypothetical draw. It counts individual copies supplied by the caller's visible-tile tally. In Competition Rules, include `proposedDiscards` in the outlook. Throwing back the third copy exposes it, so the fourth can earn Last Tile even when the hand shape stays the same.
+
+`drawOutlook(view, discard)` checks a legal final discard assuming nobody wins on it. It uses the same `Variant.drawStatus` as draw settlement with only the player's tiles and public information. Riichi and Sanma check tenpai and Nagashi Mangan. Sichuan checks the missing suit and the best qualifying ready-hand value. The outlook cannot predict who else pays.
 
 ## The bots (`packages/ai`)
 
@@ -117,6 +119,7 @@ Neither considers furiten or situational bonuses (last tile, replacement draws, 
 - **Plans** in `bot.ts` cover free hands, flushes, all pungs, seven pairs, all simples and nearby Thirteen Orphans hands. They respect the ruleset's target set count and whether a quad can count as two pairs. The bot estimates each plan's chance and value. Between discards that leave the same hand, a tile the plan cannot use goes first.
 - **Win chance** (`winChance` and `readyChance` in `analysis.ts`) is one model for every distance from ready: the wall that is left is shared between the steps still to take, each step needs one of its tiles to arrive, and then the ready hand has to win. A ready hand is judged by its unseen winning tiles, so a three-tile wait beats a one-tile furiten wait, and a ready hand beats a hand one step back with wide acceptance. Later steps accept fewer tiles for a narrow plan: `breadth` is the share of tiles in play the plan can use, and `SHAPE_BREADTH` cuts it further for All Pungs and Seven Pairs. Seven Pairs is also discounted for its pace (`PAIRS_PACE`): it cannot call. Without those two, every bot in a ruleset that restricts winning hands sits on pairs until the wall runs out.
 - **Ready hands are judged by the engine.** A hand one tile from complete is scored once with `waitOutlook` for all plans. The bot checks furiten, including the proposed discard, and the visible copy counts. It discounts the estimated value of unfinished plans when comparing them with a known legal wait.
+- **Final discard.** The bot preserves Nagashi Mangan and draw readiness, then compares danger against all active opponents, even those with closed hands. Guangdong sets `CoreRules.noDiscardWins` because only an added kong can be robbed. American players can safely discard a joker.
 - **Calls** must bring the hand closer or turn it toward a better plan. The simulation uses actual tile IDs, scores the resulting waits and respects the engine's `kuikaeForbidden` restrictions. A call that leaves the same hand no nearer is passed (a kong excepted).
 - **Defence:** `danger.ts` assesses threats (riichi, three open sets, two or more open sets in one suit from a player who is not discarding that suit) and rates tiles with genbutsu, suji and kabe logic. Open sets count half in a player's first six discards. A discarded tile is proof of safety only where the rules forbid winning on your own discard (`rules.furiten === 'full'`). `foldWeight` weighs pushing against folding. It is the main dial for how many hands end in a draw: fold too readily and nobody wins.
 - **What a bot may count.** `seenCounts(view)` counts the tiles face up on the table (own hand, ponds, melds, dora indicators, a winner's winning tile) by tile id. Everything else in play is unseen, wherever it is. At suit-only tables the unseen count for each honor is zero. `packages/ai/test/seen.test.ts` checks that the count matches the tiles really hidden from the seat.

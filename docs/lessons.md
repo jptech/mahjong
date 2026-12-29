@@ -105,6 +105,8 @@ Everything the coach and the tips count comes from `seenCounts(view)`: tiles fac
 
 The coach and tile tip both use `discardHint` for legal waits and unseen-copy counts. The coach lists the winning tiles with unseen copies. The detailed card also shows tiles with no unseen copies or no legal win. They say "one draw from ready" only when at least one unseen draw can leave a live legal wait after discarding.
 
+When the wall is empty the ready card disappears. The tile tip and conventional coach use `finalDiscardNote` to explain what happens if the discard goes unclaimed. The American coach explains the last claim and the safety of discarding a joker. `packages/client/test/final-discard.test.ts` checks the recommendations against actual draw settlements.
+
 The coach explains calls and passes in terms of the group they make, the hand being built or what would be given up. `Advice.callTiles` identifies the exact choice when several sets are offered, including red-five choices. The call's keyboard shortcut follows that highlighted choice. The menu suspends action and automatic play shortcuts. The exchange and missing-suit prompts share `Advice.exchange` and `Advice.dingque` with the coach.
 
 Read the generated sentences in bulk after changes. `bun packages/client/test/advice-sample.ts 3` prints one example of each kind from bot games under every ruleset. Add `--hands` to print the visible tiles and threats under each sentence. Use `--variant hk` and `--grep "Seven Pairs"` to narrow the list. Look for repeated words, wrong agreement and advice that contradicts the rules, such as a chow toward Seven Pairs. Regression cases live in `packages/client/test/hints.test.ts`.

@@ -287,6 +287,8 @@ export interface CoreRules {
   pon: boolean;
   kan: boolean;
   maxKans: number;
+  /** Ordinary discards cannot win. Robbing an added kong is scored separately. */
+  noDiscardWins?: boolean;
   /**
    * How many players may win on one discard. headBump: only the first in turn order after the
    * discarder. upToTwo: the first two in turn order (a third claimant is ignored unless

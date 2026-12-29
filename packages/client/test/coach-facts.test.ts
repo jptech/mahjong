@@ -93,7 +93,7 @@ describe('what the coach says is true of the visible table', () => {
         if (ready && tile !== undefined) {
           const rest = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])].filter((t) => t !== tile && t < 136);
           const riichi = say.startsWith('Declare riichi');
-          const outlook = waitOutlook(view, rest, riichi ? { riichi: true } : {});
+          const outlook = waitOutlook(view, rest, { riichi, proposedDiscards: [kindOf(tile)] });
           // A tile that only completes the shape, or has all its copies visible, belongs in
           // the detailed card with a warning, never in the coach's winning shortlist.
           const own = new Set([kindOf(tile), ...view.players[0]!.discards.map((d) => kindOf(d.tile))]);

@@ -41,12 +41,12 @@ export const guangdong: Variant = {
     { id: 'quick', name: 'Quick', description: 'Four hands, self-draw wins only.', opts: { hands: 4, robKong: false } },
   ],
   coreRules: (o) => traditionalRules({
-    honors: false, chi: false, startingPoints: 100, deadWall: 0,
+    honors: false, chi: false, noDiscardWins: true, startingPoints: 100, deadWall: 0,
     forms: { sevenPairs: !!o.sevenPairs, sevenPairsAllowQuad: true, thirteenOrphans: false },
   }),
   evaluate(g, ctx) {
     if (countAll(ctx).slice(27).some(Boolean) || ctx.melds.some(m => m.type === 'chi')) return null;
-    const valid = ctx.tsumo || (ctx.chankan && !!g.config.opts.robKong);
+    const valid = ctx.tsumo || (ctx.chankan ? !!g.config.opts.robKong : !g.rules.noDiscardWins);
     return bestReading(ctx, g.rules, r => {
       const items = patterns(ctx, r);
       const n = total(items);

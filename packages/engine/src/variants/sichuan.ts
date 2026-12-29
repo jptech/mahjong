@@ -9,7 +9,7 @@
  */
 import type { GameState } from '../core/state.ts';
 import type { CoreRules, HandResult, Meld, OptionDef, OptionValue, ScoreItem, Seat, Transfer, WinEvaluation, WinRecord } from '../core/types.ts';
-import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
+import type { DrawHand, DrawSettlement, DrawStatus, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isTerminal, kindOf, suitOf, type TileId } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
@@ -156,9 +156,8 @@ function kanTransfers(game: GameState, seat: Seat, meld: Meld): Transfer[] {
 }
 
 /** Best value a ready hand could score (for 查大叫). */
-function maxReadyValue(game: GameState, seat: Seat): number {
-  const h = game.hand!;
-  const p = h.players[seat]!;
+function drawStatus(game: GameState, seat: Seat, p: DrawHand): DrawStatus {
+  if (holdsMissing(p.hand, p.melds, p.missingSuit)) return { ready: false, flowerPig: true };
   const c = countIds(p.hand);
   const held = c.slice();
   for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
@@ -196,19 +195,19 @@ function maxReadyValue(game: GameState, seat: Seat): number {
     const f = fanOf(game, ctx, false);
     if (f) best = Math.max(best, valueOf(f.fan));
   }
-  return best;
+  return { ready: best > 0, readyValue: best };
 }
 
 function exhaustiveDraw(game: GameState): DrawSettlement {
   const h = game.hand!;
   const op = o(game);
   const active = [0, 1, 2, 3].filter((s) => !h.players[s]!.won);
-  const pig = new Set(active.filter((s) => holdsMissing(h.players[s]!.hand, h.players[s]!.melds, h.players[s]!.missingSuit)));
+  const pig = new Set<Seat>();
   const ready = new Map<Seat, number>();
   for (const s of active) {
-    if (pig.has(s)) continue;
-    const v = maxReadyValue(game, s);
-    if (v > 0) ready.set(s, v);
+    const status = drawStatus(game, s, h.players[s]!);
+    if (status.flowerPig) pig.add(s);
+    if (status.readyValue) ready.set(s, status.readyValue);
   }
   const transfers: Transfer[] = [];
   const notes: DrawSettlement['notes'] = [];
@@ -323,6 +322,7 @@ export const sichuan: Variant = {
   },
   evaluate,
   winTransfers,
+  drawStatus,
   exhaustiveDraw,
   dealerRepeatsAfterWin: dealerRepeats,
   kanTransfers,

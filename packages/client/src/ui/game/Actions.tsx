@@ -7,7 +7,7 @@ import type { GameSession } from '../../state/session.ts';
 import { seatName, variantOf } from '../../state/session.ts';
 import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
 import { callWord } from '../../state/words.ts';
-import { discardField, discardHint, distanceWords, readyDrawWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
+import { discardField, discardHint, distanceWords, finalDiscardNote, readyDrawWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
 import { settings } from '../../state/settings.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -302,13 +302,14 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const turn = h.own && st.hints && o?.kind === 'turn';
   const allowed = turn ? (s.riichiMode.value ? o.riichi : o.discard) : [];
   const legal = turn && allowed.includes(h.tile);
+  const final = legal ? finalDiscardNote(view, h.tile) : null;
   const hint = legal ? discardHint(view, h.tile, { riichi: s.riichiMode.value }) : null;
   const note = hint ? waysNote(hint) : null;
   // every other discard on offer, to say how this one compares
   const field = hint ? discardField(view, { riichi: s.riichiMode.value }) : null;
   const choices = new Set(allowed.map(kindOf)).size;
   const blocked = turn && !legal;
-  if (!showName && !hint && !blocked) return null;
+  if (!showName && !hint && !blocked && !final) return null;
   const rules = variantOf(view).coreRules(view.config.opts);
   const info = tileInfo(kindOf(h.tile), isRedId(h.tile, rules.redFives));
   const cardFlower = rules.cardHand && info.kind >= 34 && info.kind < 42;
@@ -346,6 +347,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
       ) : null}
       {showName && thrown ? <small class="muted">{thrown.tsumogiri ? 'Drawn and thrown straight back' : 'Discarded from the hand'}</small> : null}
       {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
+      {final ? <span>{final}</span> : null}
       {hint ? (
         <div class="tip-hint">
           {hint.waits.length ? (

@@ -100,6 +100,11 @@ function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona):
     }
   }
   if (best) return best;
+  // Once swaps are finished, a discarded joker cannot give anyone the last win.
+  if (!view.wall.remaining) {
+    const joker = o.discard.find(isJoker);
+    if (joker !== undefined) return { type: 'discard', tile: joker };
+  }
   return { type: 'discard', tile: ordered.find((t) => o.discard.includes(t))! };
 }
 
@@ -186,6 +191,10 @@ export function americanAdvice(view: PlayerView): Advice {
         action,
       };
     case 'discard': {
+      if (!view.wall.remaining) {
+        const why = isJoker(move.tile) ? 'Nobody can claim a joker.' : 'Only a win can claim the last discard.';
+        return { say: 'Discard ' + tile(move.tile) + '. The wall is empty. ' + why, tile: move.tile };
+      }
       const finish = plan && plan.distance <= 0 ? waitsText(view, move.tile) : '';
       const why = finish ? 'Aim for ' + name + '. ' + finish : target(plan);
       return { say: 'Discard ' + tile(move.tile) + '. ' + why, tile: move.tile };

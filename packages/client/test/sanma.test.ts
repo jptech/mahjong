@@ -15,6 +15,24 @@ function deal(spec: WallSpec) {
 
 const nameOf = (seat: number) => ['East', 'South', 'West'][seat]!;
 
+for (const variant of ['riichi', 'sanma'] as const) {
+  test(`${variant} keeps all nine True Nine Gates waits instead of declaring on a cheaper hand`, () => {
+    const config = { variant, opts: {} };
+    const wall = stackWall(config, { hands: ['1112345678999p'], draws: '7z', dora: '1s' });
+    const g = Game.create(config, 'nine gates', { walls: [wall] });
+    g.start();
+    const view = projectView(g, 0);
+    const discard = view.drawn!;
+    expect(view.options?.kind === 'turn' && view.options.riichi.length).toBeGreaterThan(1);
+    expect(decide(view, persona('owl'), () => 0.5)).toEqual({ type: 'discard', tile: discard });
+    const tip = advise(view, nameOf)!;
+    expect(tip.tile).toBe(discard);
+    expect(tip.action).toBeUndefined();
+    expect(discardHint(view, discard)?.waits.map(w => w.kind)).toEqual(parseKinds('123456789p'));
+    expect(tip.say).toContain('23 unseen');
+  });
+}
+
 test('Kita leaves a normal Riichi opportunity. The coach, counts and tile tips agree.', () => {
   const g = deal({ hands: ['123456p34578s99m'], draws: '4z', tail: '7z', dora: '3z' });
   const before = projectView(g, 0);

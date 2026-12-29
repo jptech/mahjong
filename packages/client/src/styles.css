@@ -3045,6 +3045,12 @@ body[data-coach-point='plates'] .plate {
   .hand-status .tile {
     --w: 18px !important;
   }
+  /* Long waits such as Nine Gates must fit below the left opponent's plate. */
+  .hand-status .tiles:has(.wait:nth-child(4)) {
+    gap: 4px;
+    max-width: 150px;
+  }
+  .hand-status .tiles:has(.wait:nth-child(4)) small,
   .hand-status .note {
     display: none;
   }

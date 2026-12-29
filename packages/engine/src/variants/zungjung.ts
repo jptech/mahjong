@@ -54,7 +54,7 @@ export const ZJ_PATTERNS = {
   pairs: ['Seven Pairs', '七對子', 30],
 } as const;
 
-function patterns(ctx: WinContext, r: Reading, firstDiscard: boolean): ScoreItem[] {
+function patterns(ctx: WinContext, r: Reading): ScoreItem[] {
   const items: ScoreItem[] = [];
   function add(key: keyof typeof ZJ_PATTERNS, count = 1) {
     const [name, native, points] = ZJ_PATTERNS[key];
@@ -62,7 +62,7 @@ function patterns(ctx: WinContext, r: Reading, firstDiscard: boolean): ScoreItem
   }
   const suit = suitProfile(countAll(ctx));
   if (ctx.tenhou) add('heaven');
-  else if (ctx.renhou && firstDiscard) add('earth');
+  else if (ctx.openingDiscard) add('earth');
   if (ctx.haitei) add('last');
   else if (ctx.houtei) add('river');
   if (ctx.rinshan) add('replacement');
@@ -147,9 +147,8 @@ export const zungjung: Variant = {
   dealerRepeatsAfterWin: () => false,
   exhaustiveDraw: () => ({ transfers: [], notes: [], reveal: [], tenpai: [], dealerRepeats: false }),
   evaluate(g, ctx) {
-    const first = ctx.from === g.hand!.dealer && g.hand!.discardCount === 1;
     return bestReading(ctx, g.rules, r => {
-      const all = patterns(ctx, r, first);
+      const all = patterns(ctx, r);
       const highest = all.reduce((a, b) => a.value >= b.value ? a : b);
       const items = highest.value >= 320 ? [highest] : all;
       const n = highest.value >= 320 ? highest.value : Math.min(320, total(all));

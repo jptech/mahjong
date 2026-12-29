@@ -35,6 +35,8 @@ export interface HandSpec {
   tenhou?: boolean;
   chiihou?: boolean;
   renhou?: boolean;
+  /** A non-dealer wins on East's initial discard before any call or kong. */
+  openingDiscard?: boolean;
   dora?: string;
   ura?: string;
   flowers?: string;
@@ -83,13 +85,16 @@ export function buildContext(spec: HandSpec): WinContext {
   const flowers = parseTiles(spec.kita ?? spec.flowers ?? '', used);
   if (spec.kita && (!rules.kita || spec.flowers || flowers.some(t => kindOf(t) !== NORTH))) throw new Error('only North can be extracted');
   if ((!rules.cardHand && concealed.some(t => t >= 136)) || (!spec.kita && !flowers.every(isBonusId))) throw new Error('keep flowers and seasons separate');
-  const seatWind = spec.seatWind ?? 0;
+  const seatWind = spec.seatWind ?? (spec.openingDiscard ? 1 : 0);
   const tsumo = !!spec.tsumo;
+  if (spec.openingDiscard && (tsumo || seatWind === 0 || spec.chankan)) {
+    throw new Error('an opening discard win requires a non-dealer claiming East’s discard');
+  }
   return {
     seat,
     tile: win,
     tsumo,
-    from: tsumo ? null : (seat + 2) % players,
+    from: tsumo ? null : spec.openingDiscard ? (seat + players - seatWind) % players : (seat + 2) % players,
     concealed: [...concealed, win],
     melds,
     flowers,
@@ -108,7 +113,8 @@ export function buildContext(spec: HandSpec): WinContext {
     afterKanDiscard: !!spec.afterKanDiscard,
     tenhou: !!spec.tenhou,
     chiihou: !!spec.chiihou,
-    renhou: !!spec.renhou,
+    renhou: !!spec.renhou || !!spec.openingDiscard,
+    openingDiscard: !!spec.openingDiscard,
     doraIndicators: spec.dora ? parseTiles(spec.dora, new Set()) : [],
     uraIndicators: spec.ura ? parseTiles(spec.ura, new Set()) : [],
     missingSuit: spec.missingSuit ?? null,

@@ -41,8 +41,7 @@ function limitItem(game: GameState, ctx: WinContext, r: Reading, prof: SuitProfi
   const lim = (key: string, name: string, native: string) => item(key, name, native, op.maxFaan, F, true);
   if (r.form === 'thirteenOrphans') return lim('thirteen_orphans', 'Thirteen Orphans', '十三么');
   if (ctx.tenhou) return lim('heavenly', 'Heavenly Hand', '天糊');
-  const h = game.hand!;
-  if (ctx.renhou && ctx.from === h.dealer && h.players[h.dealer]!.discards.length === 1) return lim('earthly', 'Earthly Hand', '地糊');
+  if (ctx.openingDiscard) return lim('earthly', 'Earthly Hand', '地糊');
   if (prof.allHonors) return lim('all_honors', 'All Honors', '字一色');
   if (r.form === 'standard') {
     const sets = r.sets;

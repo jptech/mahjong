@@ -2,6 +2,27 @@
 import { describe, expect, test } from 'bun:test';
 import { buildContext, Game, hk, projectView, scoreHand, shanghai, sichuan, stackWall, waitOutlook, type HandSpec, type RulesetConfig } from '../src/index.ts';
 
+test('opening discard scores agree with live claims, distinct from later first-turn wins', () => {
+  const hand = '123m123789p12s55s';
+  const openingHand = { hand, win: '3s', seat: 1, openingDiscard: true };
+  expect(buildContext(openingHand)).toMatchObject({ isDealer: false, from: 0, renhou: true });
+  expect(() => buildContext({ ...openingHand, tsumo: true })).toThrow('opening discard');
+  for (const variant of ['hk', 'classical', 'zungjung'] as const) {
+    const config = { variant, opts: {} };
+    const spec = { variant, hand, win: '3s', seatWind: 1 };
+    const wall = stackWall(config, { hands: [null, hand], draws: spec.win });
+    const g = Game.create(config, 'opening', { walls: [wall] });
+    g.start();
+    g.act(0, { type: 'discard', tile: g.hand.players[0]!.drawn! });
+    g.act(1, { type: 'ron' });
+    for (const d of g.decisions()) if (d.options.kind === 'claim') g.act(d.seat, { type: 'pass' });
+    const opening = scoreHand({ ...spec, openingDiscard: true })!;
+    expect(opening.items.map(i => i.name)).toContain('Earthly Hand');
+    expect(g.hand.wins[0]!.evaluation.items).toEqual(opening.items);
+    expect(scoreHand({ ...spec, renhou: true })!.items.map(i => i.name)).not.toContain('Earthly Hand');
+  }
+});
+
 describe('Hong Kong Old Style', () => {
   const chows: HandSpec = { variant: 'hk', hand: '123m456p789s99m23s', win: '4s' };
 

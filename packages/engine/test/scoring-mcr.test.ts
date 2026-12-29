@@ -58,6 +58,13 @@ describe('MCR fan and exclusions', () => {
     const repeat = score({ hand: '123789m123789p9s', win: '9s' });
     expect(repeat.items.filter(i => ['mixed_double', 'two_ends'].includes(i.key)).reduce((s, i) => s + i.value, 0)).toBe(3);
   });
+  test('Four Pure Shifted Pungs includes All Pungs but can earn a separate terminal point', () => {
+    const low = { hand: '222333444m8s', win: '8s', melds: ['pon:111m'] };
+    expect(keys(low)).toEqual(['four_shifted_pungs', 'no_honors', 'single', 'terminal_pung', 'three_hidden', 'void']);
+    expect(score(low).basePoints).toBe(68);
+    expect(keys({ hand: '666777888m8s', win: '8s', melds: ['minkan:9999m'] })).toContain('terminal_pung');
+    expect(keys({ hand: '222333444m8s', win: '8s', melds: ['pon:555m'] })).not.toContain('terminal_pung');
+  });
   test('one split only, with special hands and quads in pairs', () => {
     expect(keys({ hand: '1122334455667p', win: '7p' })).toEqual(['shifted_pairs']);
     expect(keys({ hand: '111199m2244p77s5z', win: '5z' })).toEqual(['hog', 'pairs']);

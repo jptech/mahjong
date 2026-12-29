@@ -10,6 +10,7 @@
 import {
   countIds,
   doraFromIndicator,
+  drawOutlook,
   getVariant,
   hkTableValue,
   isRedId,
@@ -238,6 +239,7 @@ interface Eval {
   shanten: number;
   ukeire: number;
   ev: number;
+  yakuman?: boolean;
 }
 
 /** How often a seven-pairs hand arrives, next to a hand of sets the same distance away. */
@@ -261,7 +263,7 @@ const SELF_DRAW_ONLY = 0.35;
  * win, how many of those tiles are left, and what they pay. Returns null when none of them can win
  * (no yaku, under the minimum, the wrong shape), so the caller treats the hand as not yet ready.
  */
-function readyEv(ctx: Ctx, tiles: TileId[], melds: Meld[], discard?: Kind): { ukeire: number; value: number } | null {
+function readyEv(ctx: Ctx, tiles: TileId[], melds: Meld[], discard?: Kind): { ukeire: number; value: number; yakuman: boolean } | null {
   const { view, seat } = ctx;
   const me = view.players[seat]!;
   const rules = rulesOf(view);
@@ -275,17 +277,19 @@ function readyEv(ctx: Ctx, tiles: TileId[], melds: Meld[], discard?: Kind): { uk
     (rules.furiten === 'full' && outlook.some((w) => w.kind === discard || mine.has(w.kind)));
   let live = 0;
   let worth = 0;
+  let yakuman = true;
   for (const w of outlook) {
     const left = ctx.seen.unseen[w.kind]!;
     const ron = furiten ? null : w.ron;
     const how = ron ?? w.tsumo;
     if (!how || left === 0) continue;
+    if (!how.summary.yakuman) yakuman = false;
     const weight = left * (ron ? 1 : SELF_DRAW_ONLY);
     live += weight;
     worth += weight * how.value;
   }
   if (live <= 0) return null;
-  return { ukeire: live, value: worth / live };
+  return { ukeire: live, value: worth / live, yakuman };
 }
 
 /**
@@ -307,7 +311,7 @@ function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles: TileId[]
     if (shanten >= (rules.forms.sets === 5 ? 9 : 7)) continue;
     if (shanten === 0) {
       // ready in shape only: the hand must still change before it can win
-      if (ready) res.push({ plan, shanten, ukeire: ready.ukeire, ev: chance * ready.value });
+      if (ready) res.push({ plan, shanten, ukeire: ready.ukeire, ev: chance * ready.value, yakuman: ready.yakuman });
       else res.push({ plan, shanten: 1, ukeire: 0, ev: winChance(1, 8, ctx.tilesLeft, ctx.unseenTotal) * plan.value * 0.5 });
       continue;
     }
@@ -320,7 +324,7 @@ function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles: TileId[]
   }
   if (ready && !res.some((e) => e.shanten === 0)) {
     const plan: Plan = { id: 'ready', label: 'Ready', value: ready.value, shape: 'standard', allowed: ALL_KINDS };
-    res.push({ plan, shanten: 0, ukeire: ready.ukeire, ev: chance * ready.value });
+    res.push({ plan, shanten: 0, ukeire: ready.ukeire, ev: chance * ready.value, yakuman: ready.yakuman });
   }
   res.sort((a, b) => b.ev - a.ev);
   return res;
@@ -418,6 +422,20 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   if (o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
 
   const kinds = [...new Set(o.discard.map(kindOf))];
+  if (!ctx.tilesLeft) {
+    // There are no more chances to improve. Compare draw qualifications, then deal-in danger.
+    const choices = kinds.map(k => {
+      const tile = pickTile(view, o.discard, k);
+      const draw = drawOutlook(view, tile);
+      const danger = totalDanger(view, k, ctx.threats, ctx.seen);
+      return { tile, draw, danger };
+    });
+    choices.sort((a, b) => Number(!!b.draw?.nagashi) - Number(!!a.draw?.nagashi)
+      || Number(!!b.draw?.ready) - Number(!!a.draw?.ready)
+      || a.danger - b.danger
+      || (b.draw?.readyValue ?? 0) - (a.draw?.readyValue ?? 0));
+    return { type: 'discard', tile: choices[0]!.tile };
+  }
   const scored = scoreDiscards(ctx, counts, kinds, melds, tiles);
   scored.sort((a, b) => b.score - a.score);
   const top = scored[0]!;
@@ -434,6 +452,12 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   // occasional imperfection for gentler personas
   let choice = scored[0]!;
   if (scored.length > 1 && rand() < (1 - persona.skill) * 0.22) choice = scored[Math.min(scored.length - 1, 1 + Math.floor(rand() * 2))]!;
+
+  // A kan or a different riichi discard can destroy an already winning yakuman wait.
+  if (choice.best?.yakuman) {
+    note(choice.kind);
+    return { type: 'discard', tile: pickTile(view, o.discard, choice.kind) };
+  }
 
   // kans: only when they do not set the hand back, and not while defending
   const pr = view.players[ctx.seat]!;
