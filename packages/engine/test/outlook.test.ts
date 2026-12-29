@@ -1,6 +1,6 @@
 /** waitOutlook / previewWin: a wait counts only if the ruleset would really allow the win. */
 import { describe, expect, test } from 'bun:test';
-import { Game, parseKinds, parseTiles, projectView, stackWall, waitOutlook, type Meld, type PlayerView, type RulesetConfig } from '../src/index.ts';
+import { Game, parseKinds, parseTiles, projectView, seatCount, stackWall, VARIANT_LIST, waitOutlook, type Meld, type PlayerView, type RulesetConfig } from '../src/index.ts';
 
 /** Seat 0's view of a fresh hand dealt `hand` (13 tiles) plus a first draw. */
 function viewOf(config: RulesetConfig, hand: string, draw = '1z'): PlayerView {
@@ -134,4 +134,66 @@ describe('shanghai and sichuan', () => {
     expect(w.map((x) => x.kind)).toEqual(kinds('14s'));
     expect(w.every((x) => !x.ron && !x.tsumo && x.reason === 'Still holding tiles of the missing suit')).toBe(true);
   });
+});
+
+describe('ordinary waits agree with legal decisions and settlement', () => {
+  for (const { id: variant } of VARIANT_LIST) for (const tsumo of [false, true]) {
+    test(`${variant} by ${tsumo ? 'self-draw' : 'discard'}`, () => {
+      const config: RulesetConfig = { variant, opts: {} };
+      if (variant === 'sichuan') config.opts.exchangeThree = false;
+      if (variant === 'american') config.opts.charleston = false;
+      const rack = variant === 'american' ? '333m333p333s11z12f' : '1112223334445p' + (variant === 'taiwan' ? '666p' : '');
+      const win = variant === 'american' ? '3m' : '5p';
+      const hands = variant === 'sichuan' ? ['1122334455667s', rack, '1122334455667m'] : [null, rack];
+      // Let South discard once before taking a preview, so no first-turn bonuses apply.
+      const draws = '12s' + (tsumo ? (seatCount(config) === 3 ? '34s' : '346s') : '') + win;
+      const wall = stackWall(config, { hands, draws });
+      const g = Game.create(config, 'ordinary wait', { walls: [wall] });
+      g.start();
+      if (variant === 'sichuan') {
+        for (const { seat } of g.decisions()) g.act(seat, { type: 'dingque', suit: seat < 2 ? 0 : 2 });
+      }
+      function discard(seat: number) {
+        g.act(seat, { type: 'discard', tile: g.hand.players[seat]!.drawn! });
+      }
+      function passClaims() {
+        for (const { seat, options } of g.decisions()) if (options.kind === 'claim') g.act(seat, { type: 'pass' });
+      }
+      discard(0);
+      passClaims();
+      discard(1);
+      passClaims();
+      const view = projectView(g, 1);
+      const wait = waitOutlook(view, view.hand).find(w => w.kind === kinds(win)[0])!;
+      const preview = tsumo ? wait.tsumo : wait.ron;
+      const before = g.state.points[1]!;
+      if (tsumo) {
+        for (let i = 2; i <= view.players.length; i++) {
+          discard(i % view.players.length);
+          passClaims();
+        }
+        g.act(1, { type: 'tsumo' });
+      } else {
+        discard(2);
+        if (variant === 'guangdong') {
+          expect(preview).toBeNull();
+          const options = g.optionsFor(1);
+          expect(options?.kind === 'claim' && options.ron).toBe(false);
+          return;
+        }
+        g.act(1, { type: 'ron' });
+        passClaims();
+      }
+      const result = g.hand.wins[0]!;
+      expect(result.seat).toBe(1);
+      // Classical adds the other players’ scores only at settlement.
+      if (!preview) throw new Error('Missing win preview');
+      expect(result.evaluation).toMatchObject(preview);
+      const paid = result.transfers.reduce((sum, t) => sum + (t.to === 1 ? t.amount : 0), 0);
+      // East pays one extra tai for a non-dealer’s self-draw on the first deal.
+      expect(paid).toBe(preview.value + Number(variant === 'taiwan' && tsumo));
+      expect(paid).toBeGreaterThan(0);
+      expect(g.state.points[1]! - before).toBe(paid);
+    });
+  }
 });

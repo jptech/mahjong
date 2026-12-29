@@ -37,7 +37,7 @@ function stateFor(config: RulesetConfig): GameState {
 export function drawOutlook(view: PlayerView, discard: TileId): DrawStatus | null {
   const { seat, options } = view;
   const check = variantFor(view.variant).drawStatus;
-  if (!check || seat === null || view.wall.remaining || options?.kind !== 'turn' || !options.discard.includes(discard)) return null;
+  if (!check || seat === null || view.wall.remaining || view.fourKansAbort || options?.kind !== 'turn' || !options.discard.includes(discard)) return null;
   const me = view.players[seat]!;
   const tiles = view.drawn === null ? view.hand : [...view.hand, view.drawn];
   const seq = view.players.reduce((n, p) => n + p.discards.length, 0);
@@ -189,7 +189,7 @@ export function readyDrawCount(
   unseen: readonly number[],
   o: { melds: Meld[]; discarding: TileId },
 ): number {
-  if (view.seat === null || view.wall.remaining === 0) return 0;
+  if (view.seat === null || view.wall.remaining === 0 || view.fourKansAbort) return 0;
   const me = view.players[view.seat]!;
   // A player in riichi can only discard the tile just drawn, so cannot change the wait this way.
   if (me.riichi) return 0;

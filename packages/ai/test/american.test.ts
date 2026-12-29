@@ -31,6 +31,19 @@ test('different hidden tiles give identical card advice and decisions', () => {
   expect(new Set(answers).size).toBe(1);
 });
 
+test('the Rainbow sextet needs jokers once all four naturals are accounted for', () => {
+  const game = deal({ hands: ['3333m444p555s12f7z'], draws: '9s' });
+  const v = projectView(game, 0);
+  expect(americanPlan(v, [...v.hand, v.drawn!])).toMatchObject({ name: 'Rainbow', neededJokers: 2 });
+  const tip = americanAdvice(v);
+  expect(tip.say).toContain('2 more jokers');
+  expect(tip.say).not.toContain('[3m]');
+  const one = deal({ hands: ['3333m444p555s12f1j'], draws: '9s' });
+  const next = projectView(one, 0);
+  expect(americanPlan(next, [...next.hand, next.drawn!])?.neededJokers).toBe(1);
+  expect(americanAdvice(next).say).toContain('Win on a self-drawn joker');
+});
+
 test('pair and flower waits never advertise a joker, even with hidden jokers available', () => {
   const game = deal({ hands: ['333m333p3333s11z3y'], draws: '9p' });
   const view = projectView(game, 0);

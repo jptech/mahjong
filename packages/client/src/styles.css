@@ -3322,6 +3322,10 @@ body[data-still] *::after {
 }
 @media (max-height: 540px) and (orientation: landscape) {
   .hud:has(.coach, .coach-pill) .round-card span { display: none; }
+  /* Fit all five indicators beside the coach after the fourth kan. */
+  .hud:has(.coach) .dora-card:has(.tile:nth-child(4)) .tile {
+    --w: 19px !important;
+  }
   /* plates hold both sides at mid-height: the card takes the far side of the table */
   .coach {
     top: 6px;

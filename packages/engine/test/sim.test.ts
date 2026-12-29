@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Game, VARIANT_LIST, type Action, type Decision, type GameState, Rng, isJoker, kindOf, type ExchangeOptions } from '../src/index.ts';
+import { Game, projectView, stackWall, VARIANT_LIST, type Action, type Decision, type RulesetConfig, Rng, isJoker, kindOf, type ExchangeOptions } from '../src/index.ts';
 
 /** A naive legal policy: wins when it can, otherwise random choices. */
 export function randomPolicy(rng: Rng) {
@@ -33,28 +33,25 @@ export function randomPolicy(rng: Rng) {
 }
 
 export function checkInvariants(g: Game): void {
-  const s: GameState = g.state;
-  const h = s.hand!;
-  const total = h.wall.length;
-  // tile conservation: live wall remaining + tail remaining + everything in play == total
-  let inPlay = 0;
+  const s = g.state;
+  const h = g.hand;
   const seen = new Set<number>();
-  const add = (t: number) => { inPlay++; if (seen.has(t)) throw new Error(`duplicate tile ${t}`); seen.add(t); };
-  for (const p of h.players) {
-    p.hand.forEach(add); p.flowers.forEach(add);
+  const add = (t: number) => { if (seen.has(t)) throw new Error(`duplicate tile ${t}`); seen.add(t); };
+  // Bloody Battle includes a shared discard in every winner's logical hand.
+  // Count that physical tile once, just as at a table that ends on the first win.
+  const claimed = new Set(h.wins.filter(w => !w.tsumo).map(w => w.tile));
+  for (const [seat, p] of h.players.entries()) {
+    const win = p.won ? h.wins.find(w => w.seat === seat && !w.tsumo) : undefined;
+    if (win) expect(p.hand).toContain(win.tile);
+    for (const t of p.hand) if (t !== win?.tile) add(t);
+    p.flowers.forEach(add);
     for (const m of p.melds) m.tiles.forEach(add);
     for (const d of p.discards) if (!d.claimed) add(d.tile);
   }
-  const ph = h.phase;
-  if (ph.t === 'claim' && ph.source === 'kakan') { /* tile is in the meld already */ }
-  // claimed discards that went to winners are inside winner hands (bloody battle) or win records
-  const drawn = h.drawn;
-  const undrawn = total - drawn;
-  // in-play + undrawn should be total, except tiles claimed by ron (not in any hand in non-bloody mode)
-  const ronTiles = h.wins.filter((w) => !w.tsumo && !h.players[w.seat]!.won).length;
-  const uniqueRon = new Set(h.wins.filter((w) => !w.tsumo && !h.players[w.seat]!.won).map((w) => w.tile)).size;
-  void ronTiles;
-  expect(inPlay + undrawn + uniqueRon).toBe(total);
+  claimed.forEach(add);
+  expect(seen.size).toBe(h.drawn);
+  for (let i = h.head; i < h.wall.length; i++) if (!h.tailTaken.includes(i)) add(h.wall[i]!);
+  expect(seen.size).toBe(h.wall.length);
   // points conservation
   const sum = s.points.reduce((a, b) => a + b, 0) + s.pot;
   expect(sum).toBe(s.points.length * s.rules.startingPoints);
@@ -73,8 +70,8 @@ function exchangePick(g: Game, seat: number, o: ExchangeOptions): Action {
   throw new Error('no suit with 3 tiles');
 }
 
-export function runGame(variantId: string, seed: string, opts: Record<string, unknown> = {}) {
-  const g = Game.create({ variant: variantId as never, opts: opts as never }, seed);
+export function runGame(config: RulesetConfig, seed: string) {
+  const g = Game.create(config, seed);
   const rng = new Rng(seed + 'policy');
   const policy = randomPolicy(rng);
   g.start();
@@ -85,21 +82,37 @@ export function runGame(variantId: string, seed: string, opts: Record<string, un
     const d = ds[0]!;
     const a = d.options.kind === 'exchange' ? exchangePick(g, d.seat, d.options) : policy(d);
     g.act(d.seat, a);
-    if (g.state.hand && g.state.hand.phase.t !== 'handEnd' && g.state.hand.phase.t !== 'gameEnd') checkInvariants(g);
+    checkInvariants(g);
     if (++steps > 200000) throw new Error('runaway game');
   }
   return g;
 }
 
 describe('simulation', () => {
+  test('two Sichuan winners share one discard while the other two seats keep playing', () => {
+    const config: RulesetConfig = { variant: 'sichuan', opts: { exchangeThree: false } };
+    const hands = ['1122334455667s', '123456789m23p55p', '123456789m23p66p'];
+    const wall = stackWall(config, { hands, draws: '4p' });
+    const g = Game.create(config, 'shared discard', { walls: [wall] });
+    g.start();
+    for (const { seat } of g.decisions()) g.act(seat, { type: 'dingque', suit: seat === 0 ? 0 : 2 });
+    const tile = g.hand.players[0]!.drawn!;
+    g.act(0, { type: 'discard', tile });
+    for (const { seat } of g.decisions()) g.act(seat, { type: seat === 3 ? 'pass' : 'ron' });
+    expect(g.hand.wins.map(w => w.tile)).toEqual([tile, tile]);
+    expect(g.decisions()[0]?.seat).toBe(3);
+    checkInvariants(g);
+  });
   for (const v of VARIANT_LIST) {
     test(`${v.id}: random full games terminate with conserved tiles and points`, () => {
       for (let i = 0; i < 8; i++) {
-        const g = runGame(v.id, `${v.id}-${i}`, v.id === 'riichi' ? { length: 'east' } : v.id === 'sichuan' ? {} : { length: 'east', minFaan: 0, requirement: 'any', dealerRepeatsOnDraw: false });
+        const preset = v.presets[i % v.presets.length]!;
+        const g = runGame({ variant: v.id, opts: preset.opts }, `${v.id}-${i}`);
         expect(g.state.standings!.length).toBe(g.state.rules.playerCount ?? 4);
         // replay determinism
         const r = Game.replay(g.state.config, g.state.seed, g.log);
-        expect(r.state.points).toEqual(g.state.points);
+        expect(r.state).toStrictEqual(g.state);
+        expect(projectView(g, null).handLabel).toBe(v.handLabel({ ...g.hand, handsPlayed: g.state.handsPlayed - 1 }));
       }
     }, 60000);
   }

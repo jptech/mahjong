@@ -1,7 +1,7 @@
 /** North can be a bonus, a pair, a winning draw or a winning claim. Keep the helpers in sync. */
 import { expect, test } from 'bun:test';
 import { decide, persona, seenCounts } from '@mahjong/ai';
-import { Game, NORTH, parseKinds, projectView, stackWall, type WallSpec } from '@mahjong/engine';
+import { Game, kindOf, NORTH, parseKinds, projectView, stackWall, type WallSpec } from '@mahjong/engine';
 import { autoMove, NO_AUTOS } from '../src/state/auto.ts';
 import { discardHint } from '../src/state/hints.ts';
 import { advise } from '../src/tutorial/coach.ts';
@@ -32,6 +32,24 @@ for (const variant of ['riichi', 'sanma'] as const) {
     expect(tip.say).toContain('23 unseen');
   });
 }
+
+test('Kita must not split a Little Four Winds wait, even when North is the draw', () => {
+  for (const [hand, draws] of [['1112223334z123s', '5p'], ['111222333z123s5p', '4z']] as const) {
+    const g = deal({ hands: [hand], draws: draws + '4z' });
+    const v = projectView(g, 0);
+    const five = [...v.hand, v.drawn!].find(t => kindOf(t) === parseKinds('5p')[0])!;
+    const move = decide(v, persona('owl'), () => 0.5);
+    expect(move).toEqual({ type: 'discard', tile: five });
+    expect(advise(v, nameOf)).toMatchObject({ tile: five });
+    expect(discardHint(v, five)?.waits).toEqual([{ kind: NORTH, ron: true, tsumo: true, left: 3 }]);
+    g.act(0, move);
+    for (const d of g.decisions()) if (d.options.kind === 'claim') g.act(d.seat, { type: 'pass' });
+    g.act(1, { type: 'discard', tile: g.hand.players[1]!.drawn! });
+    g.act(0, { type: 'ron' });
+    for (const d of g.decisions()) if (d.options.kind === 'claim') g.act(d.seat, { type: 'pass' });
+    expect(g.hand.wins[0]!.evaluation.items.map(i => i.key)).toContain('shousuushii');
+  }
+});
 
 test('Kita leaves a normal Riichi opportunity. The coach, counts and tile tips agree.', () => {
   const g = deal({ hands: ['123456p34578s99m'], draws: '4z', tail: '7z', dora: '3z' });

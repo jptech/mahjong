@@ -83,7 +83,7 @@ describe('kans', () => {
       discard(g, seat, seat === 1);
       pass(g);
     }
-    g.act(2, { type: 'kakan', tile: g.hand.players[2]!.drawn! });
+    const declaration = g.act(2, { type: 'kakan', tile: g.hand.players[2]!.drawn! }).find(e => e.type === 'kan')!;
     g.act(1, { type: 'ron' });
     pass(g);
     const w = g.hand.wins[0]!;
@@ -91,6 +91,8 @@ describe('kans', () => {
     expect(w.evaluation.items.map((i) => i.key)).toEqual(expect.arrayContaining(['riichi', 'ippatsu', 'chankan']));
     expect(w.doraIndicators).toHaveLength(1);
     expect(g.hand.players[2]!.melds[0]!.type).toBe('pon');
+    expect(declaration.meld.type).toBe('kakan');
+    expect(declaration.meld.tiles).toHaveLength(4);
   });
 
   function fourth(abortiveDraws: boolean): Game {

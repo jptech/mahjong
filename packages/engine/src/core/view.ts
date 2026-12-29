@@ -77,6 +77,8 @@ export interface PlayerView {
   honba: number;
   pot: number;
   wall: WallView;
+  /** Four completed kans by several players leave only the replacement win or Ron. */
+  fourKansAbort?: boolean;
   doraIndicators: TileId[];
   players: PublicPlayer[];
   /** Viewer's concealed tiles, sorted, excluding the drawn tile. */
@@ -150,17 +152,20 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
   return {
     seat,
     variant: s.config.variant,
-    config: s.config,
-    handLabel: game.variant.handLabel({ roundWind: h.roundWind, handNumber: h.handNumber, handsPlayed: s.handsPlayed }),
+    config: { variant: s.config.variant, opts: { ...s.config.opts } },
+    // The final acknowledgement increments the completed count without dealing again.
+    handLabel: game.variant.handLabel({ roundWind: h.roundWind, handNumber: h.handNumber, handsPlayed: s.handsPlayed - Number(s.over) }),
     roundWind: h.roundWind,
     handNumber: h.handNumber,
     handsPlayed: s.handsPlayed,
     dealer: h.dealer,
     honba: h.honba,
     pot: s.pot,
+    ...((ph.t === 'turn' || (ph.t === 'claim' && ph.source === 'discard')) && game.fourKansAbort()
+      ? { fourKansAbort: true } : {}),
     wall: {
       size: h.wall.length,
-      dice: h.dice,
+      dice: [...h.dice],
       dealer: h.dealer,
       head: h.head,
       tailTaken: h.tailTaken.slice(),
@@ -181,8 +186,8 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
     options: seat === null ? null : (decisions.find((d) => d.seat === seat)?.options ?? null),
     furiten,
     furitenWhy,
-    lastResult: ph.t === 'handEnd' || ph.t === 'gameEnd' ? s.lastResult : null,
-    standings: s.standings,
+    lastResult: ph.t === 'handEnd' || ph.t === 'gameEnd' ? structuredClone(s.lastResult) : null,
+    standings: s.standings?.map(row => ({ ...row })) ?? null,
     over: s.over,
   };
 }

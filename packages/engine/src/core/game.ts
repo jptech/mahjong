@@ -236,8 +236,12 @@ export class Game {
     return this.state.over;
   }
 
-  /** Decisions currently awaited. */
+  /** Cached options and pending claims belong to the engine, even in a local match. */
   decisions(): Decision[] {
+    return structuredClone(this.pendingDecisions());
+  }
+
+  private pendingDecisions(): Decision[] {
     const h = this.state.hand;
     if (!h) return [];
     const ph = h.phase;
@@ -272,7 +276,7 @@ export class Game {
 
   /** Apply one seat's decision. Throws IllegalActionError for anything not currently allowed. */
   act(seat: Seat, action: Action): GameEvent[] {
-    const options = this.optionsFor(seat);
+    const options = this.pendingDecisions().find(d => d.seat === seat)?.options;
     if (!options) throw new IllegalActionError(`seat ${seat} has no decision pending`);
     this.validate(seat, action, options);
     this.log.push({ seat, action: structuredClone(action) });
@@ -287,7 +291,8 @@ export class Game {
     const e = this.out;
     this.out = [];
     this.optionCache = [];
-    return e;
+    // A later upgrade or robbery changes the meld on the table, never an earlier event.
+    return structuredClone(e);
   }
 
   private emit(e: GameEvent): void {
@@ -733,7 +738,7 @@ export class Game {
   }
 
   /** A fourth kan shared by several players leaves just a last chance to win. */
-  private fourKansAbort(): boolean {
+  fourKansAbort(): boolean {
     const { kans } = this.hand;
     return this.rules.abortiveDraws && kans.length >= 4 && kans.some((s) => s !== kans[0]);
   }
@@ -891,7 +896,7 @@ export class Game {
       case 'minkan':
       case 'pass': {
         const ph = h.phase as Extract<Phase, { t: 'claim' }>;
-        ph.responses[seat] = a;
+        ph.responses[seat] = structuredClone(a);
         if (ph.options.every((opt, s) => !opt || ph.responses[s])) this.resolveClaims();
         return;
       }

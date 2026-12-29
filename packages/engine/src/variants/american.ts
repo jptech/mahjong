@@ -150,6 +150,8 @@ export interface AmericanPlan extends CardLine {
   groups: Group[];
   /** No combination of unseen tiles currently completes this line. */
   blocked: boolean;
+  /** Minimum additional jokers needed even if every unseen natural arrives. */
+  neededJokers: number;
   merit: number;
 }
 
@@ -170,7 +172,7 @@ export function americanPlan(view: PlayerView, tiles: readonly TileId[], melds: 
   if (view.drawn !== null) known.add(view.drawn);
   const seen = counts([...known]);
   let best: Target | null = null;
-  let merit = -Infinity, distance = 13, blocked = false;
+  let merit = -Infinity, distance = 13, blocked = false, neededJokers = 0;
   for (const goal of candidates(melds)) {
     const { groups, line } = goal;
     let fixed = 0, wild = 0, mustJoker = 0, dead = false, cost = 0;
@@ -188,15 +190,17 @@ export function americanPlan(view: PlayerView, tiles: readonly TileId[], melds: 
         cost += 0.09 * Math.max(0, need - 1) + 0.06 * Math.max(0, need + 1 - unseen);
       }
     }
-    dead ||= mustJoker > c[JOKER]! + 8 - seen[JOKER]!;
+    const shortage = Math.max(0, mustJoker - c[JOKER]!);
+    dead ||= shortage > 8 - seen[JOKER]!;
     const n = fixed + Math.max(0, wild - c[JOKER]!);
-    const score = -n - cost - (dead ? 50 : 0) - Math.max(0, mustJoker - c[JOKER]!) * 0.37
+    const score = -n - cost - (dead ? 50 : 0) - shortage * 0.37
       - (line.concealed && n > 1 ? 0.3 : 0) + line.value / 300;
     if (score > merit) {
       best = goal;
       merit = score;
       distance = n - 1;
       blocked = dead;
+      neededJokers = shortage;
     }
   }
   if (!best) return null;
@@ -207,7 +211,7 @@ export function americanPlan(view: PlayerView, tiles: readonly TileId[], melds: 
     keep.push(...group);
     if (count >= 3) keep.push(...jokers.splice(0, count - group.length));
   }
-  return { ...best.line, keep, distance, blocked, merit, groups: best.groups, example: diagram(best.groups) };
+  return { ...best.line, keep, distance, blocked, neededJokers, merit, groups: best.groups, example: diagram(best.groups) };
 }
 
 export const american: Variant = {

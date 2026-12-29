@@ -122,17 +122,23 @@ function waitsText(view: PlayerView, discard: TileId) {
 }
 
 /** Point to concrete gaps in this rack, giving natural-only groups priority. */
-function target(plan: AmericanPlan | null) {
+function target(view: PlayerView, plan: AmericanPlan | null) {
   if (!plan) return 'Check the Garden card for a compatible line.';
   if (plan.blocked) return 'The visible tiles block every compatible line. Watch for a joker trade.';
   const gaps = plan.groups.filter(({ kind, count }) =>
     plan.keep.filter((t) => ck(t) === kind).length < count);
   const fixed = gaps.filter((g) => g.count < 3);
-  const needs = fixed.length ? fixed : gaps;
+  const unseen = seenCounts(view).unseen;
+  const needs = fixed.length ? fixed : gaps.filter(g => unseen[g.kind]);
   const names = needs.map(({ kind }) => kind === 34 ? 'flowers' : '[' + kindToString(kind) + ']');
+  if (!fixed.length && plan.neededJokers) {
+    names.push(plan.neededJokers === 1 ? 'one more joker' : plan.neededJokers + ' more jokers');
+  }
   if (!names.length) return 'Keep the tiles for ' + plan.name + '.';
   const list = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
   if (fixed.length) return 'For ' + plan.name + ', look for ' + list + '. Jokers cannot fill singles or pairs.';
+  if (plan.neededJokers) return 'For ' + plan.name + ', look for ' + list + '.';
+  if (!unseen[JOKER]) return 'Build up ' + list + ' for ' + plan.name + '.';
   return 'Build up ' + list + ' for ' + plan.name + '. Jokers can help here.';
 }
 
@@ -168,7 +174,7 @@ export function americanAdvice(view: PlayerView): Advice {
       const send = tiles.length ? 'Pass ' + tiles.map(tile).join(' ') + '. ' : '';
       const why = n ? 'Forward ' + n + ' unseen to protect ' + name + '.'
         : tiles.some((t) => plan?.keep.includes(t)) ? 'This pass is required. Recheck ' + name + ' after you receive the next tiles.'
-        : target(plan);
+        : target(view, plan);
       return { say: send + why, exchange: tiles };
     }
     case 'redeem':
@@ -196,7 +202,7 @@ export function americanAdvice(view: PlayerView): Advice {
         return { say: 'Discard ' + tile(move.tile) + '. The wall is empty. ' + why, tile: move.tile };
       }
       const finish = plan && plan.distance <= 0 ? waitsText(view, move.tile) : '';
-      const why = finish ? 'Aim for ' + name + '. ' + finish : target(plan);
+      const why = finish ? 'Aim for ' + name + '. ' + finish : target(view, plan);
       return { say: 'Discard ' + tile(move.tile) + '. ' + why, tile: move.tile };
     }
     default:

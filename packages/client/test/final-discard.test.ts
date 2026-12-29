@@ -1,6 +1,6 @@
 /** Compare the coach, opponents and last-discard tip with the actual draw settlement. */
 import { expect, test } from 'bun:test';
-import { drawOutlook, Game, isJoker, projectView, stackWall, type RulesetConfig } from '@mahjong/engine';
+import { drawOutlook, Game, isJoker, parseKinds, projectView, stackWall, type RulesetConfig } from '@mahjong/engine';
 import { decide, persona } from '@mahjong/ai';
 import { discardHint, finalDiscardNote, handStatus } from '../src/state/hints.ts';
 import { advise } from '../src/tutorial/coach.ts';
@@ -74,3 +74,42 @@ test('Nagashi Mangan needs an unclaimed row of terminals and honors right throug
   view.players[0]!.discards.push({ tile: 0, claimed: true, seq: 0, riichi: false, tsumogiri: false });
   expect(drawOutlook(view, east)?.nagashi).toBe(false);
 });
+
+for (const variant of ['riichi', 'sanma'] as const) {
+  function fourthKan(abortiveDraws: boolean, replacement: string) {
+    const config = { variant, opts: { abortiveDraws } };
+    const wall = stackWall(config, {
+      hands: ['111122223333p6z', '4444s567p678s22z2s'], draws: '7z3s', tail: '678p' + replacement,
+    });
+    const game = Game.create(config, 'four', { walls: [wall] });
+    game.start();
+    for (const kind of parseKinds('123p')) game.act(0, { type: 'ankan', kind });
+    game.act(0, { type: 'discard', tile: game.hand.players[0]!.drawn! });
+    for (const d of game.decisions()) if (d.options.kind === 'claim') game.act(d.seat, { type: 'pass' });
+    game.act(1, { type: 'ankan', kind: parseKinds('4s')[0]! });
+    return game;
+  }
+
+  test(`${variant} avoids staking a riichi stick just before a four-kan abort`, () => {
+    const game = fourthKan(true, '5z');
+    const v = projectView(game, 1);
+    expect(v.wall.remaining).toBeGreaterThan(4);
+    expect(v.fourKansAbort).toBe(true);
+    expect(handStatus(v)).toBeNull();
+    expect(discardHint(v, v.drawn!)).toBeNull();
+    const tip = advise(v, String)!;
+    expect(tip.say).toContain('four kans');
+    const move = decide(v, persona('owl'), () => 0.5);
+    expect(move).toEqual({ type: 'discard', tile: tip.tile! });
+    game.act(1, move);
+    for (const d of game.decisions()) if (d.options.kind === 'claim') game.act(d.seat, { type: 'pass' });
+    expect(game.state.lastResult?.abortive).toBe('suukaikan');
+    expect(game.state.pot).toBe(0);
+    const winning = projectView(fourthKan(true, '1s'), 1);
+    expect(advise(winning, String)?.action).toBe('tsumo');
+    const continuing = projectView(fourthKan(false, '5z'), 1);
+    expect(continuing.fourKansAbort).toBeFalsy();
+    expect(advise(continuing, String)?.action).toBe('riichi');
+    expect(handStatus(continuing)).not.toBeNull();
+  });
+}

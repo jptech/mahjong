@@ -92,6 +92,7 @@ test('throwing back a third copy can get a short hand ready on Last Tile', () =>
       expect(v.options).toMatchObject({ tsumo: false });
       expect(handStatus(v)?.hint.waits).toEqual([{ kind: four, left: 1, ron: true, tsumo: true }]);
       expect(handStatus(v)?.hint).toEqual(discardHint(v, v.drawn!)!);
+      expect(handProgress(v, v.hand)).toEqual({ shanten: 0, improving: 1 });
     }
     g.act(seat, { type: 'discard', tile: v.drawn! });
     for (const d of g.decisions()) if (d.options.kind === 'claim') {

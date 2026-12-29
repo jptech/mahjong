@@ -18,6 +18,7 @@ import {
   isYaochu,
   kindOf,
   kuikaeForbidden,
+  NORTH,
   shanten,
   shantenKnitted,
   shantenOrphans,
@@ -415,14 +416,12 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   const tiles = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   const counts = countIds(tiles);
 
-  // Keep North when a rare orphans hand is close or it is already part of a useful set.
-  if (o.kita?.length && (view.players[ctx.seat]!.riichi || (counts[30] === 1 && shantenOrphans(counts) > 2))) {
-    return { type: 'kita', tile: o.kita[0]! };
-  }
-  if (o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
+  const kita = o.kita?.[0];
+  const extract = kita !== undefined && (view.players[ctx.seat]!.riichi || (counts[NORTH] === 1 && shantenOrphans(counts) > 2));
+  if (!extract && o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
 
   const kinds = [...new Set(o.discard.map(kindOf))];
-  if (!ctx.tilesLeft) {
+  if (!ctx.tilesLeft || view.fourKansAbort) {
     // There are no more chances to improve. Compare draw qualifications, then deal-in danger.
     const choices = kinds.map(k => {
       const tile = pickTile(view, o.discard, k);
@@ -439,6 +438,11 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   const scored = scoreDiscards(ctx, counts, kinds, melds, tiles);
   scored.sort((a, b) => b.score - a.score);
   const top = scored[0]!;
+  // A lone North can be the pair wait for Little Four Winds. Extracting a spare
+  // North still leaves a yakuman intact when we would have discarded it anyway.
+  if (extract && (!top.best?.yakuman || top.kind === NORTH)) {
+    return { type: 'kita', tile: kita };
+  }
   const fold = foldWeight(ctx, top.best);
   const note = (kind: Kind): void => {
     ctx.why = { before: null, after: scored.find((x) => x.kind === kind)?.best ?? null, fold, defensive: fold > 0 && kind !== top.kind };
@@ -711,7 +715,10 @@ export function handProgress(view: PlayerView, tiles: readonly TileId[], melds?:
   const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen, unseenTotal: total(seen), threats: [], rand: () => 0.5, tilesLeft: view.wall.remaining };
   const ms = melds ?? myMelds(ctx);
   const counts = countIds(tiles.filter((t) => t < 136));
-  const waits = waitOutlook(view, tiles, { melds: ms });
+  // A rack evaluated after a proposed discard can earn Last Tile on the fourth copy.
+  const proposed = rulesOf(view).lastCopy && view.options?.kind === 'turn'
+    ? view.options.discard.filter(t => !tiles.includes(t) && !ms.some(m => m.tiles.includes(t))) : [];
+  const waits = waitOutlook(view, tiles, { melds: ms, proposedDiscards: proposed.length === 1 ? proposed.map(kindOf) : [] });
   const improvingNow = waits.reduce((n, w) => n + (w.tsumo || (w.ron && !view.furiten) ? seen.unseen[w.kind]! : 0), 0);
   if (improvingNow) return { shanten: 0, improving: improvingNow };
   const card = getVariant(view.variant).card;

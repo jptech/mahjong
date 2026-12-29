@@ -47,7 +47,7 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
     // open sets in the first few turns are seldom a ready hand yet
     if (!p.riichi && p.discards.length < 6) level *= 0.5;
     // On the last discard even a closed hand can win, including on the last-discard bonus.
-    if (!view.wall.remaining) level = Math.max(level, 0.25);
+    if (!view.wall.remaining || view.fourKansAbort) level = Math.max(level, 0.25);
     if (p.wind === 0) level *= 1.15;
     if (level <= 0) continue;
     const safe = new Set<Kind>();

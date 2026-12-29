@@ -97,7 +97,9 @@ const memo = new WeakMap<PlayerView, Map<string, DiscardHint | null>>();
 
 /** The final discard can still be claimed, but cannot lead to another draw. */
 export function finalDiscardNote(view: PlayerView, tile: TileId): string | null {
-  if (view.wall.remaining || view.options?.kind !== 'turn' || !view.options.discard.includes(tile)) return null;
+  if (view.options?.kind !== 'turn' || !view.options.discard.includes(tile)) return null;
+  if (view.fourKansAbort) return 'Several players made four kans. If nobody wins on this discard, the hand restarts.';
+  if (view.wall.remaining) return null;
   const draw = drawOutlook(view, tile);
   if (draw?.nagashi) return 'At an exhaustive draw, this discard earns Nagashi Mangan.';
   if (draw?.flowerPig) return 'You still hold your missing suit and face the flower pig penalty at a draw.';
@@ -110,7 +112,7 @@ export function finalDiscardNote(view: PlayerView, tile: TileId): string | null 
 
 /** What discarding `tile` leaves you with. */
 export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
-  if (view.seat === null || !view.wall.remaining) return null;
+  if (view.seat === null || !view.wall.remaining || view.fourKansAbort) return null;
   const opts = view.options;
   if (opts?.kind !== 'turn' || !(o.riichi ? opts.riichi : opts.discard).includes(tile)) return null;
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
@@ -234,7 +236,7 @@ export function waysNote(h: DiscardHint): string | null {
  * and whether those tiles can win. Null when it is not one tile from complete.
  */
 export function handStatus(view: PlayerView): { hint: DiscardHint; note: string | null } | null {
-  if (!view.wall.remaining) return null;
+  if (!view.wall.remaining || view.fourKansAbort) return null;
   if (view.seat === null || (view.phase !== 'turn' && view.phase !== 'claim')) return null;
   if (view.players[view.seat]!.won) return null;
   // The winning tile is already in view. The action bar explains this win, including any
