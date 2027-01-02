@@ -18,7 +18,7 @@ function prepared(config: RulesetConfig, spec: WallSpec, dealer = 0) {
 
 for (const { id: variant } of VARIANT_LIST) {
   test(`${variant}: a pair alone cannot supply the missing sets`, () => {
-    expect(scoreHand({ variant, hand: '2p', win: '2p', tsumo: true })).toBeNull();
+    expect(scoreHand({ variant, hand: '2p', win: '2p', tsumo: true, ...(variant === 'wuhan' ? { wild: '1z' } : {}) })).toBeNull();
   });
 }
 

@@ -8,10 +8,12 @@
  * public facts are used.
  */
 import { waitsOf } from '../hand/waits.ts';
+import type { HandForms } from '../hand/agari.ts';
 import { shanten } from '../hand/shanten.ts';
 import { countIds, isRedId, JOKER, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { Game, variantFor } from './game.ts';
 import { lastCopy } from './last-copy.ts';
+import { handForms, wildsThrown } from './wild.ts';
 import type { GameState } from './state.ts';
 import type { Meld, RulesetConfig, WinEvaluation } from './types.ts';
 import type { DrawStatus, WinContext } from './variant.ts';
@@ -31,6 +33,11 @@ function stateFor(config: RulesetConfig): GameState {
     states.set(key, s);
   }
   return s;
+}
+
+/** What the viewer's hand can win as: the ruleset's forms with this hand's wild tile. */
+export function formsOf(view: PlayerView, melds?: readonly Meld[]): HandForms {
+  return handForms(stateFor(view.config).rules, view.wild?.kind, melds ?? (view.seat === null ? [] : view.players[view.seat]!.melds));
 }
 
 /** What this seat qualifies for if the final discard goes unclaimed. Other hands stay unknown. */
@@ -131,6 +138,7 @@ export function previewWin(view: PlayerView, q: WinQuery): WinEvaluation | null 
     uraIndicators: [],
     missingSuit: me.missingSuit,
     priorWins: view.players.filter((p) => p.won).length,
+    ...(view.wild ? { wild: view.wild.kind, kongRow: 0, wildsThrown: wildsThrown(me.discards, view.wild.kind, q.proposedDiscards) } : {}),
   };
   return variantFor(view.variant).evaluate(state, ctx);
 }
@@ -163,7 +171,7 @@ export function waitOutlook(
   const held = c.slice();
   if (!card) for (const m of melds) for (const t of m.tiles) held[kindOf(t)]!++;
   const out: WaitOutlook[] = [];
-  for (const kind of card?.waits(tiles, melds) ?? waitsOf(c, rules.forms, held)) {
+  for (const kind of card?.waits(tiles, melds) ?? waitsOf(c, formsOf(view, melds), held)) {
     if (rules.excludedKinds?.includes(kind)) continue;
     const q = { ...o, concealed: tiles, kind, melds };
     const ron = previewWin(view, { ...q, tsumo: false });
@@ -176,6 +184,16 @@ export function waitOutlook(
     out.push(w);
   }
   return out;
+}
+
+/** Is there a tile, with copies to spare, that would really win? Stops at the first it finds. */
+function winsOnSomething(view: PlayerView, concealed: readonly TileId[], unseen: readonly number[], o: { melds: Meld[]; drew: Kind; proposedDiscards: Kind[] }): boolean {
+  const c = countIds(concealed);
+  const held = c.slice();
+  for (const m of o.melds) for (const t of m.tiles) held[kindOf(t)]!++;
+  const q = { concealed, melds: o.melds, proposedDiscards: o.proposedDiscards };
+  return waitsOf(c, formsOf(view, o.melds), held).some((kind) => (unseen[kind] ?? 0) > Number(kind === o.drew) &&
+    (previewWin(view, { ...q, kind, tsumo: true })?.valid || previewWin(view, { ...q, kind, tsumo: false })?.valid));
 }
 
 /**
@@ -197,7 +215,8 @@ export function readyDrawCount(
   const { melds } = o;
   const counts = countIds(concealed);
   const card = variantFor(view.variant).card;
-  if ((card?.progress(concealed, melds) ?? shanten(counts, melds.length, rules.forms)) > 1) return 0;
+  const forms = formsOf(view, melds);
+  if ((card?.progress(concealed, melds) ?? shanten(counts, melds.length, forms)) > 1) return 0;
 
   const held = new Set([...concealed, ...melds.flatMap((m) => m.tiles)]);
   const discards = new Map(concealed.map((t) => [kindOf(t), t]));
@@ -214,7 +233,7 @@ export function readyDrawCount(
     if (tile === undefined) continue;
     if (!card) {
       counts[kind]!++;
-      const shapeReady = shanten(counts, melds.length, rules.forms) <= 0;
+      const shapeReady = shanten(counts, melds.length, forms) <= 0;
       counts[kind]!--;
       if (!shapeReady) continue;
     } else if (card.progress([...concealed, tile], melds) > 0) continue;
@@ -234,7 +253,7 @@ export function readyDrawCount(
       if (!card) {
         counts[kind]!++;
         counts[discardKind]!--;
-        const shapeReady = shanten(counts, melds.length, rules.forms) === 0;
+        const shapeReady = shanten(counts, melds.length, forms) === 0;
         counts[discardKind]!++;
         counts[kind]!--;
         if (!shapeReady) continue;
@@ -243,6 +262,12 @@ export function readyDrawCount(
       // In a missing-suit game a discard that breaks the rule would leave a tile of that suit
       // in the hand, and the scorer rejects every wait for that hand.
       const rest = [...concealed.filter((t) => t !== discard), tile];
+      if (view.wild && rules.furiten !== 'full') {
+        // a wild tile can wait on all 34 kinds: one that wins is enough
+        if (!winsOnSomething(view, rest, unseen, { melds, drew: kind, proposedDiscards: [kindOf(o.discarding), discardKind] })) continue;
+        total += copies;
+        break;
+      }
       const waits = waitOutlook(view, rest, {
         melds, ...(rules.lastCopy ? { proposedDiscards: [kindOf(o.discarding), discardKind] } : {}),
       });

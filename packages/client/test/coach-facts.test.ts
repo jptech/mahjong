@@ -15,6 +15,7 @@ const nameOf = (s: Seat) => PERSONAS[s]!.name;
 /** Copies of each kind not in view, counted the long way from the view alone. */
 function unseenFrom(view: PlayerView): number[] {
   const ids = new Set<TileId>([...view.hand, ...(view.drawn !== null ? [view.drawn] : []), ...view.doraIndicators]);
+  if (view.wild?.indicator) ids.add(view.wild.indicator.tile);
   for (const p of view.players) {
     p.flowers.forEach(t => ids.add(t));
     for (const d of p.discards) if (!d.claimed) ids.add(d.tile);

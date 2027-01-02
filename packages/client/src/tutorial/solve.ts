@@ -28,8 +28,11 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
     }
     case 'tsumo':
       return o.kind === 'turn' && o.tsumo ? { type: 'tsumo' } : null;
-    case 'kita':
-      return o.kind === 'turn' && o.kita?.length ? { type: 'kita', tile: o.kita[0]! } : null;
+    case 'kita': {
+      const want = ks(e.tile);
+      const tile = o.kind === 'turn' ? o.kita?.find((t) => !want.length || want.includes(kindOf(t))) : undefined;
+      return tile === undefined ? null : { type: 'kita', tile };
+    }
     case 'expose':
       return o.kind === 'claim' && o.expose?.[0] ? { type: 'expose', tiles: o.expose[0] } : null;
     case 'redeem':

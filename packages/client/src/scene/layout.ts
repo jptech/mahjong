@@ -58,6 +58,8 @@ const POND_SHAPE: Record<VariantId, { cols: number; left: number }> = {
   guangdong: { cols: 6, left: -3.72 },
   zungjung: { cols: 7, left: -4.55 },
   classical: { cols: 7, left: -4.55 },
+  hangzhou: { cols: 7, left: -4.55 },
+  wuhan: { cols: 7, left: -4.55 },
 };
 /** Where a riichi stick lies: against the console, in front of its owner's discards. */
 export const STICK_Z = CONSOLE_HALF + 0.22;
@@ -236,6 +238,8 @@ export function layout(input: LayoutInput): Placement[] {
   // wall
   const taken = new Set(view.wall.tailTaken);
   const dora = new Map<number, number>();
+  const flipped = view.wild?.indicator;
+  if (flipped) dora.set(flipped.position, flipped.tile);
   view.wall.doraPositions.forEach((p, i) => dora.set(p, view.doraIndicators[i] ?? HIDDEN));
   for (let pos = view.wall.head; pos < view.wall.size; pos++) {
     if (taken.has(pos)) continue;

@@ -2,6 +2,7 @@
  * Hand-analysis primitives for the AI, operating on what a seat can legitimately see.
  */
 import {
+  blocksAway,
   getVariant,
   isDragon,
   isHonor,
@@ -9,6 +10,7 @@ import {
   isWind,
   isYaochu,
   kindOf,
+  shantenEyes,
   shantenKnitted,
   shantenOrphans,
   shantenSevenPairs,
@@ -46,6 +48,7 @@ export function seenCounts(view: PlayerView): Seen {
     if (p.winTile !== null) add(p.winTile);
   }
   view.doraIndicators.forEach(add);
+  if (view.wild?.indicator) add(view.wild.indicator.tile);
   const unseen = new Array<number>(rules.cardHand ? 43 : 34).fill(0);
   unseen.fill(4, 0, rules.honors ? 34 : 27);
   if (rules.cardHand) unseen[34] = unseen[42] = 8;
@@ -63,7 +66,7 @@ export function rulesOf(view: PlayerView): CoreRules {
 
 // ───────────────────────────── plans ─────────────────────────────
 
-export type PlanShape = 'standard' | 'pungs' | 'pairs' | 'orphans' | 'knitted';
+export type PlanShape = 'standard' | 'pungs' | 'pairs' | 'orphans' | 'knitted' | 'loose';
 
 export interface Plan {
   id: string;
@@ -71,6 +74,13 @@ export interface Plan {
   shape: PlanShape;
   sets?: 4 | 5;
   allowQuad?: boolean;
+  /** Tiles of this kind stand in for any other, up to `maxWild` of them. */
+  wild?: Kind;
+  maxWild?: number;
+  /** Aim for the wait on any tile: everything complete, and one wild tile over. */
+  anyTile?: boolean;
+  /** The pair has to be one of these. */
+  eyes?: readonly Kind[];
   /** Kinds allowed in the finished hand. */
   allowed: boolean[];
   /** Rough value of a win with this plan (variant points). */
@@ -103,9 +113,11 @@ export function shantenPungs(c: number[], melds: number, target = 4): number {
  */
 export function planShanten(c: number[], melds: number, plan: Plan): number {
   const f = new Array<number>(34);
-  let usable = 0;
+  const wilds = plan.wild === undefined ? 0 : Math.min(plan.maxWild ?? 4, c[plan.wild]!);
+  if (plan.anyTile && !wilds) return 99;
+  let usable = wilds;
   for (let k = 0; k < 34; k++) {
-    const n = plan.allowed[k] ? c[k]! : 0;
+    const n = plan.allowed[k] && k !== plan.wild ? c[k]! : 0;
     f[k] = n;
     usable += n;
   }
@@ -119,10 +131,13 @@ export function planShanten(c: number[], melds: number, plan: Plan): number {
     raw = shantenOrphans(f);
   } else if (plan.shape === 'knitted') raw = shantenKnitted(f, melds);
   else if (plan.shape === 'pungs') raw = shantenPungs(f, melds, target);
+  else if (plan.shape === 'loose') raw = -1; // any shape will do, so only the missing tiles count
+  else if (plan.anyTile) raw = blocksAway(f, melds, target);
+  else if (plan.eyes) raw = shantenEyes(f, melds, plan.eyes, target);
   else raw = shantenStandard(f, melds, target);
   const need = 3 * (target - melds) + 1;
   const bound = need - usable;
-  return Math.max(raw, bound);
+  return Math.max(raw - wilds + Number(!!plan.anyTile), bound);
 }
 
 export function planUkeire(c: number[], melds: number, plan: Plan, seen: Seen, base?: number): { shanten: number; ukeire: number; kinds: Kind[] } {
@@ -130,7 +145,7 @@ export function planUkeire(c: number[], melds: number, plan: Plan, seen: Seen, b
   let ukeire = 0;
   const kinds: Kind[] = [];
   for (let k = 0; k < 34; k++) {
-    if (!plan.allowed[k] || seen.unseen[k] === 0 || c[k]! >= 4) continue;
+    if ((!plan.allowed[k] && k !== plan.wild) || seen.unseen[k] === 0 || c[k]! >= 4) continue;
     c[k]!++;
     const s2 = planShanten(c, melds, plan);
     c[k]!--;

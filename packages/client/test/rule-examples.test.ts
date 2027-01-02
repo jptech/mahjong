@@ -8,12 +8,23 @@ import { patternDescription } from '../src/rules/scoring.ts';
 function scoreExample(variant: VariantId, name: string, notation: string): ScoreItem | undefined {
   const tiles = parseTiles(notation).map((id) => tileToString(id));
   const opts = variant === 'hk' && name === 'Seven Pairs' ? { sevenPairs: true } : undefined;
-  for (const win of new Set(tiles)) {
+  // Wuhan hands must be opened: take any pung or chow in the picture as the call.
+  const calls = variant !== 'wuhan' ? [[]] : [...new Set(tiles)].flatMap((t) => {
+    const run = [0, 1, 2].map((i) => `${Number(t[0]) + i}${t[1]}`);
+    return [
+      ...(tiles.filter((x) => x === t).length >= 3 ? [[t, t, t]] : []),
+      ...(t[1] !== 'z' && run.every((x) => tiles.includes(x)) ? [run] : []),
+    ];
+  });
+  for (const call of calls) for (const win of new Set(tiles)) {
     const rest = tiles.slice();
+    for (const t of call) rest.splice(rest.indexOf(t), 1);
+    if (!rest.includes(win)) continue;
     rest.splice(rest.indexOf(win), 1);
+    const open = call.length ? { melds: [`${call[0] === call[1] ? 'pon' : 'chi'}:${call.join('')}`], wild: '3p' } : {};
     for (const tsumo of [false, true]) {
       // The illustrated seat wind is South and the prevailing wind is East.
-      const ev = scoreHand({ variant, hand: rest.join(''), win, seatWind: 1, roundWind: 0, tsumo, opts });
+      const ev = scoreHand({ variant, hand: rest.join(''), win, seatWind: 1, roundWind: 0, tsumo, opts, ...open });
       if (!ev?.valid) continue;
       const item = ev.items.find((i) => i.name === name);
       if (item) return item;

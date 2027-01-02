@@ -92,7 +92,8 @@ describe('the discards', () => {
   for (const { id: variant } of VARIANT_LIST) {
     test(`${variant}: never lie on each other, the wall or the riichi sticks`, () => {
       let longest = 0;
-      for (let n = 0; n < 6; n++) {
+      // until the third row has been reached: a ruleset with a wild tile has short hands
+      for (let n = 0; n < 6 || (longest <= 14 && n < 24); n++) {
         const g = Game.create({ variant, opts: {} }, `pond-${variant}-${n}`);
         g.start();
         const rng = new Rng(`pond-${n}`);

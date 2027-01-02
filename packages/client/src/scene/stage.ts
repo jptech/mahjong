@@ -49,6 +49,8 @@ export interface Interaction {
   selected: ReadonlySet<number>;
   /** Tile kinds to softly highlight across the table. */
   highlightKinds: ReadonlySet<number>;
+  /** The wild kind, marked wherever it is face up. */
+  wild: number | null;
   /** Tile ids to emphasise (claimable tile, winning tile). */
   emphasis: ReadonlySet<number>;
 }
@@ -67,6 +69,8 @@ const DICE_MS = 680;
 const DEAL_CHUNK_MS = 56;
 const TINT_HOVER: [number, number, number] = [0.16, 0.11, 0.03];
 const TINT_KIND: [number, number, number] = [0.1, 0.075, 0.015];
+/** A wild tile keeps a thin gold edge all hand, lighter than any hint. */
+const TINT_WILD: [number, number, number] = [0.062, 0.046, 0.008];
 const THROWN_BACK_DIM = 0.82;
 const TINT_INSPECT: [number, number, number] = [0.13, 0.1, 0.035];
 const OWN = (region: string | null) => region === 'hand' || region === 'drawn';
@@ -120,7 +124,7 @@ export class Stage {
   private atlasTex: CanvasTexture;
   private view: PlayerView | null = null;
   private placements: Placement[] = [];
-  private interaction: Interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, emphasis: EMPTY };
+  private interaction: Interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, wild: null, emphasis: EMPTY };
   private hoverKey: string | null = null;
   private hoverOwn = false;
   private pointer = new Vector2();
@@ -902,6 +906,7 @@ export class Stage {
       if (it.emphasis.has(id)) return { tint: [0.22 * pulse + 0.06, 0.15 * pulse + 0.04, 0.03], dim };
       if ((region === 'hand' || region === 'drawn') && it.dimmed.has(id)) return { dim: 1 };
       if (region !== 'hand' && region !== 'drawn' && it.highlightKinds.has(kindOf(id))) return { tint: TINT_KIND, dim };
+      if (it.wild !== null && kindOf(id) === it.wild) return { tint: TINT_WILD, dim };
       return dim ? { dim } : null;
     });
   }

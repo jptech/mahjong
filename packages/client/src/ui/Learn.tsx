@@ -36,6 +36,8 @@ const examples: Record<string, string> = {
   'guangdong-1': '7p',
   'zungjung-1': '3p',
   'classical-1': '5z',
+  'hangzhou-1': '5z',
+  'wuhan-1': '7z',
 };
 
 function LessonButton({ lesson, number, next }: { lesson: Lesson; number: number; next: boolean }) {

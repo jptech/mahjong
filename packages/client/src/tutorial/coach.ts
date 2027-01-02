@@ -44,6 +44,7 @@ function distanceText(h: DiscardHint | null): string {
 /** "you are ready, waiting on ▢ ▢ (5 unseen)", with whatever limits the win. */
 function readyClause(h: DiscardHint, field: DiscardField | null): string {
   const left = winningLeft(h);
+  if (h.anyTile) return `any tile you draw will win (${left} unseen).`;
   const live = h.waits.filter((w) => w.left && (w.ron || w.tsumo));
   const onlyDraw = live.filter((w) => !w.ron);
   const onlyDiscard = live.filter((w) => !w.tsumo);
@@ -83,6 +84,14 @@ function noWinWords(reason: string | undefined): string {
       return 'it is not a flush, All Pungs or Seven Pairs';
     case 'Still holding tiles of the missing suit':
       return 'you still hold tiles of your missing suit';
+    case 'Make a call first':
+      return 'you have to chow or pung before you can win';
+    case 'The pair must be 2s, 5s or 8s':
+      return 'the pair has to be 2s, 5s or 8s';
+    case 'Only one wild tile in an ordinary hand':
+      return 'an ordinary hand can hold only one wild tile';
+    case 'With a wild tile, any tile must win':
+      return 'a hand with a wild tile wins here only when any tile would finish it';
     case 'Needs 8 fan before flowers':
       return 'you need eight fan before flowers';
     default:
@@ -92,7 +101,7 @@ function noWinWords(reason: string | undefined): string {
 
 const FLUSHES = ['Half Flush', 'Mixed One Suit', 'Full Flush', 'All One Suit', 'Pure One Suit'];
 /** Plans that are a hand a player would know by name (the rest are "whatever wins"). */
-const NAMED = [...FLUSHES, 'All Simples', 'All Triplets', 'All Pungs', 'Seven Pairs', 'Thirteen Orphans', 'Knitted hand'];
+const NAMED = [...FLUSHES, 'All Simples', 'All Triplets', 'All Pungs', 'Seven Pairs', 'Thirteen Orphans', 'Knitted hand', 'All 2-5-8', 'All Honors'];
 
 /** Plain words for the hand the house player would aim for. */
 function planWords(label: string, allowed: boolean[]): string {
@@ -108,6 +117,10 @@ function planWords(label: string, allowed: boolean[]): string {
       return `${label} (${name} only)`;
     case 'All Simples':
       return `${label} (only tiles 2 to 8)`;
+    case 'All 2-5-8':
+      return `${label} (no other numbers, and no sets needed)`;
+    case 'All Honors':
+      return `${label} (winds and dragons only, and no sets needed)`;
     case 'Thirteen Orphans':
       return `${label} (every terminal and honor, plus one duplicate)`;
     default:
@@ -207,12 +220,13 @@ function discardReason(view: PlayerView, tile: TileId, x: Explanation, nameOf: (
     if ((plan.shape === 'pairs' || plan.shape === 'pungs') && c[k] === 1) {
       const rank = hardestSingle(c, all, k);
       const needs = plan.shape === 'pairs' ? 'Seven Pairs needs a partner for every tile' : `${plan.label} needs matching tiles for every set and the pair`;
-      if (unseen === 0) return `${needs}, and this one has none left to find: every other copy is in view.`;
+      if (unseen === 0 && !view.wild) return `${needs}, and this one has none left to find: every other copy is in view.`;
       if (rank === 'only') return `${needs}, and of your single tiles this is the hardest to match: ${copies} unseen.`;
       if (rank === 'tied') return `${needs}, and none of your single tiles is harder to match: ${copies} unseen.`;
     }
   }
   if (plan?.shape !== 'pairs' && plan?.shape !== 'pungs') {
+    if (view.wild && k >= 27 && c[k] === 1) return 'it is a lone honor, and can never be part of a run.';
     if (k >= 27 && c[k] === 1) {
       return unseen < 2
         ? `it is a lone honor that can no longer become a set: ${copies} unseen.`
@@ -247,6 +261,15 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
   const tn = (t: TileId) => `[${tileToString(t, rules.redFives)}]`;
   switch (a.type) {
     case 'kita':
+      if (rules.soloKongs) {
+        const red = kindOf(a.tile) !== view.wild?.kind;
+        return {
+          say: red
+            ? `Lay the Red Dragon ${tn(a.tile)} down as a kong. You can’t win while you hold it. On the table it is a double, and you draw a replacement.`
+            : `Lay the wild ${tn(a.tile)} down as a kong. It gives up a tile that fits anywhere for two doubles and another draw.`,
+          action: 'kita', callTiles: [a.tile],
+        };
+      }
       return { say: 'Set North [4z] aside with Kita. You draw a replacement and gain a bonus if you win. You still need a yaku.', action: 'kita', callTiles: [a.tile] };
     case 'tsumo':
       return { say: `Your hand is complete. Press the ${callWord(v, 'tsumo')} button to win.`, action: 'tsumo' };
@@ -266,11 +289,12 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const dora = rules.kanDora ? ' and a new dora indicator is turned over' : '';
       // where a ruleset pays for kongs on the spot, that is the best reason to make one
       const pays = getVariant(v).kanTransfers ? ' At this table a kong is paid for at once.' : '';
+      const selfDrawOnly = getVariant(v).coreRules(view.config.opts).noDiscardWins;
       const say =
         (a.type === 'ankan'
           ? `Declare a concealed ${kong} of ${kn(a.kind)}.${closed ? ' Your hand stays closed.' : ''} You draw a replacement tile${dora}.`
           : a.type === 'kakan'
-            ? `Add ${tn(a.tile)} to your ${callWord(v, 'pon').toLowerCase()} to make a ${kong}. ${view.config.opts['robKong'] === false ? 'You' : 'If nobody robs it, you'} draw a replacement tile${dora}.`
+            ? `Add ${tn(a.tile)} to your ${callWord(v, 'pon').toLowerCase()} to make a ${kong}. ${view.config.opts['robKong'] === false || (selfDrawOnly && !view.config.opts['robKong']) ? 'You' : 'If nobody robs it, you'} draw a replacement tile${dora}.`
             : `Take it for a ${kong}. Four of a kind count as one set, and you draw a replacement tile${dora}.`) + pays;
       return { say, action: a.type, callTiles };
     }
@@ -307,6 +331,14 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       return { say: `Let ${tn(o.tile)} go: ${why}.`, action: 'pass' };
     }
     case 'discard': {
+      if (o.kind === 'turn' && o.tsumo) {
+        const now = previewWin(view, { concealed: view.hand, kind: kindOf(view.drawn!), tsumo: true });
+        const float = kindOf(a.tile) === view.wild?.kind;
+        return {
+          say: `You could win now${now ? ` with ${now.title}` : ''}. Or discard ${tn(a.tile)}: any tile you draw next will win, and for more. ${float ? 'The wild tile you throw is another double.' : 'The any-tile wait is a double.'} The risk is that somebody else wins first.`,
+          tile: a.tile,
+        };
+      }
       const final = finalDiscardNote(view, a.tile);
       if (final) return { say: `Discard ${tn(a.tile)}. ${final}`, tile: a.tile };
       const me = view.players[view.seat]!;

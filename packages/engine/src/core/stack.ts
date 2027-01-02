@@ -18,6 +18,7 @@ import { Rng } from '../rng.ts';
 import { dealOrder } from './deal.ts';
 import { parseTiles, type TileId, wallTiles } from '../tiles.ts';
 import type { RulesetConfig, Seat } from './types.ts';
+import { wildPosition } from './wild.ts';
 import { doraPosition, tailPosition, defaultsOf, variantFor } from './game.ts';
 
 export interface WallSpec {
@@ -27,6 +28,8 @@ export interface WallSpec {
   draws?: string;
   /** Replacement draws from the tail of the wall (kans, bonus tiles), in order. */
   tail?: string;
+  /** The tile turned over to set the wild, where the rules turn one. */
+  flip?: string;
   /** Dora indicators, in the order they are revealed (riichi). */
   dora?: string;
   /** Ura dora indicators (riichi). */
@@ -67,6 +70,8 @@ export function stackWall(config: RulesetConfig, spec: WallSpec, o: StackOptions
   const tail = take(spec.tail);
   const dora = take(spec.dora);
   const ura = take(spec.ura);
+  const flip = take(spec.flip);
+  if (flip.length && rules.wild !== 'flipped') throw new Error('stackWall: nothing is turned over in this ruleset');
 
   const wall: (TileId | undefined)[] = new Array(n);
   const place = (pos: number, id: TileId) => {
@@ -83,6 +88,8 @@ export function stackWall(config: RulesetConfig, spec: WallSpec, o: StackOptions
   tail.forEach((id, k) => place(tailPosition(n, k), id));
   dora.forEach((id, k) => place(doraPosition(n, k, rules.kita), id));
   ura.forEach((id, k) => place(doraPosition(n, k, rules.kita) + 1, id));
+
+  flip.forEach((id) => place(wildPosition(n), id));
 
   // Fill the rest: ordinary tiles shuffled; bonus tiles just short of the tail, where replacement
   // draws (from the very end) and live draws (from the head) are least likely to reach them.

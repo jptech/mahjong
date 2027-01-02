@@ -40,7 +40,7 @@ function suggestedMove(a: Advice): Action {
 for (const variant of VARIANT_LIST) {
   for (const preset of variant.presets) {
     const name = `${variant.id}/${preset.id}`;
-    test(`${name} accepts every coached move, takes every win and replays exactly`, () => {
+    test(`${name} accepts every coached move, takes or weighs every win and replays exactly`, () => {
       const config = { variant: variant.id, opts: preset.opts };
       const seed = `validate-coach-${name}`;
       const game = Game.create(config, seed);
@@ -60,7 +60,8 @@ for (const variant of VARIANT_LIST) {
         expect(tip.say).not.toMatch(/undefined|NaN/);
         const move = suggestedMove(tip);
         if (o.kind === 'claim' && o.ron) expect(move.type).toBe('ron');
-        if (o.kind === 'turn' && o.tsumo) expect(move.type).toBe('tsumo');
+        // with a wild tile the coach may hold out for a better win, but never without saying what is turned down
+        if (o.kind === 'turn' && o.tsumo && !(view.wild && tip.say.startsWith('You could win now'))) expect(move.type).toBe('tsumo');
         game.act(seat, move);
       }
       expect(Game.replay(config, seed, game.log).state).toStrictEqual(game.state);

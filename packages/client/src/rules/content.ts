@@ -17,6 +17,8 @@ import { MCR } from './mcr.ts';
 import { sanmaGuide } from './sanma.ts';
 import { CLASSICAL } from './classical.ts';
 import { GUANGDONG } from './guangdong.ts';
+import { HANGZHOU } from './hangzhou.ts';
+import { WUHAN } from './wuhan.ts';
 import { ZUNGJUNG } from './zungjung.ts';
 
 export interface RuleTable {
@@ -1268,6 +1270,8 @@ const TEXTS: Record<VariantId, VariantGuide> = {
   classical: CLASSICAL,
   guangdong: GUANGDONG,
   zungjung: ZUNGJUNG,
+  hangzhou: HANGZHOU,
+  wuhan: WUHAN,
 };
 
 export const GUIDES = Object.fromEntries(

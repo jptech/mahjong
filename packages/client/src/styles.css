@@ -3843,3 +3843,14 @@ body[data-still] *::after {
   .pair-panel .pair-step { gap: 0.55rem; }
   .pair-code, .pair-step video { width: min(100%, max(180px, 100dvh - 160px)); }
 }
+
+/* a tile standing in for another, on the result sheet: the small one is what it counted as */
+.stands-in { position: relative; display: inline-flex; }
+.stands-in .tile + .tile {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  outline: 1.5px solid var(--brass-hi);
+}
+.wild-card .tiles { align-items: center; gap: 0.35rem; }
+.wild-card .next { color: var(--ivory-2); }

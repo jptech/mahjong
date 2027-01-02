@@ -4,7 +4,7 @@
  * it says, so they can never disagree. Distances and waits come from the engine's hand analysis.
  */
 import { seenCounts } from '@mahjong/ai';
-import { countIds, getVariant, kindOf, shanten, type Action, type HandForms, type Kind, type PlayerView } from '@mahjong/engine';
+import { countIds, formsOf, kindOf, shanten, type Action, type HandForms, type Kind, type PlayerView } from '@mahjong/engine';
 import { callWord } from '../state/words.ts';
 import { kindNotation } from '../tiles/names.ts';
 
@@ -96,7 +96,7 @@ export function judgeMove(view: PlayerView, a: Action): Verdict {
     const ok = a.type === 'tsumo' || a.type === 'ron';
     return { ok, say: ok ? '' : 'That tile completes your hand. Take the win.' };
   }
-  const { forms } = getVariant(view.variant).coreRules(view.config.opts);
+  const forms = formsOf(view);
   const melds = view.players[view.seat]!.melds.length;
   const { unseen } = seenCounts(view);
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];

@@ -37,8 +37,8 @@ export type Expect =
   | { do: 'chi'; tiles?: string }
   /** A kong: from a discard, concealed, or added to a pung. */
   | { do: 'kan' }
-  /** Set North aside for a replacement draw in three-player Riichi. */
-  | { do: 'kita' }
+  /** Set North aside (three-player Riichi), or lay a tile down as a kong of its own (Wuhan: say which). */
+  | { do: 'kita'; tile?: string }
   /** Expose the listed tiles along with the claimed discard. */
   | { do: 'expose'; tiles: string }
   /** Trade a matching natural for a visible joker. */
@@ -108,6 +108,8 @@ export interface WallPlan {
   tail?: string;
   dora?: string;
   ura?: string;
+  /** The tile turned over to set the wild. */
+  flip?: string;
 }
 
 export interface Lesson {

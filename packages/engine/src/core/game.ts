@@ -8,11 +8,12 @@
  *
  * All randomness comes from a seeded RNG, so (config, seed, action log) reproduces a match exactly.
  */
-import { isAgari, decompose } from '../hand/agari.ts';
+import { isAgari, decompose, type HandForms } from '../hand/agari.ts';
 import { waitsOf } from '../hand/waits.ts';
 import { dealOrder } from './deal.ts';
 import { charlestonDecisions, charlestonStep, commitPass, redeem, redemptionOptions, validPass } from './card.ts';
 import { lastCopy } from './last-copy.ts';
+import { handForms, soloKongKinds, wildAfter, wildPosition, wildsThrown } from './wild.ts';
 import { Rng } from '../rng.ts';
 import {
   countIds,
@@ -327,7 +328,7 @@ export class Game {
     const h = this.hand;
     for (;;) {
       const pos = this.tailIndex(h.tailCursor++);
-      if (pos < h.head || h.tailTaken.includes(pos)) continue;
+      if (pos < h.head || h.tailTaken.includes(pos) || (this.rules.wild === 'flipped' && pos === wildPosition(h.wall.length))) continue;
       h.tailTaken.push(pos);
       h.drawn++;
       return h.wall[pos]!;
@@ -424,6 +425,8 @@ export class Game {
       startPoints: s.points.slice(),
       firstWinds: [],
     };
+    const { wild } = this.rules;
+    if (wild !== undefined) h.wild = wild === 'flipped' ? wildAfter(kindOf(wall[wildPosition(wall.length)]!)) : wild;
     s.hand = h;
     for (const seat of dealOrder(h.dealer, (this.rules.forms.sets ?? 4) * 3 + 1, h.players.length)) {
       h.players[seat]!.hand.push(this.takeHead());
@@ -497,6 +500,7 @@ export class Game {
     const p = h.players[seat]!;
     if (this.rules.furiten === 'full') p.furitenTemp = false;
     const tile = source === 'live' ? this.takeHead() : this.takeTail();
+    if (this.rules.wild !== undefined) h.kongRow = source === 'live' ? 0 : (h.kongRow ?? 0) + 1;
     p.hand.push(tile);
     p.drawn = tile;
     this.emit({ type: 'draw', seat, tile, tail: source === 'kan' });
@@ -560,8 +564,14 @@ export class Game {
       uraIndicators: this.rules.uraDora && riichi ? this.uraIndicators() : [],
       missingSuit: p.missingSuit,
       priorWins: h.wins.length,
+      ...(h.wild === undefined ? {} : { wild: h.wild, kongRow: h.kongRow ?? 0, wildsThrown: wildsThrown(p.discards, h.wild) }),
       ...extra,
     };
+  }
+
+  /** What this seat's hand can win as, with the wild tile and its melds. */
+  private formsFor(seat: Seat): HandForms {
+    return handForms(this.rules, this.hand.wild, this.hand.players[seat]!.melds);
   }
 
   /** Waits of a seat's concealed hand (excluding the drawn tile if mid-turn). */
@@ -573,7 +583,7 @@ export class Game {
     const held = c.slice();
     for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
     for (const k of this.rules.excludedKinds ?? []) held[k] = 4;
-    return waitsOf(c, this.rules.forms, held);
+    return waitsOf(c, this.formsFor(seat), held);
   }
 
   private isFuritenPermanent(seat: Seat): boolean {
@@ -607,7 +617,7 @@ export class Game {
     if (!this.rules.cardHand) {
       const c = countIds(p.hand);
       c[kindOf(tile)]!++;
-      if (!isAgari(c, this.rules.forms)) return null;
+      if (!isAgari(c, this.formsFor(seat))) return null;
     }
     if (this.rules.furiten !== 'none') {
       if (p.furitenTemp) return null;
@@ -628,7 +638,7 @@ export class Game {
     const ph = h.phase;
     const p = h.players[seat]!;
     if (ph.t !== 'turn' || p.drawn === null) return null;
-    if (!this.rules.cardHand && !isAgari(countIds(p.hand), this.rules.forms)) return null;
+    if (!this.rules.cardHand && !isAgari(countIds(p.hand), this.formsFor(seat))) return null;
     const ctx = this.winContext(seat, p.drawn, true, null, this.drawFlags(ph.draw));
     const ev = this.variant.evaluate(this.state, ctx);
     return ev && ev.valid ? ev : null;
@@ -668,6 +678,12 @@ export class Game {
       if (missing.length) discard = missing;
     }
 
+    const solo = soloKongKinds(r, h.wild);
+    if (solo.length && this.remainingLive() > 0) {
+      const rest = discard.filter((t) => !solo.includes(kindOf(t)));
+      if (rest.length) discard = rest;
+    }
+
     const riichi: TileId[] = [];
     const closed = p.melds.every((m) => m.type === 'ankan');
     if (r.riichi && !p.riichi && closed && !ph.afterCall && s.points[seat]! >= r.riichiCost && this.remainingLive() >= h.players.length) {
@@ -693,7 +709,7 @@ export class Game {
     if (canKan) {
       const c = countIds(p.hand);
       for (let k = 0; k < 34; k++) {
-        if (c[k]! < 4) continue;
+        if (c[k]! < 4 || k === h.wild || solo.includes(k)) continue;
         if (p.missingSuit !== null && k < 27 && suitOf(k) === p.missingSuit) continue;
         if (p.riichi) {
           if (p.drawn === null || kindOf(p.drawn) !== k) continue;
@@ -722,6 +738,7 @@ export class Game {
     if (r.kita && p.drawn !== null && !ph.afterCall && this.remainingLive() > 0 && !this.fourKansAbort()) {
       res.kita = p.hand.filter((t) => kindOf(t) === NORTH && (!p.riichi || t === p.drawn));
     }
+    if (solo.length && this.remainingLive() > 0) res.kita = p.hand.filter((t) => solo.includes(kindOf(t)));
     this.optionCache.push({ key: `t${seat}`, options: res });
     return res;
   }
@@ -763,13 +780,16 @@ export class Game {
     if (p.won) return null;
     const r = this.rules;
     const k = kindOf(tile);
+    // nobody can claim a wild tile, and none can be used to make a call
+    if (k === h.wild || soloKongKinds(r, h.wild).includes(k)) return null;
+    const quiet = !!r.wildStopsCalls && h.players.some((q, s) => s !== seat && wildsThrown(q.discards, h.wild) > 0);
     const ron = this.evaluateRon(seat, tile, from, source, afterKan) !== null;
     const res: ClaimOptions = { kind: 'claim', tile, from, source, ron, pon: [], minkan: false, chi: [] };
     if (this.variant.card) {
       if (this.remainingLive() > 0) res.expose = this.variant.card.exposures(p.hand, p.melds, tile);
       return ron || res.expose?.length ? res : null;
     }
-    if (source === 'discard' && !p.riichi && this.remainingLive() > 0 && !this.fourKansAbort()) {
+    if (source === 'discard' && !quiet && !p.riichi && this.remainingLive() > 0 && !this.fourKansAbort()) {
       const missing = p.missingSuit !== null && k < 27 && suitOf(k) === p.missingSuit;
       const same = p.hand.filter((t) => kindOf(t) === k);
       if (r.pon && same.length >= 2 && !missing) {
@@ -785,6 +805,7 @@ export class Game {
         if (n >= 1 && n <= 7) shapes.push([k - 1, k + 1]);
         if (n <= 6) shapes.push([k + 1, k + 2]);
         for (const shape of shapes) {
+          if (h.wild !== undefined && shape.includes(h.wild)) continue;
           for (const pair of tileChoices(p.hand, shape, r.redFives)) {
             if (this.hasLegalDiscardAfterCall(p, pair, kuikaeForbidden(r, 'chi', k, pair))) res.chi.push(pair as [TileId, TileId]);
           }
@@ -1021,7 +1042,7 @@ export class Game {
         // Only this discard matters. Avoid enumerating all 34 waits for every player.
         const c = countIds(p.hand);
         c[kindOf(tile)]!++;
-        if (!isAgari(c, this.rules.forms)) continue;
+        if (!isAgari(c, this.formsFor(s))) continue;
       }
       p.furitenTemp = true;
       if (p.riichi && this.rules.furiten === 'full') p.furitenRiichi = true;
@@ -1121,11 +1142,13 @@ export class Game {
     if (type === 'minkan') {
       this.revealPendingDora();
       h.kans.push(seat);
+      if (h.kongRow) h.kongRow = 0;
       this.revealKanDora(false);
       this.payKan(seat, meld);
       this.beginTurn(seat, 'kan');
       return;
     }
+    delete h.kongRow;
     const forbidden = type === 'expose' ? [] : kuikaeForbidden(this.rules, type, k, own);
     h.phase = { t: 'turn', seat, afterCall: { type, forbidden }, draw: null };
   }
@@ -1137,7 +1160,8 @@ export class Game {
     p.flowers.push(tile);
     this.revealPendingDora();
     this.emit({ type: 'kita', seat, tile });
-    this.openClaims(seat, tile, 'kita', false);
+    if (this.rules.soloKongs) this.completeKita(seat);
+    else this.openClaims(seat, tile, 'kita', false);
   }
 
   private completeKita(seat: Seat): void {
@@ -1246,6 +1270,7 @@ export class Game {
         ...(ctx.chankan ? { robbedKong: true } : {}),
         ...(ron?.source === 'kita' ? { robbedKita: true } : {}),
         evaluation,
+        ...(ctx.wild === undefined ? {} : { wild: ctx.wild }),
         hand: ctx.concealed.slice(),
         melds: structuredClone(p.melds),
         flowers: p.flowers.slice(),

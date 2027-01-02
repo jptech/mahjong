@@ -9,6 +9,7 @@
 import { Game } from './core/game.ts';
 import type { Meld, OptionValue, VariantId, WinEvaluation } from './core/types.ts';
 import type { WinContext } from './core/variant.ts';
+import { soloKongKinds } from './core/wild.ts';
 import { getVariant } from './variants/index.ts';
 import { isBonusId, isJoker, kindOf, NORTH, parseTiles, type Suit, type TileId } from './tiles.ts';
 
@@ -42,7 +43,17 @@ export interface HandSpec {
   flowers?: string;
   kita?: string;
   missingSuit?: Suit | null;
+  /** The wild tile, where one is turned over each hand. */
+  wild?: string;
+  /** Red Dragons and wild tiles laid down as kongs of their own. */
+  solo?: string;
+  kongRow?: number;
+  wildsThrown?: number;
 }
+
+const fail = (why: string): never => {
+  throw new Error(why);
+};
 
 export function parseMelds(specs: string[], seat: number, used: Set<TileId>, players = 4): Meld[] {
   return specs.map((spec) => {
@@ -82,9 +93,11 @@ export function buildContext(spec: HandSpec): WinContext {
   if (winning.length !== 1 || (!rules.cardHand && winning[0]! >= 136)) throw new Error('expected a single winning tile');
   const win = winning[0]!;
   const melds = parseMelds(spec.melds ?? [], seat, used, players);
-  const flowers = parseTiles(spec.kita ?? spec.flowers ?? '', used);
+  const flowers = parseTiles(spec.kita ?? spec.solo ?? spec.flowers ?? '', used);
+  const wild = rules.wild === 'flipped' ? kindOf(parseTiles(spec.wild ?? '', new Set())[0] ?? fail('which tile is wild?')) : rules.wild;
+  if (spec.solo && flowers.some(t => !soloKongKinds(rules, wild).includes(kindOf(t)))) throw new Error('only Red Dragons and wild tiles are laid down alone');
   if (spec.kita && (!rules.kita || spec.flowers || flowers.some(t => kindOf(t) !== NORTH))) throw new Error('only North can be extracted');
-  if ((!rules.cardHand && concealed.some(t => t >= 136)) || (!spec.kita && !flowers.every(isBonusId))) throw new Error('keep flowers and seasons separate');
+  if ((!rules.cardHand && concealed.some(t => t >= 136)) || (!spec.kita && !spec.solo && !flowers.every(isBonusId))) throw new Error('keep flowers and seasons separate');
   const seatWind = spec.seatWind ?? (spec.openingDiscard ? 1 : 0);
   const tsumo = !!spec.tsumo;
   if (spec.openingDiscard && (tsumo || seatWind === 0 || spec.chankan)) {
@@ -119,6 +132,7 @@ export function buildContext(spec: HandSpec): WinContext {
     uraIndicators: spec.ura ? parseTiles(spec.ura, new Set()) : [],
     missingSuit: spec.missingSuit ?? null,
     priorWins: 0,
+    ...(wild === undefined ? {} : { wild, kongRow: spec.kongRow ?? Number(!!spec.rinshan), wildsThrown: spec.wildsThrown ?? 0 }),
   };
 }
 
@@ -128,7 +142,7 @@ export function scoreHand(spec: HandSpec): WinEvaluation | null {
   const game = Game.create({ variant: variantId, opts: spec.opts ?? {} }, 'scoring');
   game.start();
   const ctx = buildContext(spec);
-  if (!game.rules.bonusTiles && ctx.flowers.length && !spec.kita) return null;
+  if (!game.rules.bonusTiles && ctx.flowers.length && !spec.kita && !spec.solo) return null;
   if (ctx.melds.some(m => (m.type === 'expose') !== !!game.rules.cardHand)) return null;
   if (game.rules.excludedKinds && [...ctx.concealed, ...ctx.doraIndicators, ...ctx.uraIndicators, ...ctx.melds.flatMap(m => m.tiles)].some(t => game.rules.excludedKinds!.includes(kindOf(t)))) return null;
   if (!game.rules.chi && ctx.melds.some((m) => m.type === 'chi')) return null;

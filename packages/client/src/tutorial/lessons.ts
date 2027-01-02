@@ -656,6 +656,62 @@ export const LESSONS: Lesson[] = [
     done: 'Pinfu, closed self-draw and the replacement draw earn 3 han. North adds 2 for a 5-han mangan. As dealer you collect 4,000 from each of your two opponents, or 8,000 in all.',
   },
   {
+    id: 'hangzhou-1', track: 'hangzhou', title: 'Wait for any tile',
+    blurb: 'Use a wild tile well, and turn down a small win for a bigger one.',
+    config: { variant: 'hangzhou', opts: {} }, seed: 'lesson-hangzhou-1',
+    wall: {
+      hands: ['123m456m789p34s8p5z'],
+      draws: ['1z', '2z', '3z', '4z', '5s', '2z', '3z', '4z', '5z', '2z', '3z', '4z', '9s'],
+    },
+    beats: [
+      { say: 'In Hangzhou the White Dragon [5z] is wild. In your hand it can be any tile you like. Nobody can call one, and every win has to be self-drawn.', show: '5z', expect: { do: 'next' }, point: 'dora' },
+      { say: 'You have three runs. With the wild tile as a partner for [8p], a [2s] or [5s] would finish the hand. Discard East [1z].', expect: { do: 'discard', tile: '1z' } },
+      { when: 'turn', say: 'There’s [5s], and it does complete your hand. But look at [8p] before you take it. What do you do?', show: '8p5z', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'discard', tile: '8p' }, right: true, say: 'Four sets and a wild tile. It pairs with anything, so whatever you draw next wins, and for double. Somebody else could win first, but the odds are good.' },
+          { move: { do: 'tsumo' }, say: 'That wins, but only a plain hand for 1 point. Four sets are done. See what happens if the wild tile is left by itself.' },
+        ],
+        other: 'That breaks up a finished set or throws away the wild tile. Which tile is the wild one only keeping company?',
+      } },
+      { when: 'turn', say: 'A second wild tile. Any tile wins for you now, this one too. Is there something even better?', show: '5z', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'discard', tile: '5z' }, right: true, say: 'That floats a wild tile. You keep the other one, so any tile still wins, and the float adds another double. Nobody can call until you’ve thrown again.' },
+          { move: { do: 'tsumo' }, say: 'You would win one double. You hold a spare wild tile, though, and throwing it is worth another.' },
+        ],
+        other: 'Your four sets are finished. Keep them and one wild tile.',
+      } },
+      { when: 'turn', say: 'As promised, anything will do. The wild tile pairs with [9s]. Take the win.', expect: { do: 'tsumo' }, point: 'actions' },
+    ],
+    done: 'The any-tile wait and the floated wild make two doubles, or 4 points. You are dealing for the first time, so everyone pays twice that: 8 each, and 24 in all. The plain win would have brought 6.',
+  },
+  {
+    id: 'wuhan-1', track: 'wuhan', title: 'Open up, then win',
+    blurb: 'Find the wild tile, lay down a Red Dragon and make the call you need.',
+    config: { variant: 'wuhan', opts: {} }, seed: 'lesson-wuhan-1',
+    wall: {
+      hands: ['456m345s99p78m22s7z'], flip: '4p', tail: '3z',
+      draws: ['1z', '9p', '4z', '1z', '2z', '5p'],
+    },
+    beats: [
+      { say: 'Each hand in Wuhan has its own wild tile. Here [4p] was turned over, so the next tile up, [5p], is wild.', expect: { do: 'next' }, point: 'dora' },
+      { say: 'You can’t win while you hold a Red Dragon [7z]. Lay it down as a kong of its own. That earns a double and a fresh tile.', expect: { do: 'kita', tile: '7z' }, point: 'actions' },
+      { when: 'turn', say: 'You drew West [3z]. Look at your pair of [22s]: an ordinary win needs a pair of 2s, 5s or 8s, so keep it. Discard East [1z].', show: '22s', expect: { do: 'discard', tile: '1z' } },
+      { when: 'claim', on: '9p', say: 'Master Crane threw [9p], and you have [99p]. You haven’t called anything yet. Call or pass?', show: '99p', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'pon' }, right: true, say: 'A hand has to be opened before it can win here. This call does that, finishes a set and adds a double.' },
+          { move: { do: 'pass' }, say: 'With no calls you can’t win at all. A chow, a pung or an exposed kong has to come first, and this one finishes a set.' },
+        ],
+        other: 'Choose Pung or Pass.',
+      } },
+      { say: 'Discard West [3z]. Then [6m] or [9m] completes your last run, and so does the wild [5p].', expect: { do: 'discard', tile: '3z' } },
+      { when: 'turn', say: 'You drew the wild tile. You could lay it down for two doubles, but here it finishes [78m]. An ordinary hand may use one. Take the win.', show: '5p', expect: { do: 'tsumo' }, point: 'actions' },
+    ],
+    done: 'An ordinary win starts at 1 point. Your pung and Red Dragon are two doubles, for 4. The self-draw doubles every payment and so does being the dealer, so each opponent pays 16, for 48 in all.',
+  },
+  {
     id: 'american-1', track: 'american', title: 'The Charleston and the card',
     blurb: 'Pass right, across and left. Match a Garden card hand without jokers.',
     config: { variant: 'american', opts: { hands: 1 } }, seed: 'lesson-american-1',
@@ -710,6 +766,8 @@ export const TRACKS: { id: Track; name: string; blurb: string }[] = [
   { id: 'mcr', name: 'Mahjong Competition Rules', blurb: 'Reach eight fan and try a knitted straight.' },
   { id: 'classical', name: 'Chinese Classical', blurb: 'Every hand scores.' },
   { id: 'sanma', name: 'Three-player Riichi', blurb: 'Sanma, North bonuses and playing without Chi.' },
+  { id: 'hangzhou', name: 'Hangzhou', blurb: 'Wild White Dragons and the any-tile wait.' },
+  { id: 'wuhan', name: 'Wuhan', blurb: 'A new wild tile each hand, and doubles for everything.' },
   { id: 'american', name: 'American Mahjong', blurb: 'Follow the Garden card, pass tiles and trade jokers.' },
 ];
 

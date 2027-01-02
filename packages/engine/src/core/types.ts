@@ -5,7 +5,7 @@ import type { Kind, Suit, TileId } from '../tiles.ts';
 /** Seats are numbered 0..3 counter-clockwise around the table, i.e. in turn order. */
 export type Seat = number;
 
-export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai' | 'taiwan' | 'guangdong' | 'zungjung' | 'classical' | 'american' | 'sanma' | 'mcr';
+export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai' | 'taiwan' | 'guangdong' | 'zungjung' | 'classical' | 'american' | 'sanma' | 'mcr' | 'hangzhou' | 'wuhan';
 
 export type MeldType = 'chi' | 'pon' | 'minkan' | 'ankan' | 'kakan' | 'expose';
 
@@ -133,6 +133,8 @@ export interface HandGroup {
   kinds: number[];
   /** The winning tile completed this group. */
   win?: true;
+  /** Places in `kinds` where a wild tile stands in (or its own pair or set, when nothing else is left to fill). */
+  wild?: number[];
 }
 
 export interface WinEvaluation {
@@ -183,6 +185,8 @@ export interface WinRecord {
   robbedKong?: boolean;
   robbedKita?: boolean;
   evaluation: WinEvaluation;
+  /** The kind that was wild. */
+  wild?: Kind;
   hand: TileId[];
   melds: Meld[];
   flowers: TileId[];
@@ -283,6 +287,12 @@ export interface CoreRules {
   /** Reveal all hands for scoring at a win (Chinese Classical). */
   scoreAllHands?: boolean;
   forms: HandForms;
+  /** A kind that stands in for any tile of a concealed hand, or one set by a tile turned over each hand. */
+  wild?: Kind | 'flipped';
+  /** After someone throws a wild tile, the others may not call until that player has thrown again. */
+  wildStopsCalls?: boolean;
+  /** Red Dragons and wild tiles leave the hand one at a time as kongs, and are not discarded. */
+  soloKongs?: boolean;
   chi: boolean;
   pon: boolean;
   kan: boolean;

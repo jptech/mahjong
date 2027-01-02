@@ -13,6 +13,7 @@ import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
 import { ROOM_ART } from '../art.ts';
 import { roomById } from '../../scene/rooms.ts';
+import { kindName } from '../../tiles/names.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
 import { Plates } from './Plates.tsx';
@@ -91,7 +92,21 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
   );
 }
 
+/** The wild tile, and where it came from when one is turned over each hand. */
+function WildCard({ kind, indicator }: NonNullable<PlayerView['wild']>) {
+  return (
+    <div class="dora-card wild-card plaque" role="group" aria-label={`Wild tile: ${kindName(kind)}`}>
+      <small>Wild tile</small>
+      <span class="tiles">
+        {indicator ? <><Tile id={indicator.tile} redFives={false} size={22} /><span class="next" aria-label="makes the next tile wild">→</span></> : null}
+        <Tile kind={kind} size={28} hl />
+      </span>
+    </div>
+  );
+}
+
 function DoraCard({ view }: { view: PlayerView }) {
+  if (view.wild) return <WildCard {...view.wild} />;
   if (!view.doraIndicators.length) return null;
   const red = getVariant(view.variant).coreRules(view.config.opts).redFives;
   return (

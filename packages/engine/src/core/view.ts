@@ -5,9 +5,10 @@
  *
  * Hidden tiles are represented by `HIDDEN` (-1).
  */
-import type { Suit, TileId } from '../tiles.ts';
-import { sortTiles } from '../tiles.ts';
+import type { Kind, Suit, TileId } from '../tiles.ts';
+import { kindOf, sortTiles } from '../tiles.ts';
 import { doraPosition, type Game } from './game.ts';
+import { wildPosition } from './wild.ts';
 import type {
   ClaimOptions,
   DiscardRecord,
@@ -80,6 +81,8 @@ export interface PlayerView {
   /** Four completed kans by several players leave only the replacement win or Ron. */
   fourKansAbort?: boolean;
   doraIndicators: TileId[];
+  /** The wild kind, with the face-up tile that set it where one is turned over each hand. */
+  wild?: { kind: Kind; indicator?: { tile: TileId; position: number } };
   players: PublicPlayer[];
   /** Viewer's concealed tiles, sorted, excluding the drawn tile. */
   hand: TileId[];
@@ -134,7 +137,9 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
       (ph.t === 'handEnd' && ph.acks[i] === true),
   }));
   const me = seat === null ? null : h.players[seat]!;
-  const hand = me ? sortTiles(me.hand.filter((t) => t !== me.drawn)) : [];
+  let hand = me ? sortTiles(me.hand.filter((t) => t !== me.drawn)) : [];
+  // wild tiles belong to no suit: they stand at the left end
+  if (h.wild !== undefined) hand = [...hand.filter((t) => kindOf(t) === h.wild), ...hand.filter((t) => kindOf(t) !== h.wild)];
   let furitenWhy: PlayerView['furitenWhy'] = null;
   if (me && seat !== null && s.rules.furiten !== 'none' && ph.t !== 'handEnd' && ph.t !== 'gameEnd') {
     if (me.furitenRiichi) furitenWhy = 'riichi';
@@ -174,6 +179,12 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
       deadWall: s.rules.deadWall,
     },
     doraIndicators: game.doraIndicators(),
+    ...(h.wild === undefined ? {} : {
+      wild: {
+        kind: h.wild,
+        ...(s.rules.wild === 'flipped' ? { indicator: { tile: h.wall[wildPosition(h.wall.length)]!, position: wildPosition(h.wall.length) } } : {}),
+      },
+    }),
     players,
     hand,
     drawn: me?.drawn ?? null,

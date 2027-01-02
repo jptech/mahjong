@@ -1,5 +1,5 @@
 import type { RngState } from '../rng.ts';
-import type { Suit, TileId } from '../tiles.ts';
+import type { Kind, Suit, TileId } from '../tiles.ts';
 import type {
   Action,
   ClaimOptions,
@@ -94,6 +94,10 @@ export interface HandState {
   drawn: number;
   /** Revealed dora indicators. */
   doraRevealed: number;
+  /** The kind that is wild this hand, where the rules have one. */
+  wild?: Kind;
+  /** Replacement draws in a row after kongs, up to the tile just drawn. */
+  kongRow?: number;
   /** Kan dora waiting to be revealed after the next discard. */
   pendingDora: number;
   players: PlayerState[];

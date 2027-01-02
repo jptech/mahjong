@@ -53,6 +53,12 @@ export interface WinContext {
   doraIndicators: TileId[];
   uraIndicators: TileId[];
   missingSuit: Suit | null;
+  /** The kind that is wild this hand. */
+  wild?: Kind;
+  /** Kongs declared in a row before this replacement tile. */
+  kongRow?: number;
+  /** Wild tiles the winner threw on their last turns in a row. */
+  wildsThrown?: number;
   /** Number of wins already scored this hand (bloody battle). */
   priorWins: number;
 }

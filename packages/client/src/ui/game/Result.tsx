@@ -10,6 +10,7 @@ import { brokeSeats, stakesOf } from '../../state/match.ts';
 import { callWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
 import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
+import { kindName } from '../../tiles/names.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { CountUp } from '../CountUp.tsx';
 import { LessonDone } from './Coach.tsx';
@@ -58,6 +59,9 @@ function Indicator({ id, redFives, kita }: { id: number; redFives: boolean; kita
   );
 }
 
+/** Is this tile of the hand standing in for another? */
+interface Stand { id: number; win: boolean; as?: number }
+
 function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view: PlayerView }) {
   const split = scoredSplit(w);
   const concealed = w.hand.filter((t) => t !== w.tile).sort((a, b) => kindOf(a) - kindOf(b) || a - b);
@@ -67,8 +71,11 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
         {split ? (
           split.map((g, i) => (
             <span class="tiles" key={i}>
-              {g.map((t) => (
-                <Tile key={t.id} id={t.id} redFives={redFives} hl={t.win} />
+              {g.map((t: Stand) => (
+                <span key={t.id} class={t.as === undefined ? undefined : 'stands-in'}>
+                  <Tile id={t.id} redFives={redFives} hl={t.win} title={t.as === undefined ? undefined : `${kindName(kindOf(t.id))}, wild, as ${kindName(t.as)}`} />
+                  {t.as === undefined ? null : <Tile kind={t.as} redFives={redFives} size={13} />}
+                </span>
               ))}
             </span>
           ))
@@ -92,6 +99,9 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
           </span>
         ) : null}
       </span>
+      {w.wild !== undefined && w.hand.some((t) => kindOf(t) === w.wild) ? (
+        <div class="result-dora"><span class="tiles">Wild tile <Tile kind={w.wild} size={22} /></span></div>
+      ) : null}
       {w.doraIndicators.length ? (
         <div class="result-dora">
           {[w.doraIndicators, w.uraIndicators].map((ids, i) => ids.length > 0 && (
@@ -121,12 +131,12 @@ const reasons: Record<string, string> = {
   base: 'Base payment', pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
   'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
   'not ready': 'Not ready', 'kong refund': 'Kong refund', kong: 'Kong', 'robbed kong': 'Robbed kong',
-  'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
+  'everyone pays': 'Everyone pays', 'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
 };
 
 function Transfers({ s, transfers, showRecipient, robbery }: { s: GameSession; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
   const name = (seat: Transfer['from']) => seat === 'pot' ? 'Table' : seatName(s, seat);
-  const reason = (t: Transfer) => robbery && (t.reason === 'ron' || t.reason === 'discard') ? robbery : reasons[t.reason] ?? t.reason;
+  const reason = (t: Transfer) => robbery && (t.reason === 'ron' || t.reason === 'discard') ? robbery : reasons[t.reason] ?? t.reason.charAt(0).toUpperCase() + t.reason.slice(1);
   return (
     <ul class="score-lines">
       {transfers.map((t, i) => (

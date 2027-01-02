@@ -32,7 +32,7 @@ The Learn screen follows one path: the basics (rules, mostly told), *Play well* 
 - **Narrows your options to the beat's `expect`.**
   - `{ do: 'discard', tile: '4z' }` offers only North winds. Any other move gets a nudge instead of being played.
   - `{ do: 'kan' }` includes all three actions. The engine offers `ankan` or `kakan` on a turn and `minkan` on a claim.
-  - `{ do: 'kita' }` sets aside a North and draws a replacement from `wall.tail`. See `sanma-1`.
+  - `{ do: 'kita' }` sets aside a North and draws a replacement from `wall.tail`. See `sanma-1`. In Wuhan it lays a tile down as a kong of its own, and `tile` says which. See `wuhan-1`, which also sets the wild tile with `wall.flip`.
   - American hands use `{ do: 'expose', tiles: '3m1j' }` for the player's own tiles in a called group and `{ do: 'redeem', tile: '3m' }` for a trade. See `american-2`.
   - A Charleston pass uses `{ do: 'exchange', tiles: '45m8p' }`. A vote or courtesy offer uses `{ do: 'exchange', count: 0 }`. Give each scripted opponent a `passes` array of their first three passes in right, across, left order. They then vote to stop and offer zero. See `american-1`.
   - `{ do: 'pass' }` keeps Pass visible and hides the other claim buttons. See `hk-2` for passing a chow to protect the minimum faan.
@@ -59,7 +59,7 @@ When writing one:
 - Say why this answer falls short, not just that it does. Don't scold.
 - Write counts as "N unseen tiles" and waits as "ready on" or "waits on" followed by the tiles. `strategy.test.ts` finds those phrases and recounts them from the learner's view. A claim in other words needs its own assertion there.
 - `bun packages/client/test/drive.ts <id> --ranks` prints what each discard would leave at every decision.
-- Never offer a win at a `decide` beat without listing it as right. It counts as a hidden win.
+- If a win is on offer at a `decide` beat, list it among the choices, or it counts as a hidden win. It is nearly always the right one. Only list it as wrong where turning it down really is better, and say what the learner gains (see `hangzhou-1`).
 
 ## Drills
 

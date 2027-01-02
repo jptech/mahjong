@@ -4,7 +4,7 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
-import { countIds, drawOutlook, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { anyTileWins, countIds, drawOutlook, formsOf, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 import { stakesOf } from './match.ts';
 
@@ -36,6 +36,8 @@ export interface DiscardHint {
   shanten: number;
   /** Every tile that would complete the shape, including unavailable or illegal waits. */
   waits: WaitHint[];
+  /** Not one wait or several but any tile at all, thanks to a wild one. */
+  anyTile?: boolean;
   /** Unseen copies that can leave a live legal wait after the next draw and discard. */
   improving: number;
   /** A discarded or passed wait currently bars a win by discard. */
@@ -62,7 +64,7 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const unseen = seenCounts(view).unseen;
   const outlook = waitOutlook(view, held, {
     melds, ...(o.riichi ? { riichi: true } : {}),
-    ...(rules.lastCopy && o.discarding !== undefined ? { proposedDiscards: [kindOf(o.discarding)] } : {}),
+    ...((rules.lastCopy || view.wild) && o.discarding !== undefined ? { proposedDiscards: [kindOf(o.discarding)] } : {}),
   });
   const own = new Set(me.discards.map((d) => kindOf(d.tile)));
   if (o.discarding !== undefined) own.add(kindOf(o.discarding));
@@ -89,8 +91,9 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const improving = !ready && !o.riichi && o.discarding !== undefined
     ? readyDrawCount(view, held, unseen, { melds, discarding: o.discarding })
     : 0;
-  const distance = ready ? 0 : improving ? 1 : Math.max(2, card?.progress(held, melds) ?? shanten(countIds(held), melds.length, rules.forms));
-  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(doubleRiichi ? { doubleRiichi } : {}), ...(passedUntil ? { passedUntil } : {}), ...(reason && ways !== 'any' ? { reason } : {}) };
+  const distance = ready ? 0 : improving ? 1 : Math.max(2, card?.progress(held, melds) ?? shanten(countIds(held), melds.length, formsOf(view, melds)));
+  const anyTile = ready && ways !== 'none' && !!view.wild && anyTileWins(countIds(held), melds.length, formsOf(view, melds));
+  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(anyTile ? { anyTile } : {}), ...(doubleRiichi ? { doubleRiichi } : {}), ...(passedUntil ? { passedUntil } : {}), ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
 /** A view never changes once made, so what each discard leaves is worked out once per view. */

@@ -5,7 +5,7 @@
  * a tile you have just drawn, which is the hand you return to when you throw that tile back.
  */
 import type { PlayerView } from '@mahjong/engine';
-import { handStatus, waitLabel } from '../../state/hints.ts';
+import { handStatus, waitLabel, winningLeft } from '../../state/hints.ts';
 import { Tile } from '../Tile.tsx';
 
 export function HandStatus({ view }: { view: PlayerView }) {
@@ -16,6 +16,7 @@ export function HandStatus({ view }: { view: PlayerView }) {
   // the heading carries the gist by itself: on a small screen it is all there is room for
   const head = dead
     ? hint.ways === 'none' ? 'One tile from complete, but it can’t win yet' : 'No winning copies unseen'
+    : hint.anyTile && !hint.furiten ? 'Ready: any tile wins'
     : hint.furiten
       ? hint.passedUntil === 'discard' ? 'Ready, but you passed a win' : 'Ready, but furiten: self-draw only'
       : hint.ways === 'selfDraw'
@@ -25,7 +26,7 @@ export function HandStatus({ view }: { view: PlayerView }) {
     <div class={`hand-status plaque${dead || hint.furiten || hint.ways === 'selfDraw' || hint.ways === 'discard' ? ' blocked' : ''}`} role="status">
       <small class="head">{head}</small>
       <span class="tiles">
-        {hint.waits.map((w) => (
+        {hint.anyTile ? <small class="num">{winningLeft(hint)} unseen</small> : hint.waits.map((w) => (
           <span key={w.kind} class={`wait${w.left && (w.ron || w.tsumo) ? '' : ' dead'}`}>
             <Tile kind={w.kind} size={24} />
             <small class="num">{waitLabel(hint, w)}</small>

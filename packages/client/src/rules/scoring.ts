@@ -75,6 +75,31 @@ function explainValue(view: TableView, w: WinRecord): string[] {
         `The patterns are worth ${base} ${basePoints === 1 ? 'point' : 'points'} per share.`,
         w.tsumo ? 'Each opponent pays one share. Any kong payments were settled during play.' : 'The player whose kong was robbed pays all three shares.',
       ];
+    case 'hangzhou': {
+      const { doubles } = summary;
+      const shares = w.transfers.map((t) => t.amount / basePoints);
+      const factor = Math.max(...shares);
+      return [
+        doubles ? `${doubles === 1 ? 'One double makes' : `${doubles} doubles make`} the hand worth ${base} points.` : 'With no doubles the hand is worth 1 point.',
+        factor === 1 ? 'Each opponent pays that.'
+          : shares.every((x) => x === factor) ? `The winner is the dealer, so each opponent pays ${factor} times that.`
+          : `Each opponent pays that, and the dealer ${factor} times as much.`,
+      ];
+    }
+    case 'wuhan': {
+      const { doubles } = summary;
+      const big = summary.base! >= 10;
+      const most = Math.max(...w.transfers.map((t) => t.amount));
+      const cap = Number(view.config.opts.cap);
+      return [
+        `${big ? 'A big win' : 'An ordinary win'} worth ${summary.base} ${summary.base === 1 ? 'point' : 'points'}, with the winner’s doubles: ${summary.base} × ${points(2 ** doubles!)} = ${base}.`,
+        big
+          ? w.tsumo ? 'Each opponent pays half as much again for the self-draw.' : w.robbedKong ? 'The player whose kong was robbed pays for all three.' : `${provider} pays half as much again.`
+          : `${w.tsumo ? 'A self-draw doubles every payment.' : w.robbedKong ? 'The player whose kong was robbed pays for all three.' : `${provider} pays double.`} Payments between the dealer and the winner are doubled.`,
+        'Each loser’s own calls and kongs double what they pay.',
+        ...(most >= cap && !w.robbedKong ? [most > cap ? `All three reached the limit of ${cap}, so each pays ${points(most)}.` : `No payment can pass the limit of ${cap}.`] : []),
+      ];
+    }
     case 'zungjung': {
       const liable = w.transfers.find(t => t.reason === 'responsibility');
       return [

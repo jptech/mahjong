@@ -373,6 +373,12 @@ export class GameSession {
         break;
       case 'kita':
         sound.play('select');
+        if (getVariant(variant).coreRules(view.config.opts).soloKongs) {
+          const word = callWord(variant, 'kan');
+          this.stamp(e.seat, '槓', word, 'call');
+          this.say(`${e.seat === me ? 'You lay' : `${seatName(this, e.seat)} lays`} ${tileWords(e.tile, view)} down as a ${word.toLowerCase()}.`);
+          break;
+        }
         this.stamp(e.seat, '北', 'Kita', 'flower');
         this.say(`${seatName(this, e.seat)} set North aside for a replacement tile.`);
         break;
@@ -578,7 +584,8 @@ export class GameSession {
     if (o?.kind === 'turn') {
       const allowed = new Set(this.riichiMode.value ? o.riichi : o.discard);
       clickable = allowed;
-      dimmed = new Set(mine.filter((t) => !allowed.has(t)));
+      // a tile with a button of its own is not out of play
+      dimmed = new Set(mine.filter((t) => !allowed.has(t) && !o.kita?.includes(t)));
     } else if (o?.kind === 'exchange') {
       const only = this.tutorial?.guide.value.exchange;
       if (o.charleston?.stage !== 'vote' && o.charleston?.stage !== 'offer') {
@@ -599,6 +606,7 @@ export class GameSession {
       dimmed,
       selected: this.selected.value,
       highlightKinds: h && settings.value.hints ? new Set([kindOf(h.tile)]) : new Set(),
+      wild: view.wild?.kind ?? null,
       emphasis,
     });
   }

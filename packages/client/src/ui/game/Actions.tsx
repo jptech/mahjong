@@ -42,7 +42,12 @@ function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDe
   for (const t of o.kakan) {
     out.push({ key: `kakan-${t}`, glyph: '槓', label: `${callWord(v, 'kan')} (added)`, tone: 'call', kbd: 'K', tiles: [t], run: () => s.act({ type: 'kakan', tile: t }) });
   }
-  if (o.kita?.length) {
+  const { soloKongs } = getVariant(v).coreRules(view.config.opts);
+  if (soloKongs) {
+    for (const tile of (o.kita ?? []).filter((t, i, all) => all.findIndex((u) => kindOf(u) === kindOf(t)) === i)) {
+      out.push({ key: `kita-${tile}`, glyph: '槓', label: callWord(v, 'kan'), tone: 'call', kbd: 'K', tiles: [tile], run: () => s.act({ type: 'kita', tile }) });
+    }
+  } else if (o.kita?.length) {
     const tile = o.kita[0]!;
     out.push({ key: 'kita', glyph: '北', label: 'Kita', tone: 'call', kbd: 'B', tiles: [tile], run: () => s.act({ type: 'kita', tile }) });
   }
@@ -282,6 +287,16 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
   return null;
 }
 
+/** What a wild tile does here, and what Red Dragon does where it can only be laid down. */
+function wildNote(view: PlayerView, kind: number): string | undefined {
+  if (!view.wild) return undefined;
+  const { soloKongs } = variantOf(view).coreRules(view.config.opts);
+  if (kind === view.wild.kind) {
+    return `Stands in for any tile in your hand. Nobody can call it${soloKongs ? '. Laid down as a kong, it is worth two doubles and another draw' : ''}.`;
+  }
+  return soloKongs && kind === 33 ? 'No winning hand can hold one. Lay it down as a kong for a double and another draw.' : undefined;
+}
+
 /** Hover card for a tile: what it is (the decoder) and, for your own tiles on your turn, what discarding it does. */
 export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const h = s.hover.value;
@@ -316,9 +331,11 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   const info = tileInfo(kindOf(h.tile), isRedId(h.tile, rules.redFives));
   const cardFlower = rules.cardHand && info.kind >= 34 && info.kind < 42;
   const noteForTile = cardFlower ? 'All flowers and seasons count as flowers on the card.' :
-    rules.kita && info.kind === 30 ? 'Keep North in your hand or use Kita for a bonus and a replacement draw.' : info.note;
+    rules.kita && info.kind === 30 ? 'Keep North in your hand or use Kita for a bonus and a replacement draw.' :
+    wildNote(view, info.kind) ?? info.note;
   const context: string[] = [];
-  if (!rules.cardHand && info.category === 'Wind') {
+  if (view.wild?.kind === info.kind) context.push('Wild');
+  if (!rules.cardHand && !view.wild && info.category === 'Wind') {
     const w = info.kind - 27;
     if (rules.honors && w === view.roundWind) context.push('Round wind');
     if (view.seat !== null && w === view.players[view.seat]!.wind) context.push('Your seat wind');
@@ -348,11 +365,16 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
         <small class="muted num">{unseen === 0 ? 'Every copy is in view' : `${unseen} ${unseen === 1 ? 'copy' : 'copies'} unseen`}</small>
       ) : null}
       {showName && thrown ? <small class="muted">{thrown.tsumogiri ? 'Drawn and thrown straight back' : 'Discarded from the hand'}</small> : null}
-      {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
+      {blocked ? <span class="warn">{o.kita?.includes(h.tile) ? 'You can’t throw this tile. Lay it down with the Kong button.' : 'You can’t discard this tile now.'}</span> : null}
       {final ? <span>{final}</span> : null}
       {hint ? (
         <div class="tip-hint">
-          {hint.waits.length ? (
+          {hint.anyTile ? (
+            <>
+              <span>Discard it and any tile wins ({winningLeft(hint)} unseen)</span>
+              {note ? <span class="warn">{note}</span> : null}
+            </>
+          ) : hint.waits.length ? (
             <>
               <span>
                 {hint.ways === 'none' ? 'Discard it and the hand is one tile from complete, on' :

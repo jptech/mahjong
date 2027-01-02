@@ -3,7 +3,7 @@
  * hand: which tiles form which sets, where the pair is, and which set the winning tile completed.
  * Scorers evaluate every reading and keep the best, as all rulesets require.
  */
-import { decompose, isSevenPairs, isThirteenOrphans, type HandForms } from '../hand/agari.ts';
+import { decompose, decomposeWild, isSevenPairs, isThirteenOrphans, type HandForms } from '../hand/agari.ts';
 import type { HandGroup, Meld, ScoreItem } from '../core/types.ts';
 import type { WinContext } from '../core/variant.ts';
 import { countIds, isBonusId, isHonor, isTerminal, isYaochu, kindOf, suitOf, type Kind, type TileId } from '../tiles.ts';
@@ -16,6 +16,8 @@ export interface SetInfo {
   open: boolean;
   /** Came from a declared meld. */
   meld: boolean;
+  /** Places a wild tile fills. */
+  wild?: number[];
 }
 
 export type WaitShape = 'ryanmen' | 'kanchan' | 'penchan' | 'shanpon' | 'tanki';
@@ -24,6 +26,8 @@ export interface StandardReading {
   form: 'standard';
   sets: SetInfo[];
   pair: Kind;
+  /** How many of the pair are wild. */
+  pairWild?: number;
   wait: WaitShape;
   /** Index into `sets` of the set the winning tile completed, or -1 when it completed the pair. */
   winAt: number;
@@ -33,12 +37,20 @@ export interface PairsReading {
   form: 'sevenPairs';
   /** One entry per pair (a quad appears twice when allowed). */
   pairs: Kind[];
+  /** Wild tiles in each pair, where there are any. */
+  wild?: number[];
 }
 
 export interface OrphansReading {
   form: 'thirteenOrphans';
   /** The 13 tiles before winning were all distinct (13-sided wait). */
   thirteenWait: boolean;
+}
+
+/** Nothing but tiles of a few kinds, which wins in any shape (Wuhan). */
+export interface LooseReading {
+  form: 'loose';
+  kinds: readonly Kind[];
 }
 
 export type Reading = StandardReading | PairsReading | OrphansReading;
@@ -58,8 +70,11 @@ function waitShape(block: { type: 'run' | 'set'; kind: Kind }, w: Kind): WaitSha
   return r % 9 === 0 ? 'penchan' : 'ryanmen';
 }
 
-/** All readings of a winning hand under the given forms. */
-export function readings(ctx: WinContext, forms: HandForms): Reading[] {
+/**
+ * All readings of a winning hand under the given forms. Where no score depends on the split, a
+ * scorer can ask for just a few of the many a wild tile allows.
+ */
+export function readings(ctx: WinContext, forms: HandForms, maxWild?: number): Reading[] {
   // Shape analysis also accepts partial hands. A score requires the entire hand.
   if (ctx.concealed.length + 3 * ctx.melds.length !== 3 * (forms.sets ?? 4) + 2) return [];
   const c = countIds(ctx.concealed);
@@ -67,7 +82,20 @@ export function readings(ctx: WinContext, forms: HandForms): Reading[] {
   const res: Reading[] = [];
   const meldSets = ctx.melds.map(meldSet);
   const seen = new Set<string>();
-  for (const d of decompose(c)) {
+  const { wild } = forms;
+  if (forms.idle?.some((k) => c[k]!)) return [];
+  for (const d of wild === undefined ? decompose(c) : [...decompose(c), ...decomposeWild(c, wild, maxWild)]) {
+    if (wild !== undefined && (d.pairWild || d.blocks.some((b) => b.wild))) {
+      // Which group a wild win finished makes no difference to any score, so one placement is enough.
+      const holds = (kinds: Kind[], at: readonly number[] = []) => kinds.some((k, i) => (at.includes(i) ? wild : k) === w);
+      const idx = d.blocks.findIndex((b) => holds(blockKinds(b), b.wild));
+      res.push({
+        form: 'standard', pair: d.pair, ...(d.pairWild ? { pairWild: d.pairWild } : {}),
+        sets: [...meldSets, ...d.blocks.map((b): SetInfo => ({ type: b.type, kind: b.kind, open: false, meld: false, ...(b.wild ? { wild: b.wild } : {}) }))],
+        wait: 'tanki', winAt: idx < 0 ? -1 : meldSets.length + idx,
+      });
+      continue;
+    }
     const placements: { idx: number; wait: WaitShape }[] = [];
     if (d.pair === w) placements.push({ idx: -1, wait: 'tanki' });
     d.blocks.forEach((b, idx) => {
@@ -92,6 +120,9 @@ export function readings(ctx: WinContext, forms: HandForms): Reading[] {
       const pairs: Kind[] = [];
       for (let k = 0; k < 34; k++) for (let i = 0; i < c[k]! >> 1; i++) pairs.push(k);
       res.push({ form: 'sevenPairs', pairs });
+    } else if (forms.sevenPairs && wild !== undefined && c[wild]) {
+      const r = wildPairs(c, wild);
+      if (r) res.push(r);
     }
     if (forms.thirteenOrphans && isThirteenOrphans(c)) {
       res.push({ form: 'thirteenOrphans', thirteenWait: c[w] === 2 });
@@ -100,24 +131,49 @@ export function readings(ctx: WinContext, forms: HandForms): Reading[] {
   return res;
 }
 
+/** The ways a hand wins whatever its shape, for the rulesets that have any. */
+export function looseReadings(ctx: WinContext, forms: HandForms): LooseReading[] {
+  if (ctx.concealed.length + 3 * ctx.melds.length !== 3 * (forms.sets ?? 4) + 2) return [];
+  return (forms.loose ?? []).filter((kinds) => ctx.concealed.every((t) => kindOf(t) === forms.wild || kinds.includes(kindOf(t)))).map((kinds) => ({ form: 'loose', kinds }));
+}
+
+const blockKinds = (b: { type: SetInfo['type']; kind: Kind }): Kind[] => (b.type === 'run' ? [b.kind, b.kind + 1, b.kind + 2] : [b.kind, b.kind, b.kind]);
+
+/** Seven Pairs where each odd tile is paired with a wild one. Four of a kind make two pairs. */
+function wildPairs(c: readonly number[], wild: Kind): PairsReading | null {
+  const r = { form: 'sevenPairs' as const, pairs: [] as Kind[], wild: [] as number[] };
+  let spare = c[wild]!;
+  const add = (k: Kind, wilds: number) => (r.pairs.push(k), r.wild.push(wilds));
+  c.forEach((n, k) => {
+    if (k === wild) return;
+    for (let i = 0; i < n >> 1; i++) add(k, 0);
+    if (n & 1) (add(k, 1), spare--);
+  });
+  for (; spare >= 2; spare -= 2) add(wild, 2);
+  return spare === 0 && r.pairs.length === 7 ? r : null;
+}
+
 /** The concealed tiles of a reading as groups (see `WinEvaluation.groups`). */
-export function handGroups(ctx: WinContext, r: Reading): HandGroup[] | undefined {
-  if (r.form === 'thirteenOrphans') return undefined;
-  const group = (kinds: Kind[], win: boolean): HandGroup => (win ? { kinds, win: true } : { kinds });
+export function handGroups(ctx: WinContext, r: Reading | LooseReading): HandGroup[] | undefined {
+  if (r.form === 'thirteenOrphans' || r.form === 'loose') return undefined;
+  const group = (kinds: Kind[], win: boolean, wild?: number[]): HandGroup => ({ kinds, ...(win ? { win: true } : {}), ...(wild?.length ? { wild } : {}) });
+  // the wild tile of a pair goes second
+  const pairPlaces = (n = 0) => (n === 2 ? [0, 1] : n ? [1] : undefined);
   if (r.form === 'sevenPairs') {
-    const at = r.pairs.indexOf(kindOf(ctx.tile));
-    return r.pairs.map((k, i) => group([k, k], i === at));
+    const w = kindOf(ctx.tile);
+    const at = r.wild && w === ctx.wild ? r.wild.findIndex(Boolean) : r.pairs.indexOf(w);
+    return r.pairs.map((k, i) => group([k, k], i === at, pairPlaces(r.wild?.[i])));
   }
   const sets = r.sets
     .map((s, i) => ({ s, win: i === r.winAt }))
     .filter(({ s }) => !s.meld)
     .sort((a, b) => a.s.kind - b.s.kind)
-    .map(({ s, win }) => group(s.type === 'run' ? [s.kind, s.kind + 1, s.kind + 2] : [s.kind, s.kind, s.kind], win));
-  return [...sets, group([r.pair, r.pair], r.winAt < 0)];
+    .map(({ s, win }) => group(blockKinds(s), win, s.wild));
+  return [...sets, group([r.pair, r.pair], r.winAt < 0, pairPlaces(r.pairWild))];
 }
 
 /** `{ groups }` for a `WinEvaluation`, or nothing when the reading has none. */
-export function withGroups(ctx: WinContext, r: Reading): { groups?: HandGroup[] } {
+export function withGroups(ctx: WinContext, r: Reading | LooseReading): { groups?: HandGroup[] } {
   const groups = handGroups(ctx, r);
   return groups ? { groups } : {};
 }

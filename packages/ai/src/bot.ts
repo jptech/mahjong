@@ -8,9 +8,12 @@
  * hands) it weighs push vs fold and uses genbutsu/suji/kabe-based danger to choose safer tiles.
  */
 import {
+  CHUN,
   countIds,
   doraFromIndicator,
   drawOutlook,
+  EYES,
+  formsOf,
   getVariant,
   hkTableValue,
   isRedId,
@@ -22,8 +25,12 @@ import {
   shanten,
   shantenKnitted,
   shantenOrphans,
+  soloKongKinds,
   suitOf,
+  tableDoubles,
+  previewWin,
   waitOutlook,
+  waitsOf,
   type Action,
   type ClaimOptions,
   type Kind,
@@ -238,6 +245,33 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[], tiles: readonly 
       if (rules.forms.sevenPairs && closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: common + values.pairs });
       break;
     }
+    case 'hangzhou': {
+      // With a wild tile the wait on any tile pays double, and strict tables accept nothing else.
+      const wilds = concealed[view.wild!.kind]!;
+      const pairs = !!rules.forms.sevenPairs && closed;
+      if (!wilds || !opts['strictWild']) {
+        plans.push({ id: 'free', label: 'Any hand', shape: 'standard', allowed: base, value: 3 });
+        if (pairs) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: wilds ? 6 : 12 });
+      }
+      if (wilds) {
+        plans.push({ id: 'open', label: 'Any-tile wait', shape: 'standard', allowed: base, value: 6, anyTile: true });
+        if (pairs) plans.push({ id: 'openPairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: 12, anyTile: true });
+      }
+      break;
+    }
+    case 'wuhan': {
+      const cap = Number(opts['cap']);
+      const doubles = tableDoubles(melds, me.flowers).reduce((n, i) => n + i.value, 0) + Number(closed);
+      const v = (points: number) => 3 * Math.min(cap, points * 2 ** doubles);
+      const fits = (kinds: readonly Kind[]) => kindsWhere((k) => kinds.includes(k));
+      const noRed = base.map((ok, k) => ok && k !== CHUN);
+      plans.push({ id: 'free', label: 'Ordinary win', shape: 'standard', allowed: noRed, value: v(1.5), eyes: EYES, maxWild: 1 });
+      for (const s of suits) plans.push({ id: `pure${s}`, label: 'All One Suit', shape: 'standard', allowed: pure(s), value: v(12) });
+      plans.push({ id: 'pungs', label: 'All Pungs', shape: 'pungs', allowed: noRed, value: v(12) });
+      plans.push({ id: 'eyes', label: 'All 2-5-8', shape: 'loose', allowed: fits(EYES), value: v(12) });
+      plans.push({ id: 'honors', label: 'All Honors', shape: 'loose', allowed: kindsWhere((k) => k >= 27 && k !== CHUN), value: v(12) });
+      break;
+    }
   }
   // Near Thirteen Orphans, a call destroys the only useful shape. Don't chase it from
   // a normal hand or when all copies of a required tile are already on the table.
@@ -248,6 +282,7 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[], tiles: readonly 
   }
   for (const plan of plans) {
     if (rules.forms.sets) plan.sets = rules.forms.sets;
+    if (view.wild) plan.wild = view.wild.kind;
     if (plan.shape === 'pairs') plan.allowQuad = !!rules.forms.sevenPairsAllowQuad;
   }
   return plans.filter((p) => meldsCompatible(melds, p));
@@ -271,7 +306,7 @@ const PAIRS_PACE = [1, 0.6, 0.35, 0.2];
  * a pair or a single takes only its own kind. (Tuned on simulated matches: the share of hands that
  * end in a draw.)
  */
-const SHAPE_BREADTH: Record<PlanShape, number> = { standard: 1, pungs: 0.5, pairs: 0.4, orphans: 0.4, knitted: 0.65 };
+const SHAPE_BREADTH: Record<PlanShape, number> = { standard: 1, pungs: 0.5, pairs: 0.4, orphans: 0.4, knitted: 0.65, loose: 1 };
 
 /** Unseen winning tiles a furiten hand needs before riichi (self-draw only) is worth declaring. */
 const FURITEN_RIICHI_TILES = 8;
@@ -290,7 +325,7 @@ function readyEv(ctx: Ctx, tiles: TileId[], melds: Meld[], discard?: Kind): { uk
   const rules = rulesOf(view);
   const riichi = view.options?.kind === 'turn' && view.options.riichi.some((t) => kindOf(t) === discard);
   const outlook = waitOutlook(view, tiles, {
-    melds, riichi, ...(rules.lastCopy && discard !== undefined ? { proposedDiscards: [discard] } : {}),
+    melds, riichi, ...((rules.lastCopy || view.wild) && discard !== undefined ? { proposedDiscards: [discard] } : {}),
   });
   // in riichi rules a wait among your own discards rules out every win on a discard
   const mine = new Set(me.discards.map((d) => kindOf(d.tile)));
@@ -322,7 +357,7 @@ function evaluateHand(ctx: Ctx, counts: number[], melds: Meld[], tiles: TileId[]
   const plans = plansFor(ctx, melds, counts, tiles);
   const res: Eval[] = [];
   const rules = rulesOf(ctx.view);
-  const ready = shanten(counts, melds.length, rules.forms) === 0 ? readyEv(ctx, tiles, melds, discard) : null;
+  const ready = shanten(counts, melds.length, formsOf(ctx.view, melds)) === 0 ? readyEv(ctx, tiles, melds, discard) : null;
   // Discount speculative routes against a known live wait. A plan's estimate assumes
   // all later draws fit the scoring target (particularly optimistic with minimum faan).
   const chance = ready ? readyChance(ready.ukeire, ctx.tilesLeft, ctx.unseenTotal) : 0;
@@ -372,7 +407,7 @@ interface DiscardScore {
  */
 function keepValue(ctx: Ctx, k: Kind, plan: Plan | undefined): number {
   const { view } = ctx;
-  let v = 0;
+  let v = k === view.wild?.kind ? 900 : 0;
   // a tile the hand being built cannot use goes before one it can
   if (plan && !plan.allowed[k]) v -= 60;
   if (view.doraIndicators.some((i) => doraFromIndicator(kindOf(i), view.players.length === 3) === k)) v += 900;
@@ -427,14 +462,64 @@ function foldWeight(ctx: Ctx, best: Eval | null): number {
   return fold * (0.3 + 0.6 * p.defense);
 }
 
+/** Chance, each time around, that somebody else wins while this player turns a win down. */
+const BEATEN_TO_IT = 0.22;
+
+/**
+ * A won hand that would win on any tile at all after one more discard can be worth holding back:
+ * that wait is a double, throwing a wild tile on the way is another, and the next draw completes it
+ * unless somebody else gets there first.
+ */
+function holdOut(ctx: Ctx, o: TurnOptions, tiles: TileId[]): Action | null {
+  const { view, persona } = ctx;
+  const { wild } = view;
+  if (!wild || !rulesOf(view).wildStopsCalls || view.drawn === null || ctx.tilesLeft < 2 * view.players.length) return null;
+  const now = previewWin(view, { concealed: view.hand, kind: kindOf(view.drawn), tsumo: true });
+  if (!now || !countIds(tiles)[wild.kind] || overlooks(ctx)) return null;
+  const nerve = 1 - BEATEN_TO_IT - 0.2 * (0.5 - persona.aggression);
+  let best = now.value;
+  let tile: TileId | null = null;
+  const forms = formsOf(view);
+  for (const k of new Set(o.discard.map(kindOf))) {
+    const rest = without(tiles, k);
+    // four copies used up rule a kind out, so "any tile" is nearly all of them
+    if (waitsOf(countIds(rest), forms).length < 30) continue;
+    const next = readyEv(ctx, rest, myMelds(ctx), k);
+    if (!next || next.value * nerve <= best) continue;
+    best = next.value * nerve;
+    tile = o.discard.find((t) => kindOf(t) === k)!;
+  }
+  return tile === null ? null : { type: 'discard', tile };
+}
+
+/**
+ * Kongs of one tile. A Red Dragon can do nothing else. A wild tile laid down is two doubles and a
+ * fresh draw, against all it can do in the hand.
+ */
+function soloKong(ctx: Ctx, o: TurnOptions, tiles: TileId[]): Action | null {
+  const { view } = ctx;
+  if (!o.kita?.length || !soloKongKinds(rulesOf(view), view.wild?.kind).length) return null;
+  const red = o.kita.find((t) => kindOf(t) === CHUN);
+  if (red !== undefined) return { type: 'kita', tile: red };
+  const tile = o.kita[0]!;
+  const melds = myMelds(ctx);
+  const ev = (c: Ctx, hand: TileId[]) => evaluateHand(c, countIds(hand), melds, hand)[0]?.ev ?? 0;
+  const keep = Math.max(0, ...[...new Set(o.discard.map(kindOf))].map((k) => ev(ctx, without(tiles, k))));
+  const players = view.players.map((p) => (p.seat === ctx.seat ? { ...p, flowers: [...p.flowers, tile] } : p));
+  const lay = ev({ ...ctx, view: { ...view, players } }, tiles.filter((t) => t !== tile));
+  return lay * misjudge(ctx) > keep ? { type: 'kita', tile } : null;
+}
+
 function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   const { view, persona, rand } = ctx;
-  if (o.tsumo) return { type: 'tsumo' };
   const melds = myMelds(ctx);
   const tiles = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+  if (o.tsumo) return holdOut(ctx, o, tiles) ?? { type: 'tsumo' };
+  const solo = soloKong(ctx, o, tiles);
+  if (solo) return solo;
   const counts = countIds(tiles);
 
-  const kita = o.kita?.[0];
+  const kita = rulesOf(view).kita ? o.kita?.[0] : undefined;
   const extract = kita !== undefined && (view.players[ctx.seat]!.riichi || (counts[NORTH] === 1 && shantenOrphans(counts) > 2));
   if (!extract && o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
 
@@ -594,7 +679,9 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
   const margin = 1.25 - 0.45 * persona.calls;
   // A call that leaves the same hand no nearer only shows the table a set. (A kong still pays or
   // scores in its own right.)
-  const idle = best.action.type !== 'minkan' && !!now && best.shanten >= now.shanten && best.e.plan.id === now.plan.id;
+  // Where a hand must be opened before it can win, the first call is a step in itself.
+  const opens = view.variant === 'wuhan' && melds.every((m) => m.type === 'ankan');
+  const idle = !opens && best.action.type !== 'minkan' && !!now && best.shanten >= now.shanten && best.e.plan.id === now.plan.id;
   if (!idle && best.ev > nowEv * margin && best.shanten <= (now?.shanten ?? 9)) return best.action;
   return { type: 'pass' };
 }

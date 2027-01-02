@@ -167,6 +167,12 @@ describe('ordinary waits agree with legal decisions and settlement', () => {
       const wait = waitOutlook(view, view.hand).find(w => w.kind === kinds(win)[0])!;
       const preview = tsumo ? wait.tsumo : wait.ron;
       const before = g.state.points[1]!;
+      if (variant === 'wuhan') {
+        // A hand with no calls cannot win. `scoring-wild.test.ts` plays one that has called.
+        expect(preview).toBeNull();
+        expect(wait.reason).toBe('Make a call first');
+        return;
+      }
       if (tsumo) {
         for (let i = 2; i <= view.players.length; i++) {
           discard(i % view.players.length);
@@ -175,10 +181,10 @@ describe('ordinary waits agree with legal decisions and settlement', () => {
         g.act(1, { type: 'tsumo' });
       } else {
         discard(2);
-        if (variant === 'guangdong') {
+        if (g.rules.noDiscardWins) {
           expect(preview).toBeNull();
           const options = g.optionsFor(1);
-          expect(options?.kind === 'claim' && options.ron).toBe(false);
+          expect(options?.kind === 'claim' && options.ron).toBeFalsy();
           return;
         }
         g.act(1, { type: 'ron' });
@@ -190,8 +196,9 @@ describe('ordinary waits agree with legal decisions and settlement', () => {
       if (!preview) throw new Error('Missing win preview');
       expect(result.evaluation).toMatchObject(preview);
       const paid = result.transfers.reduce((sum, t) => sum + (t.to === 1 ? t.amount : 0), 0);
-      // East pays one extra tai for a non-dealer’s self-draw on the first deal.
-      expect(paid).toBe(preview.value + Number(variant === 'taiwan' && tsumo));
+      // East pays one extra tai for a non-dealer’s self-draw on the first deal, and double in Hangzhou.
+      const extra = variant === 'taiwan' && tsumo ? 1 : variant === 'hangzhou' ? preview.basePoints : 0;
+      expect(paid).toBe(preview.value + extra);
       expect(paid).toBeGreaterThan(0);
       expect(g.state.points[1]! - before).toBe(paid);
     });

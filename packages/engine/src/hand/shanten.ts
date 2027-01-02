@@ -140,6 +140,35 @@ export function shantenStandard(c: number[], melds = 0, sets: 4 | 5 = 4): number
   return best;
 }
 
+/**
+ * Standard shanten for a hand whose pair must be one of `eyes`. A tile of one of those kinds is
+ * half the pair; with none at all the hand must still find both.
+ */
+export function shantenEyes(c: number[], melds: number, eyes: readonly number[], sets: 4 | 5 = 4): number {
+  let best = blocksAway(c, melds, sets) + 1;
+  for (const k of eyes) {
+    const n = Math.min(2, c[k]!);
+    if (!n) continue;
+    c[k]! -= n;
+    best = Math.min(best, blocksAway(c, melds, sets) + 1 - n);
+    c[k]! += n;
+  }
+  return best;
+}
+
+/** Twice the sets still missing, less one for each already started. No tiles are kept for a pair. */
+export function blocksAway(c: number[], melds: number, sets = 4): number {
+  let best = 2 * (sets - melds);
+  const bare = [groupOptions(c, 0, 9, true), groupOptions(c, 9, 9, true), groupOptions(c, 18, 9, true), groupOptions(c, 27, 7, false)]
+    .map((g) => g.filter((o) => o < 100));
+  for (const a of bare[0]!) for (const b of bare[1]!) for (const d of bare[2]!) for (const e of bare[3]!) {
+    const packed = a + b + d + e; // at most 5 sets and 8 partial sets, so the digits never carry
+    const m = melds + ((packed / 10) | 0);
+    best = Math.min(best, 2 * (sets - m) - Math.min(packed % 10, Math.max(0, sets - m)));
+  }
+  return best;
+}
+
 export function shantenSevenPairs(c: number[], allowQuad = false): number {
   let pairs = 0;
   let kinds = 0;
@@ -165,8 +194,57 @@ export function shantenOrphans(c: number[]): number {
   return 13 - kinds - pair;
 }
 
+/**
+ * Would any tile at all complete this hand of 3n+1 tiles? It would if everything else is complete
+ * and one wild tile is left over to pair with whatever comes.
+ */
+export function anyTileWins(c: number[], melds: number, forms: HandForms): boolean {
+  const { wild } = forms;
+  const wilds = wild === undefined ? 0 : c[wild]!;
+  if (!wilds) return false;
+  c[wild!] = 0;
+  const away = Math.min(
+    blocksAway(c, melds, forms.sets),
+    forms.sevenPairs && !melds ? shantenSevenPairs(c, forms.sevenPairsAllowQuad) : 99,
+  );
+  c[wild!] = wilds;
+  return away <= wilds - 1;
+}
+
+/** Forms the plain counting below cannot handle. */
+export const isSpecial = (f: HandForms): boolean => f.wild !== undefined || !!f.loose || !!f.idle;
+
+/**
+ * Draws from ready with wild tiles or hands of any shape. A wild tile supplies any one missing
+ * tile, so each is a step saved. But a hand also needs all its tiles: the distance is never less
+ * than the number it is short of a full hand.
+ */
+function shantenWild(c: number[], melds: number, forms: HandForms): number {
+  const sets = forms.sets ?? 4;
+  const { wild } = forms;
+  const wilds = wild === undefined ? 0 : c[wild]!;
+  const idle = (forms.idle ?? []).map((k) => [k, c[k]!] as const);
+  for (const [k] of idle) c[k] = 0;
+  let tiles = 0;
+  for (let k = 0; k < 34; k++) tiles += c[k]!;
+  const short = 3 * (sets - melds) + 1 - tiles;
+  let s = 99;
+  for (const kinds of forms.loose ?? []) {
+    let fit = wild !== undefined && !kinds.includes(wild) ? wilds : 0;
+    for (const k of kinds) fit += c[k]!;
+    s = Math.min(s, short + tiles - fit);
+  }
+  if (wild !== undefined) c[wild] = 0;
+  s = Math.min(s, shantenStandard(c, melds, sets) - wilds);
+  if (melds === 0 && forms.sevenPairs) s = Math.min(s, shantenSevenPairs(c, forms.sevenPairsAllowQuad) - wilds);
+  if (wild !== undefined) c[wild] = wilds;
+  for (const [k, n] of idle) c[k] = n;
+  return Math.max(s, short);
+}
+
 /** Minimum shanten over every form the ruleset allows. A knitted straight can include one call. */
 export function shanten(c: number[], melds: number, forms: HandForms): number {
+  if (isSpecial(forms)) return shantenWild(c, melds, forms);
   let s = shantenStandard(c, melds, forms.sets);
   if (melds === 0) {
     if (forms.sevenPairs) s = Math.min(s, shantenSevenPairs(c, forms.sevenPairsAllowQuad));

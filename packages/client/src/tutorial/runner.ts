@@ -173,8 +173,11 @@ export function restrict(o: Options, e: Expect): Options | null {
         return o.tsumo ? { ...none, tsumo: true } : null;
       case 'kan':
         return o.ankan.length || o.kakan.length ? { ...none, ankan: o.ankan, kakan: o.kakan } : null;
-      case 'kita':
-        return o.kita?.length ? { ...none, kita: o.kita } : null;
+      case 'kita': {
+        const ks = kindsOf(e.tile);
+        const kita = o.kita?.filter((t) => !ks.length || ks.includes(kindOf(t)));
+        return kita?.length ? { ...none, kita } : null;
+      }
       case 'redeem': {
         const redeem = o.redeem?.filter(({ tile }) => kindsOf(e.tile).includes(kindOf(tile)));
         return redeem?.length ? { ...none, redeem } : null;
@@ -230,7 +233,7 @@ function nudgeFor(e: Expect, variant: VariantId): string {
     case 'kan':
       return `Use the ${callWord(variant, 'kan')} button.`;
     case 'kita':
-      return 'Press Kita to set North aside and draw again.';
+      return e.tile ? `Use the ${callWord(variant, 'kan')} button.` : 'Press Kita to set North aside and draw again.';
     case 'expose':
       return 'Claim this discard to expose the matching group.';
     case 'redeem':
@@ -322,7 +325,7 @@ export class TutorialMatch implements MatchTransport {
     const dealer = L.dealer ?? 0;
     const wall = stackWall(
       L.config,
-      { hands: L.wall.hands, draws: (L.wall.draws ?? []).join(''), tail: L.wall.tail, dora: L.wall.dora, ura: L.wall.ura },
+      { hands: L.wall.hands, draws: (L.wall.draws ?? []).join(''), tail: L.wall.tail, dora: L.wall.dora, ura: L.wall.ura, flip: L.wall.flip },
       { dealer, seed: L.seed },
     );
     const seats: SeatSetup[] = [
@@ -588,8 +591,9 @@ export class TutorialMatch implements MatchTransport {
       return u;
     }
     const couldWin = (x: Options) => (x.kind === 'turn' && x.tsumo) || (x.kind === 'claim' && x.ron);
-    // a decision that has nothing to say about a win on offer would call it a mistake
-    const offersWin = b.expect.do === 'decide' ? b.expect.choices.some((c) => c.right && (c.move.do === 'ron' || c.move.do === 'tsumo')) : couldWin(narrowed);
+    // A decision that has nothing to say about a win on offer would call it a mistake. One that
+    // lists it, right or wrong, says why.
+    const offersWin = b.expect.do === 'decide' ? b.expect.choices.some((c) => (c.move.do === 'ron' || c.move.do === 'tsumo')) : couldWin(narrowed);
     if (couldWin(o) && !offersWin) this.hideWin(u.decisionId!);
     return { ...u, view: { ...u.view, options: narrowed } };
   }

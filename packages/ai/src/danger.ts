@@ -49,6 +49,8 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
     // On the last discard even a closed hand can win, including on the last-discard bonus.
     if (!view.wall.remaining || view.fourKansAbort) level = Math.max(level, 0.25);
     if (p.wind === 0) level *= 1.15;
+    // everyone pays for every win here, and a hand with no calls cannot win
+    if (view.variant === 'wuhan') level *= openMelds ? 0.4 : 0;
     if (level <= 0) continue;
     const safe = new Set<Kind>();
     if (furiten) {
