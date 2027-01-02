@@ -176,6 +176,8 @@ export class Stage {
   /** The rack takes a turned phone, or another game, to change. */
   private rack: LayoutInput['rack'] = null;
   private board = new RackBoard();
+  /** The canvas, which a style sheet may let run on past the place the table is given (under the notch of a phone): how far past its left and top edge, and its size. */
+  private sheet = { left: 0, top: 0, w: 1, h: 1 };
   /** Told when the table moves on the screen. */
   onFrame: (() => void) | null = null;
   /** The winner the camera leans toward, and how far along it is (0 = whole table, 1 = right in). */
@@ -819,12 +821,10 @@ export class Stage {
     if (!p) return null;
     p.y += 1.1;
     if (OWN(this.tiles.regionOf(key))) p.z -= 0.58;
-    p.project(this.camera);
-    const r = this.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+    return this.toScreen(p);
   }
 
-  /** Screen anchor above one of the viewer's tiles (keyboard focus, tooltips). */
+  /** The point above one of the viewer's tiles (keyboard focus, tooltips). */
   anchorOfTile(id: number): { x: number; y: number } | null {
     return this.screenAnchor(`id:${id}`);
   }
@@ -841,7 +841,7 @@ export class Stage {
   }
 
   /**
-   * Screen position of a seat's area, for call stamps. Measured from where the camera is headed, so
+   * Where a seat's area is on the screen, for call stamps. Measured from where the camera is headed, so
    * a stamp made as it starts to lean in ends up clear of the winner's tiles.
    */
   seatAnchor(rel: number): { x: number; y: number } {
@@ -850,16 +850,14 @@ export class Stage {
     const near = small ? 6 : 8.2;
     const far = small ? -4.4 : -6.4;
     const p = [new Vector3(0, 0.5, near), new Vector3(8.2, 0.5, 0), new Vector3(0, 0.5, far), new Vector3(-8.2, 0.5, 0)][rel]!;
-    const at = this.settled(this.lean?.to ?? 0, () => this.toScreen(p));
-    const r = this.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + at.x, y: r.top + at.y };
+    return this.settled(this.lean?.to ?? 0, () => this.toScreen(p));
   }
 
   // ───────────────────────────── frame loop ─────────────────────────────
 
   private resize(): void {
-    const w = this.container.clientWidth || 1;
-    const h = this.container.clientHeight || 1;
+    const el = this.renderer.domElement;
+    const { w, h } = (this.sheet = { left: -el.offsetLeft, top: -el.offsetTop, w: el.clientWidth || 1, h: el.clientHeight || 1 });
     const level = this.budget.level;
     const ratio = renderRatio(level, w, h, window.devicePixelRatio);
     this.renderer.setDrawingBufferSize(w, h, ratio);
@@ -869,7 +867,6 @@ export class Stage {
     this.table.setFinish(gloss);
     this.tiles.setFinish(gloss, level !== 'saver');
     this.requestFrame();
-    this.camera.aspect = w / h;
     this.frame();
   }
 
@@ -881,13 +878,13 @@ export class Stage {
     const box = { left: f.inset.left, right: w - f.inset.right, top: f.inset.top, bottom: h - f.inset.bottom };
     const points = f.points.map(([x, y, z]) => new Vector3(x, y, z));
     const tmp = new Vector3();
+    this.camera.aspect = w / h;
     /** The corners of the picture of those points, unmoved, from this far. */
     const bounds = (distance: number) => {
       this.stand({ pitch: f.pitch, distance, x: 0, y: 0 }, 0);
       const b = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
       for (const p of points) {
-        tmp.copy(p).project(this.camera);
-        const x = ((tmp.x + 1) / 2) * w, y = ((1 - tmp.y) / 2) * h;
+        const { x, y } = this.toScreen(tmp.copy(p));
         b.left = Math.min(b.left, x);
         b.right = Math.max(b.right, x);
         b.top = Math.min(b.top, y);
@@ -932,7 +929,8 @@ export class Stage {
     this.camera.position.copy(look).add(back);
     this.camera.lookAt(look);
     // moving the picture instead of the camera keeps the table square to the screen
-    this.camera.setViewOffset(w, h, -pose.x, -pose.y, w, h);
+    const { sheet } = this;
+    this.camera.setViewOffset(w, h, -pose.x - sheet.left, -pose.y - sheet.top, sheet.w, sheet.h);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }
@@ -958,9 +956,11 @@ export class Stage {
     return found;
   }
 
+  /** Where a point of the scene is in the place the table is given, in pixels. */
   private toScreen(p: Vector3): { x: number; y: number } {
+    const { left, top, w, h } = this.sheet;
     p.project(this.camera);
-    return { x: ((p.x + 1) / 2) * this.container.clientWidth, y: ((1 - p.y) / 2) * this.container.clientHeight };
+    return { x: ((p.x + 1) / 2) * w - left, y: ((1 - p.y) / 2) * h - top };
   }
 
   /** The edges of the table on the screen, for the people who sit around it. */
@@ -1000,7 +1000,7 @@ export class Stage {
         return {
           columns: r.columns,
           slot: (row, column, last) => ({
-            pos: at(w / 2 - width / 2 + (column + 0.5) * r.tile * 1.045 + (last ? r.tile * 0.28 : 0), h - r.base - (r.rows - 1 - Math.min(row, r.rows - 1)) * r.pitch),
+            pos: at(r.middle - width / 2 + (column + 0.5) * r.tile * 1.045 + (last ? r.tile * 0.28 : 0), h - r.base - (r.rows - 1 - Math.min(row, r.rows - 1)) * r.pitch),
             quat: lean.clone(),
             scale,
           }),

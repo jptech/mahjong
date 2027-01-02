@@ -332,9 +332,10 @@ export function Game() {
       style={{
         '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back,
         ...(at && seating ? {
-          // for the style sheet: the top of your hand from below, its left end, the first pixel of the table, and where the cards at the sides begin
+          // for the style sheet: the top of your hand from below, its left end, the room after it, the first pixel of the table, and where the cards at the sides begin
           '--hand': px(at.framing.rack?.height ?? at.h - at.spots.hand.y),
           '--hand-left': px(at.spots.hand.x),
+          '--after-hand': px(at.framing.rack?.end ?? 0),
           '--table': px(small || seats === 'square' ? at.framing.inset.top : at.spots.far.y),
           '--cards': px(seating.cards),
           '--person': px(seating.box[3]?.size ?? 0),
@@ -343,48 +344,50 @@ export function Game() {
       }}
     >
       <div class="backdrop" style={{ backgroundImage: `url(${ROOM_ART[room.id]})`, '--brightness': room.backdrop.brightness, '--shade': room.backdrop.shade, '--depth': room.backdrop.depth }} />
-      {view && seating ? <People s={s} view={view} box={seating.box} after={after} /> : null}
-      <div class="stage-host" ref={host} />
-      {view && seating ? (
-        <div class={`hud${friends ? ' with-friends' : ''}`}>
-          <TopBar view={view} menu={menu} small={small} onMenu={() => {
-            setTalk(false);
-            setMenu(!menu);
-          }}>
-            {friends ? <Crowd c={friends} /> : null}
-            <DoraCard view={view} />
-            {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
-          </TopBar>
-          <Plates s={s} view={view} seats={seats} seen={(rel) => !!seating.box[rel as Side]} />
-          <div class="near-hand">
-            <Prompts s={s} view={view} />
-            <ActionBar s={s} view={view} menuOpen={menu} />
-            {seats === 'phone' ? <Waits s={s} view={view} /> : null}
-            {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
-          </div>
-          <div class="tools">
-            <Autos s={s} view={view} menuOpen={menu || talk} />
-            {friends ? <TalkButton open={talk} onToggle={() => {
-              setMenu(false);
-              setTalk(!talk);
-            }} /> : null}
-          </div>
-          {coach ? <Coach s={s} /> : null}
-          <TileTip s={s} view={view} />
-          <Stamps s={s} view={view} />
-          <Notices s={s} view={view} />
-          <ResultOverlay s={s} view={view} />
-          {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
-          {friends && talk ? (
-            <div class="drawer talk-drawer plaque" role="dialog" aria-label={t('Chat')}>
-              <Chat c={friends} focus errors />
+      <div class="clear-of-edges">
+        {view && seating ? <People s={s} view={view} box={seating.box} after={after} /> : null}
+        <div class="stage-host" ref={host} />
+        {view && seating ? (
+          <div class={`hud${friends ? ' with-friends' : ''}`}>
+            <TopBar view={view} menu={menu} small={small} onMenu={() => {
+              setTalk(false);
+              setMenu(!menu);
+            }}>
+              {friends ? <Crowd c={friends} /> : null}
+              <DoraCard view={view} />
+              {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
+            </TopBar>
+            <Plates s={s} view={view} seats={seats} seen={(rel) => !!seating.box[rel as Side]} />
+            <div class="near-hand">
+              <Prompts s={s} view={view} />
+              <ActionBar s={s} view={view} menuOpen={menu} />
+              {seats === 'phone' ? <Waits s={s} view={view} /> : null}
+              {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
             </div>
-          ) : null}
-          {s.connection.value !== 'ok' ? <div class="banner plaque">{t('Reconnecting to the table…')}</div> : null}
-        </div>
-      ) : (
-        <div class="loading">{t('Setting the table…')}</div>
-      )}
+            <div class="tools">
+              <Autos s={s} view={view} menuOpen={menu || talk} />
+              {friends ? <TalkButton open={talk} onToggle={() => {
+                setMenu(false);
+                setTalk(!talk);
+              }} /> : null}
+            </div>
+            {coach ? <Coach s={s} /> : null}
+            <TileTip s={s} view={view} />
+            <Stamps s={s} view={view} />
+            <Notices s={s} view={view} />
+            <ResultOverlay s={s} view={view} />
+            {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
+            {friends && talk ? (
+              <div class="drawer talk-drawer plaque" role="dialog" aria-label={t('Chat')}>
+                <Chat c={friends} focus errors />
+              </div>
+            ) : null}
+            {s.connection.value !== 'ok' ? <div class="banner plaque">{t('Reconnecting to the table…')}</div> : null}
+          </div>
+        ) : (
+          <div class="loading">{t('Setting the table…')}</div>
+        )}
+      </div>
       <div class="sr-only" aria-live="polite">
         {s.announcement.value}
       </div>

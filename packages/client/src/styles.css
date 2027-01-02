@@ -605,16 +605,19 @@ input[role='switch']:checked::after {
 }
 @media (max-height: 560px) and (min-width: 640px) {
   .title-screen {
+    --clear: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
     flex-direction: row;
     justify-content: center;
     gap: 5vw;
-    padding: 12px;
+    /* more above, for the choice of language */
+    padding: 62px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
   }
   .title-screen .backdrop::after {
     background: linear-gradient(90deg, #050b10aa 30%, #050b1022);
   }
   .title-lockup {
-    width: 42vw;
+    width: calc(0.43 * var(--clear));
+    margin-bottom: 44px;
   }
   .title-lockup h1 {
     font-size: min(8vw, 16vh);
@@ -625,7 +628,7 @@ input[role='switch']:checked::after {
     font-size: 1.55vw;
   }
   .title-menu {
-    width: min(348px, 45vw);
+    width: min(348px, 0.46 * var(--clear));
     margin-block: auto;
   }
   .title-menu .btn {
@@ -651,7 +654,8 @@ input[role='switch']:checked::after {
   inset: 0;
   display: grid;
   place-items: center;
-  padding: clamp(0.5rem, 3vw, 2rem);
+  --pad: clamp(0.5rem, 3vw, 2rem);
+  padding: max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) max(var(--pad), env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
 }
 .sheet-screen .backdrop {
   filter: blur(14px) saturate(0.8) brightness(0.6);
@@ -688,9 +692,30 @@ input[role='switch']:checked::after {
 /* ───────────────────────────── game HUD ───────────────────────────── */
 
 .game-screen {
+  /*
+   * What a phone covers of the page with its notch and its home bar. The players, the table and
+   * all that lies over it keep clear of that; the room, the rack's wood and falling petals run on
+   * below it. Less at the bottom, where nothing stands on the very edge.
+   */
+  --clear-top: env(safe-area-inset-top, 0px);
+  --clear-right: env(safe-area-inset-right, 0px);
+  --clear-bottom: max(0px, env(safe-area-inset-bottom, 0px) - 10px);
+  --clear-left: env(safe-area-inset-left, 0px);
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+@media (orientation: portrait) { .game-screen { --clear-bottom: max(0px, env(safe-area-inset-bottom, 0px) - 22px); } }
+.clear-of-edges {
+  position: absolute;
+  inset: var(--clear-top) var(--clear-right) var(--clear-bottom) var(--clear-left);
+}
+.game-screen .stage-canvas {
+  position: absolute;
+  top: calc(-1 * var(--clear-top));
+  left: calc(-1 * var(--clear-left));
+  width: calc(100% + var(--clear-left) + var(--clear-right));
+  height: calc(100% + var(--clear-top) + var(--clear-bottom));
 }
 /* The room past the table: its picture, toned down by as much as `scene/rooms.ts` says. */
 .game-screen .backdrop {
@@ -728,6 +753,7 @@ input[role='switch']:checked::after {
  * `ui/game/Game.tsx` says where the table came to stand:
  *   --hand    from the bottom of the screen to the top of your hand, or of its rack on a phone
  *   --hand-left  the left end of a full hand that stands on the table
+ *   --after-hand  the room to the right of a full hand on a phone's rack
  *   --table   the top of the table, below the people and their cards
  *   --cards   where the cards beside the table begin
  *   --person  how large the people beside the table are, and --across the one on the other side
@@ -1027,7 +1053,8 @@ input[role='switch']:checked::after {
 :is([data-seats='phone'], [data-seats='side']) .talk-btn { width: 46px; padding: 0; }
 :is([data-seats='phone'], [data-seats='side']) .talk-btn > span:not(.count) { display: none; }
 [data-seats='phone'] .talk-btn { position: absolute; top: var(--edge); right: var(--edge); }
-[data-seats='side'] .tools { gap: 8px; max-width: 136px; }
+/* side by side, or one above the other where your hand needs the room */
+[data-seats='side'] .tools { flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; max-width: calc(var(--after-hand) - 14px); }
 [data-seats='side'] .auto-btn { max-width: 84px; padding-inline: 10px; font-size: 15px; line-height: 1.05; }
 
 /* just above your hand, where the next move is */
@@ -1153,7 +1180,7 @@ input[role='switch']:checked::after {
 .game-screen .drawer.talk-drawer { top: auto; max-height: none; bottom: calc(var(--edge) + 58px); left: auto; right: var(--edge); }
 [data-seats='phone'] .drawer.talk-drawer { top: calc(var(--edge) + 56px); bottom: auto; left: var(--edge); width: auto; }
 [data-seats='side'] .drawer.talk-drawer { top: var(--edge); bottom: auto; right: 152px; }
-[data-seats='side'] .talk-drawer .talk { height: calc(100dvh - 46px); }
+[data-seats='side'] .talk-drawer .talk { height: calc(100dvh - var(--clear-top) - var(--clear-bottom) - 46px); }
 .game-screen .banner { top: calc(var(--edge) + 56px); z-index: 7; }
 [data-seats='phone'] .banner { top: calc(var(--table) + 4px); width: max-content; }
 
@@ -1444,10 +1471,12 @@ html[lang='zh-Hans'] [data-seats='side'] .coach-verdict > b::after { content: '�
   inset: 0;
   display: grid;
   place-items: center;
-  padding: clamp(0.5rem, 3vw, 2rem);
+  --pad: clamp(0.5rem, 3vw, 2rem);
+  padding: max(var(--pad), env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) max(var(--pad), env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
   background: radial-gradient(ellipse at center, rgba(10, 5, 4, 0.35), rgba(10, 5, 4, 0.75));
   animation: fade-in 0.3s ease both;
 }
+.hud .overlay { inset: calc(-1 * var(--clear-top)) calc(-1 * var(--clear-right)) calc(-1 * var(--clear-bottom)) calc(-1 * var(--clear-left)); }
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -1966,6 +1995,47 @@ html[lang='zh-Hans'] [data-seats='side'] .coach-verdict > b::after { content: '�
   font-family: var(--display);
   font-size: var(--t-lg);
 }
+.persona-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+}
+.persona-chip {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0.4rem 0.2rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: none;
+  font-size: var(--t-xs);
+  color: var(--ivory-2);
+}
+.persona-chip img {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.persona-chip:hover {
+  background: rgba(239, 228, 204, 0.05);
+}
+.persona-chip[aria-pressed='true'] {
+  border-color: var(--brass-line);
+  color: var(--ivory);
+}
+.persona-chip:disabled {
+  opacity: 0.35;
+}
+.winnings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+.winnings-row p { margin: 0; }
 .rooms {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -2670,7 +2740,8 @@ button.seat-card:hover, button.small-seat:hover { background: var(--panel-2); bo
 .connecting .thinking i { width: 9px; height: 9px; }
 .title-menu .btn[aria-current='true'] { border-color: var(--brass-hi); background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--brass-hi); }
 @media (max-width: 899px), (max-height: 599px) {
-  .with-panel { justify-content: flex-start; padding: max(64px, env(safe-area-inset-top)) 12px 20px; }
+  /* below the choice of language */
+  .with-panel { justify-content: flex-start; padding: calc(max(14px, env(safe-area-inset-top)) + 50px) max(12px, env(safe-area-inset-right)) 20px max(12px, env(safe-area-inset-left)); }
   .with-panel .backdrop { filter: brightness(0.45); }
   .with-panel :is(.title-lockup, .title-menu) { display: none; }
   .title-panel { width: min(540px, 100%); }

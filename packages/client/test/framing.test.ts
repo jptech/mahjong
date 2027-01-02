@@ -37,7 +37,11 @@ test('a phone’s rack shows the whole hand of every ruleset inside the screen',
     expect(rack.columns * rack.rows, at).toBeGreaterThanOrEqual(tiles);
     // the row with the drawn tile, which stands apart; on its side a phone has a card at each end
     const row = rack.columns * rack.tile * 1.045 + rack.tile * 0.28;
-    expect(row, at).toBeLessThanOrEqual(seats === 'side' ? w - 298 : w - 18);
+    const { middle } = rack;
+    expect(middle - row / 2, at).toBeGreaterThanOrEqual(seats === 'side' ? 148 : 9);
+    expect(middle + row / 2, at).toBeLessThanOrEqual(w - (seats === 'side' ? 96 : 9));
+    // out of the middle only for the sake of larger tiles
+    if (middle !== w / 2) expect(rack.tile, at).toBeLessThanOrEqual(36);
     expect(rack.base - rack.tile * 0.67, at).toBeGreaterThan(0);
     expect(rack.base + (rack.rows - 1) * rack.pitch + rack.tile * 0.67, at).toBeLessThan(rack.height);
     // a finger hits one tile, and the table keeps the larger half of the screen

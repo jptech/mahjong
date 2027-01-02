@@ -53,6 +53,10 @@ export interface Rack {
   base: number;
   /** Space between the rows, centre to centre. */
   pitch: number;
+  /** Centre of a row, from the left of the screen. */
+  middle: number;
+  /** From the end of a full row to the right of the screen. */
+  end: number;
 }
 
 const deg = (x: number): number => (x * Math.PI) / 180;
@@ -82,6 +86,9 @@ const SQUARE_FOOT = 96;
 /** People smaller than this are not worth the room they take from the table. */
 const LEAST_ROW = 60;
 
+/** What stands at the ends of the hand on a phone on its side: your card at the left, and two small buttons at the right. */
+const SIDE_ENDS = { left: 150, right: 98 };
+
 /** `tiles`: how many a full hand has, the drawn one included. */
 export function rackFor(w: number, h: number, tiles: number): Rack | null {
   if (!isSmall(w, h)) return null;
@@ -91,10 +98,13 @@ export function rackFor(w: number, h: number, tiles: number): Rack | null {
     const tile = Math.min(52, (w - 20) / (columns * 1.045 + 0.28));
     const pitch = tile * 1.34 + 12;
     const base = 24 + tile * 0.67;
-    return { tile, columns, rows: 2, pitch, base, height: base + pitch + tile * 0.67 + 46 };
+    return { tile, columns, rows: 2, pitch, base, height: base + pitch + tile * 0.67 + 46, middle: w / 2, end: 10 };
   }
-  const tile = Math.min(46, (w - 300) / (tiles * 1.045 + 0.3));
-  return { tile, columns: tiles, rows: 1, pitch: 0, base: 12 + tile * 0.67, height: 24 + tile * 1.34 };
+  // in the middle while its tiles are a good size there, else larger ones in all the room between the ends
+  const { left, right } = SIDE_ENDS, long = tiles * 1.045 + 0.3;
+  const centred = Math.min(46, (w - 2 * left) / long), most = Math.min(36, (w - left - right) / long);
+  const tile = Math.max(centred, most), middle = most > centred ? (left + w - right) / 2 : w / 2;
+  return { tile, columns: tiles, rows: 1, pitch: 0, base: 12 + tile * 0.67, height: 24 + tile * 1.34, middle, end: w - middle - (tile * long) / 2 };
 }
 
 export function framingFor(shot: Shot, w: number, h: number, tiles = 14, { panel, coach }: Beside = { panel: 0, coach: false }): Framing {

@@ -57,7 +57,9 @@ One screen shows a table whenever nobody is playing at it: before a game with th
 | `phone` | an upright phone | the same | along the top | on a rack, in two rows |
 | `side` | a phone on its side | none | at the edges | on a rack, in one row |
 
-`framingFor` gives the camera the part of the screen the table has to itself, `rackFor` the size of a phone's rack, and `playSeating` where the people are. `Game.tsx` measures the result (`stage.spots()`) and passes it on as `--hand`, `--hand-left`, `--table`, `--cards`, `--person` and `--across`, which are explained at the top of their section in `styles.css`. To change a layout, change the numbers in `framing.ts` and the rules under that `data-seats`. `test/framing.test.ts` checks the numbers over the screens people have.
+`framingFor` gives the camera the part of the screen the table has to itself, `rackFor` the size of a phone's rack, and `playSeating` where the people are. `Game.tsx` measures the result (`stage.spots()`) and passes it on as `--hand`, `--hand-left`, `--after-hand`, `--table`, `--cards`, `--person` and `--across`, which are explained at the top of their section in `styles.css`. To change a layout, change the numbers in `framing.ts` and the rules under that `data-seats`. `test/framing.test.ts` checks the numbers over the screens people have.
+
+**The notch and the home bar.** `index.html` asks for the whole screen (`viewport-fit=cover`), so a phone may cover some of it. In a game everything stands in `.clear-of-edges`, a box that leaves out what `env(safe-area-inset-*)` says is covered, and only the canvas runs on past it (`.stage-canvas`, and `sheet` in `stage.ts`), so the wood of the rack and falling petals reach the edges. Sizes and points the stage gives out are measured from that box. Everywhere else a screen's own padding takes the larger of its margin and the inset. The insets are zero on a screen without a notch, and such a screen must not change for the sake of one that has it. Chrome can pretend: `Emulation.setSafeAreaInsetsOverride` over the DevTools protocol, for example 59 left and right and 21 below at 852×393.
 
 - `Game.tsx`: borrows the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`; they sit beside the table, clear of the hands and the stamps), and the layout of everything below.
 - Amounts: write every score, payment and total with `sum`, `change` or `worth` from `state/money.ts`, never with `toLocaleString`. They read as points or as dollars, whichever the table plays for. `short` is for the plates and the console.
@@ -167,7 +169,7 @@ All CSS is in `src/styles.css`.
    - `__mj.session.value` is the live `GameSession`. Its `options.value` holds what you may do; act with `clickTile(id)` or `act({ type: 'pon', tiles: [a, b] })`.
    - `__mj.settings.value` holds the settings, and `__mj.stage.value` is the live `Stage`.
    - `?autoplay` lets the house play your seat, which is a fast way to reach a hand result. `?autoplay=hold` stops there.
-3. Screenshot at 1440×900, 390×844 and 844×390, and at a tablet size if you changed `framing.ts`. Hover tiles, open menus, and step through the flow you changed.
+3. Screenshot at 1440×900, 390×844 and 844×390, and at a tablet size if you changed `framing.ts`. Anything new at an edge of the screen needs a look with a notch as well (see above). Hover tiles, open menus, and step through the flow you changed.
 4. Read the console. It should have no errors or warnings. A note about hot-update reloads is expected after you edit files.
 5. Saving a client file reloads the page back to the title screen. Re-enter your state after each edit.
 6. Stop the server when you are done.
