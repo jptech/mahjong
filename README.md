@@ -31,7 +31,7 @@ Open the rule book from setup to check the table’s conventions and worked scor
 - **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends, pausing for a joker exchange or North extraction. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
 - **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
 - **Reading the discards**. A shaded discard was drawn and thrown straight back; an unshaded one came out of the hand. Turn the shading off with *Shade drawn discards* in Settings.
-- **Room ambience**. Quiet rain while you play. Turn it off in Settings.
+- **Four rooms**. Play in a rainy teahouse, a garden in the morning, on a rooftop at night or beside a winter fire. Each has its own light, table wood and quiet sound. Choose one in Settings, where you can also turn the sounds off.
 
 ## Running it
 
@@ -120,9 +120,9 @@ Rules were checked against these references. Where traditions disagree, the rule
 
 ## Assets
 
-- **Artwork** (title key art, backdrop, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
+- **Artwork** (title key art, backdrop, the four rooms, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
 - **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
-- **Sound**, the rain outside included, is synthesized at runtime with WebAudio. There are no audio files.
+- **Sound**, the rooms' own sounds included, is synthesized at runtime with WebAudio. There are no audio files.
 
 ## Deployment and license
 

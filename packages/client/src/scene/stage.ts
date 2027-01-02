@@ -23,11 +23,13 @@ import { Dice } from './dice.ts';
 import { HOLD_MS, TilePress } from './press.ts';
 import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
 import { roomEnvironment } from './room.ts';
+import { roomById } from './rooms.ts';
 import { FrameBudget, frameDue, openingLevel, QUALITY, renderRatio, savedLevel, saveLevel } from './quality.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
 
 export interface StageSettings {
+  room: string;
   felt: string;
   tiles: string;
   /** Animation speed multiplier (1 = normal). */
@@ -132,6 +134,7 @@ export class Stage {
   private warm = false;
   private budget: FrameBudget;
   private pulseUntil = 0;
+  private relit = false;
   private settings: StageSettings;
   private resizeObs: ResizeObserver;
   private disposed = false;
@@ -164,13 +167,11 @@ export class Stage {
     this.renderer.domElement.className = 'stage-canvas';
     container.appendChild(this.renderer.domElement);
 
-    this.environment = roomEnvironment(this.renderer);
-    this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 0.34;
+    this.environment = this.furnish(settings.room);
 
     this.camera = new PerspectiveCamera(40, 1, 0.5, 200);
     this.atlasTex = this.makeAtlasTexture(atlas);
-    this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!);
+    this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!, roomById(settings.room));
     this.scene.add(this.table.group);
     this.tiles = new TileField(this.atlasTex, THEMES[settings.tiles] ?? THEMES['jade']!);
     this.scene.add(this.tiles.mesh, this.tiles.contacts, this.dice.mesh, this.celebration.group);
@@ -194,6 +195,15 @@ export class Stage {
     });
   }
 
+  /** What the room gives the table to reflect. */
+  private furnish(id: string): WebGLRenderTarget {
+    const room = roomById(id);
+    const target = roomEnvironment(this.renderer, room);
+    this.scene.environment = target.texture;
+    this.scene.environmentIntensity = room.reflections;
+    return target;
+  }
+
   private makeAtlasTexture(atlas: Atlas): CanvasTexture {
     const t = new CanvasTexture(atlas.canvas);
     t.colorSpace = SRGBColorSpace;
@@ -214,6 +224,14 @@ export class Stage {
 
   /** Everything but `quality`, which takes a new stage: a canvas keeps the antialiasing it was made with. */
   applySettings(s: StageSettings): void {
+    if (s.room !== this.settings.room) {
+      const old = this.environment;
+      this.environment = this.furnish(s.room);
+      old.dispose();
+      this.table.setRoom(roomById(s.room));
+      // the light has moved, so its shadows must be drawn again
+      this.relit = true;
+    }
     if (s.felt !== this.settings.felt) this.table.setFelt(FELTS.find((f) => f.id === s.felt) ?? FELTS[0]!);
     if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
     this.settings = s;
@@ -863,7 +881,8 @@ export class Stage {
     const tgt = this.lastDiscardKey ? this.tiles.target(this.lastDiscardKey) : null;
     m.visible = !!tgt && !this.tiles.busy;
     if (tgt) m.position.set(tgt.pos.x, tgt.pos.y + 1.2, tgt.pos.z - 0.22);
-    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled && (moving || !this.table.keyLight.shadow.map);
+    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled && (moving || this.relit || !this.table.keyLight.shadow.map);
+    this.relit = false;
     this.renderer.render(this.scene, this.camera);
     const busy = moving || pulsing || passing;
     this.last = busy ? now : 0;

@@ -18,7 +18,7 @@ import {
   Path,
   PlaneGeometry,
   PointLight,
-  RepeatWrapping,
+  MirroredRepeatWrapping,
   Shape,
   SpotLight,
   SRGBColorSpace,
@@ -27,6 +27,8 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CONSOLE_HALF, CONSOLE_TOP, STICK_Z, TABLE_HALF } from './layout.ts';
+import { castTexture } from './room.ts';
+import type { RoomTheme } from './rooms.ts';
 
 export interface FeltTheme {
   id: string;
@@ -109,7 +111,7 @@ function printFelt(ctx: CanvasRenderingContext2D) {
   ctx.restore();
 }
 
-export function feltTexture(theme: FeltTheme): CanvasTexture {
+function feltTexture(theme: FeltTheme, gloom: number): CanvasTexture {
   const N = 1024;
   const c = document.createElement('canvas');
   c.width = c.height = N;
@@ -117,7 +119,7 @@ export function feltTexture(theme: FeltTheme): CanvasTexture {
   const g = ctx.createRadialGradient(510, 490, 45, 512, 512, 650);
   g.addColorStop(0, theme.fiber);
   g.addColorStop(0.62, theme.felt);
-  g.addColorStop(1, '#070f13');
+  g.addColorStop(1, `#${new Color(theme.felt).lerp(new Color('#070f13'), gloom).getHexString()}`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, N, N);
   printFelt(ctx);
@@ -144,8 +146,8 @@ export function feltTexture(theme: FeltTheme): CanvasTexture {
   return t;
 }
 
-/** Rosewood grain. */
-function woodTexture(): CanvasTexture {
+/** Wood grain in the room's own colour. */
+function woodTexture([red, green, blue]: RoomTheme['wood']['grain']): CanvasTexture {
   const W = 1024;
   const H = 256;
   const c = document.createElement('canvas');
@@ -163,16 +165,19 @@ function woodTexture(): CanvasTexture {
       const fine = 0.5 + 0.5 * Math.sin(v * 1.7 + x * 0.002);
       const k = 0.62 + ring * 0.28 + fine * 0.1 + (r() - 0.5) * 0.05;
       const i = (y * W + x) * 4;
-      img.data[i] = 92 * k;
-      img.data[i + 1] = 40 * k;
-      img.data[i + 2] = 28 * k;
+      img.data[i] = red * k;
+      img.data[i + 1] = green * k;
+      img.data[i + 2] = blue * k;
       img.data[i + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
-  t.wrapS = t.wrapT = RepeatWrapping;
+  // mirrored where it repeats, and shifted so that falls by the corner plates, not mid-rim
+  t.wrapS = t.wrapT = MirroredRepeatWrapping;
+  t.repeat.set(0.04, 0.04);
+  t.offset.set(0.5, 0.5);
   t.anisotropy = 8;
   return t;
 }
@@ -327,32 +332,35 @@ export class Table {
   private riichiSticks: Object3D[] = [];
   readonly marker: Mesh;
   readonly keyLight: SpotLight;
+  private fill = new HemisphereLight();
+  private lamps = [0, 1, 2].map(() => new PointLight('#fff', 1, 70, 1.6));
+  private under = new MeshBasicMaterial({ toneMapped: false });
+  /** The room whose wood the rim is cut from. */
+  private room: RoomTheme | null = null;
 
-  constructor(theme: FeltTheme) {
+  constructor(private theme: FeltTheme, room: RoomTheme) {
     // felt
-    this.litFelt = new MeshStandardMaterial({ map: feltTexture(theme), roughness: 1, metalness: 0, envMapIntensity: 0.12 });
-    this.flatFelt = new MeshBasicMaterial({ map: this.litFelt.map, toneMapped: false });
+    this.litFelt = new MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.12 });
+    this.flatFelt = new MeshBasicMaterial({ toneMapped: false });
     this.felt = new Mesh(new PlaneGeometry(TABLE_HALF * 2, TABLE_HALF * 2), this.litFelt);
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
     this.group.add(this.felt);
 
     // rim
-    const wood = woodTexture();
-    wood.repeat.set(0.04, 0.04);
-    const woodMat = new MeshPhysicalMaterial({ map: wood, roughness: 0.44, clearcoat: 0.64, clearcoatRoughness: 0.32, color: new Color('#ebba99') });
+    const woodMat = new MeshPhysicalMaterial({ roughness: 0.44, clearcoat: 0.64, clearcoatRoughness: 0.32, color: new Color('#ebba99') });
     const rim = new Mesh(frameGeometry(TABLE_HALF + 1.5, TABLE_HALF - 0.02, 0.55, 0.32, 1.1), woodMat);
     rim.position.y = -0.2;
     rim.castShadow = true;
     rim.receiveShadow = true;
     this.group.add(rim);
-    const brass = new MeshPhysicalMaterial({ color: '#b89a5c', metalness: 1, roughness: 0.38, clearcoat: 0.3 });
+    const brass = new MeshPhysicalMaterial({ metalness: 1, roughness: 0.38, clearcoat: 0.3 });
     const inlay = new Mesh(mergeGeometries([frameGeometry(TABLE_HALF + 0.84, TABLE_HALF + 0.72, 0.02, 0, 0.6), cornerPlates()]), brass);
     inlay.position.y = 0.67;
     inlay.receiveShadow = true;
     this.group.add(inlay);
     // apron below the felt so nothing shows through at grazing angles
-    const apron = new Mesh(new PlaneGeometry(TABLE_HALF * 2 + 4, TABLE_HALF * 2 + 4), new MeshBasicMaterial({ color: '#120a08', toneMapped: false }));
+    const apron = new Mesh(new PlaneGeometry(TABLE_HALF * 2 + 4, TABLE_HALF * 2 + 4), this.under);
     apron.rotation.x = -Math.PI / 2;
     apron.position.y = -2.6;
     this.group.add(apron);
@@ -365,12 +373,9 @@ export class Table {
     box.receiveShadow = true;
     this.group.add(box);
     // A matte surface reflects none of the room, so a little of its light is mixed into the colours.
-    for (const [mesh, gloss, color, emissive] of [
-      [rim, woodMat, '#b39a86', '#4a342b'],
-      [inlay, brass, '#80683a', '#0d0803'],
-      [box, lacquer, '#2a1410', '#1c110d'],
-    ] as const) {
-      this.trim.push({ mesh, gloss, matte: new MeshLambertMaterial({ map: gloss.map, color, emissive }) });
+    // `setRoom` colours the first two.
+    for (const [mesh, gloss] of [[rim, woodMat], [inlay, brass], [box, lacquer]] as const) {
+      this.trim.push({ mesh, gloss, matte: new MeshLambertMaterial({ color: '#2a1410', emissive: '#1c110d' }) });
     }
     this.console = new ConsoleDisplay();
     const screen = new Mesh(
@@ -408,11 +413,8 @@ export class Table {
     this.marker.visible = false;
     this.group.add(this.marker);
 
-    // lights: a warm pool of light over the table, dim teahouse ambience around it
-    const hemi = new HemisphereLight('#ffeacb', '#23150c', 0.32);
-    this.group.add(hemi);
-    this.keyLight = new SpotLight('#fff1d8', 2450, 0, 0.72, 0.62, 2);
-    this.keyLight.position.set(-8, 31, 5);
+    // lights: a pool of light over the table, and the room's own light around it
+    this.keyLight = new SpotLight('#fff', 1, 0, 0.72, 0.62, 2);
     this.keyLight.target.position.set(0, 0, 1);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
@@ -421,23 +423,46 @@ export class Table {
     this.keyLight.shadow.bias = -0.0002;
     this.keyLight.shadow.normalBias = 0.025;
     this.keyLight.shadow.radius = 3;
-    this.group.add(this.keyLight);
-    this.group.add(this.keyLight.target);
-    // warm light from the room
-    for (const [x, z, c, i] of [
-      [-18, -15, '#ff9a4f', 54],
-      [19, -13, '#ffdcc1', 48],
-      [0, 20, '#ffe1b9', 36],
-    ] as [number, number, string, number][]) {
-      const p = new PointLight(c, i, 70, 1.6);
-      p.position.set(x, 10, z);
-      this.group.add(p);
-    }
+    this.group.add(this.fill, this.keyLight, this.keyLight.target, ...this.lamps);
+    this.setRoom(room);
+  }
+
+  /** Light the table for a room, and dress it in that room's wood and metal. */
+  setRoom(room: RoomTheme): void {
+    if (room === this.room) return;
+    this.room = room;
+    const { key, fill, wood, metal } = room;
+    this.keyLight.color.set(key.colour);
+    this.keyLight.intensity = key.power;
+    this.keyLight.position.set(...key.at);
+    this.keyLight.map?.dispose();
+    this.keyLight.map = key.cast ? castTexture(key.cast) : null;
+    this.fill.color.set(fill.sky);
+    this.fill.groundColor.set(fill.floor);
+    this.fill.intensity = fill.power;
+    room.lamps.forEach((lamp, i) => {
+      const light = this.lamps[i]!;
+      light.color.set(lamp.colour);
+      light.intensity = lamp.power;
+      light.position.set(...lamp.at);
+    });
+    this.under.color.set(room.under);
+    this.flatFelt.color.setRGB(...room.flat);
+    this.setFelt(this.theme);
+    const [rim, inlay] = this.trim;
+    rim!.gloss.map?.dispose();
+    rim!.gloss.map = rim!.matte.map = woodTexture(wood.grain);
+    rim!.matte.color.set(wood.matte);
+    rim!.matte.emissive.set(wood.matteGlow);
+    inlay!.gloss.color.set(metal.gloss);
+    inlay!.matte.color.set(metal.matte);
+    inlay!.matte.emissive.set(metal.matteGlow);
   }
 
   setFelt(theme: FeltTheme): void {
+    this.theme = theme;
     this.litFelt.map?.dispose();
-    this.litFelt.map = this.flatFelt.map = feltTexture(theme);
+    this.litFelt.map = this.flatFelt.map = feltTexture(theme, this.room!.gloom);
   }
 
   /** In saver mode the felt's baked gradient and instanced contact shadows
@@ -473,6 +498,7 @@ export class Table {
         item.material.dispose();
       }
     });
+    this.keyLight.map?.dispose();
     this.keyLight.shadow.dispose();
   }
 }

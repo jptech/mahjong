@@ -7,6 +7,7 @@ import { buildAtlas } from './art/atlas.ts';
 import { atlas, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
+import { roomById } from './scene/rooms.ts';
 import { stageRef } from './ui/game/Game.tsx';
 import { pendingInvite, resumeOnline } from './ui/Online.tsx';
 import { INVITE } from './net/pairing.ts';
@@ -20,7 +21,8 @@ effect(() => {
 const awake = signal(!document.hidden);
 effect(() => {
   // the rule book and settings open over the table, so the room goes on around them
-  sound.setAmbience(settings.value.ambience && awake.value && session.value !== null);
+  const { ambience, room } = settings.value;
+  sound.setAmbience(ambience && awake.value && session.value !== null ? roomById(room).sound : null);
 });
 
 async function boot() {

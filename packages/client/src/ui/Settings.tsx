@@ -4,7 +4,8 @@ import { THEMES } from '../scene/tiles.ts';
 import { settings, updateSettings } from '../state/settings.ts';
 import { settingsOpen } from '../state/app.ts';
 import { sound } from '../audio/sfx.ts';
-import { AVATAR_IDS, portrait } from './art.ts';
+import { ROOMS } from '../scene/rooms.ts';
+import { AVATAR_IDS, portrait, ROOM_ART } from './art.ts';
 import { persona } from '@mahjong/ai';
 import { saveLevel } from '../scene/quality.ts';
 
@@ -61,6 +62,19 @@ export function Settings() {
               </div>
             </section>
             <section>
+              <h3>Room</h3>
+              <div class="rooms" role="group" aria-label="Room">
+                {ROOMS.map((r) => (
+                  <button key={r.id} class="room-card" aria-pressed={s.room === r.id} onClick={() => updateSettings({ room: r.id })}>
+                    <img src={ROOM_ART[r.id]} alt="" />
+                    <b>{r.name}</b>
+                    <small>{r.blurb}</small>
+                  </button>
+                ))}
+              </div>
+              {toggle('ambience', 'Room sounds', 'Quiet sounds that go with the room while you play.')}
+            </section>
+            <section>
               <h3>Table</h3>
               <div class="swatches" role="group" aria-label="Felt">
                 {FELTS.map((f) => (
@@ -101,7 +115,6 @@ export function Settings() {
             <section>
               <h3>Sound and motion</h3>
               {toggle('muted', 'Mute', 'Silence every sound.')}
-              {toggle('ambience', 'Room ambience', 'Quiet rain outside the window while you play.')}
               <label class="field">
                 <span>Volume</span>
                 <input

@@ -63,7 +63,12 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
   - `reconcile` moves tiles to new placements.
   - `paint` uploads tint and dim attributes only when they change at GPU precision. A discard thrown straight back as drawn (`tsumogiri` in the view) is dimmed, unless the `discardMarks` setting is off.
   - `pick` checks nearby tiles in their local space, raycasting the original geometry at bevels. `test/tile-field.test.ts` checks the hits against full mesh raycasts.
-- **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles. `room.ts` is the light the tiles, lacquer and brass reflect, rendered once.
+- **`table.ts`:** the felt, rim, centre console (a live canvas), riichi sticks, the last-discard marker and the lights. `contacts.ts` draws soft contact shadows under the tiles. `rooms.ts` is the list of rooms, and `room.ts` makes what each one reflects and casts.
+- **Rooms** (`rooms.ts`): a room is one entry of data: the key light and the shade it casts (leaves, window panes), the fill and three lamps, what gloss reflects, the rim's wood and metal, how its picture is toned down, and its sound. `Table.setRoom` and `Stage.applySettings` change it in place, mid-hand. To add one:
+  1. Write `scripts/art/room-<id>.txt`, generate the picture, and add the id to `process-images.py` and `ROOM_ART` in `ui/art.ts`. The table hides the middle and the lower half, so the place has to read from the top and the sides.
+  2. Add the entry to `ROOMS`, and a loop to `audio/ambience.ts` if it needs a new sound.
+  3. Compare it at all three quality levels. `matte` and `flat` stand in for lighting the lower levels leave out, and are matched by eye and by average colour.
+  4. Keep shade off the discards (`castTexture` clears the middle): a shaded discard means it was thrown straight back. Check that a light does not glare off the near wall at phone size.
 - **`dice.ts`:** the deal's two dice (`view.wall.dice`), thrown at the start of a hand and left by the dealer's corner.
 - **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win, sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
 - **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
@@ -77,7 +82,7 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
 
 ## Sound (`audio/sfx.ts`)
 
-Everything is synthesized. `sound.play(kind, delayMs, { pan, soft, grade })` places a sound at its player's side of the table, plays other players' tiles softer, and sizes a win's fanfare by its `grade`. Tile sounds vary a little each time. `setAmbience` runs a quiet rain loop while a match is on screen and the tab is visible (the "Room ambience" setting). To check levels, render a sound through an `OfflineAudioContext` and compare peaks: the rain should stay below a discard.
+Everything is synthesized. `sound.play(kind, delayMs, { pan, soft, grade })` places a sound at its player's side of the table, plays other players' tiles softer, and sizes a win's fanfare by its `grade`. Tile sounds vary a little each time. `setAmbience(kind)` runs the room's loop (`audio/ambience.ts`) while a match is on screen and the tab is visible (the "Room sounds" setting). To check levels, render a sound through an `OfflineAudioContext` and compare peaks: a room should stay well below a discard; `test/rooms.test.ts` holds the loops to that.
 
 ## Styles
 

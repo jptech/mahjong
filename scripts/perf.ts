@@ -6,13 +6,14 @@
  * time, so the milliseconds compare one version of the renderer with another. They are not the frame
  * times of any real machine, and they exaggerate antialiasing and geometry next to a real chip.
  * A second pass on this machine's own graphics counts frames and looks for stalls in play.
- * CHROME=/path/to/chrome overrides the browser.
+ * CHROME=/path/to/chrome overrides the browser. `bun run perf morning` measures another room.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const CHROME = process.env['CHROME'] ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
+const ROOM = process.argv[2] ?? 'teahouse';
 const PORT = 4900 + Math.floor(Math.random() * 90);
 const URL = `http://localhost:${PORT}/`;
 const SOFTWARE = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -84,7 +85,7 @@ const init = (quality: 'high' | 'low', speed: number) => `
   Math.random = next;
   crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = next() * 256; return a; };
   localStorage.clear();
-  localStorage.setItem('mahjong:settings:v1', JSON.stringify({ speed: ${speed}, quality: '${quality}', ambience: false, hints: false }));
+  localStorage.setItem('mahjong:settings:v1', JSON.stringify({ room: '${ROOM}', speed: ${speed}, quality: '${quality}', ambience: false, hints: false }));
   globalThis.stalls = [];
   new PerformanceObserver((l) => { for (const e of l.getEntries()) stalls.push(Math.round(e.duration)); }).observe({ type: 'longtask' });`;
 
@@ -110,6 +111,7 @@ const server = Bun.spawn([process.execPath, resolve(import.meta.dir, '../package
 try {
   for (let i = 0; i < 50 && !(await fetch(URL).then((r) => r.ok, () => false)); i++) await Bun.sleep(100);
 
+  console.log(`Room: ${ROOM}`);
   console.log('Software rendering, 1366×768\n\nlevel      tiles moving   tiles still   draws   triangles   pixels      antialiasing');
   await withChrome(SOFTWARE, async (port) => {
     for (const level of ['full', 'balanced', 'saver'] as const) {

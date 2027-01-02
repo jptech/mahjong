@@ -5,6 +5,8 @@ import { KEYS } from './storage.ts';
 export interface Settings {
   name: string;
   avatar: string;
+  /** The room the table stands in (see `scene/rooms.ts`). */
+  room: string;
   felt: string;
   tiles: string;
   /** Animation and bot pacing speed: 0.75 relaxed, 1 normal, 1.5 brisk, 2.5 fast. */
@@ -20,7 +22,7 @@ export interface Settings {
   coach: boolean;
   volume: number;
   muted: boolean;
-  /** Quiet rain outside the room while you play. */
+  /** The quiet sound of the room while you play. */
   ambience: boolean;
   reducedMotion: boolean;
   quality: 'high' | 'low';
@@ -39,6 +41,7 @@ const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers
 const DEFAULTS: Settings = {
   name: '',
   avatar: 'cat',
+  room: 'teahouse',
   felt: 'jade',
   tiles: 'jade',
   speed: 1,

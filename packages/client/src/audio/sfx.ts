@@ -1,7 +1,9 @@
 /**
  * Synthesised sound: no audio files. Tile clacks are filtered noise bursts with a resonant body, no
- * two quite alike; calls and wins use soft bell partials. The rain outside is a short loop made once.
+ * two quite alike; calls and wins use soft bell partials. The room's own sound is in `ambience.ts`.
  */
+import { LOOPS, makeLoop, type Ambience } from './ambience.ts';
+
 export type Sfx =
   | 'draw' | 'discard' | 'clack' | 'call' | 'riichi' | 'win' | 'lose' | 'slam' | 'reveal' | 'dice'
   | 'shuffle' | 'tick' | 'turn' | 'select' | 'deny' | 'end';
@@ -15,10 +17,6 @@ interface SfxOptions {
   grade?: number;
 }
 
-/** Level of the rain: measured, its loudest drops stay a few decibels under a discard. */
-const RAIN = 0.02;
-const RAIN_SECONDS = 7;
-
 class Sound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -27,20 +25,22 @@ class Sound {
   private muted = false;
   /** Where the sound being played goes: the master, or a panner in front of it. */
   private out: AudioNode | null = null;
-  private wantRain = false;
-  private rain: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private wanted: Ambience | null = null;
+  private room: { kind: Ambience; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** The last loop made, kept for the next time the tab comes back. */
+  private loop: { kind: Ambience; buffer: AudioBuffer } | null = null;
 
   setLevel(volume: number, muted: boolean): void {
     this.volume = volume;
     this.muted = muted;
     if (this.master) this.master.gain.value = muted ? 0 : volume;
-    this.syncRain();
+    this.syncRoom();
   }
 
-  /** Rain while there is a table to sit at. Starts with the first sound if the page is not yet allowed any. */
-  setAmbience(on: boolean): void {
-    this.wantRain = on;
-    this.syncRain();
+  /** The sound of the room while there is a table to sit at. Starts with the first sound if the page is not yet allowed any. */
+  setAmbience(kind: Ambience | null): void {
+    this.wanted = kind;
+    this.syncRoom();
   }
 
   private ensure(): AudioContext | null {
@@ -56,7 +56,7 @@ class Sound {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.master.gain.value = this.muted ? 0 : this.volume;
-      this.syncRain();
+      this.syncRoom();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     return this.ctx;
@@ -67,29 +67,30 @@ class Sound {
     this.ensure();
   }
 
-  private syncRain(): void {
+  /** Fade from the room that is sounding to the one that should be. */
+  private syncRoom(): void {
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
-    const on = this.wantRain && !this.muted && this.volume > 0;
-    if (on === !!this.rain) return;
-    if (!on) {
-      const { src, gain } = this.rain!;
-      this.rain = null;
+    const kind = this.muted || this.volume <= 0 ? null : this.wanted;
+    if (kind === (this.room?.kind ?? null)) return;
+    if (this.room) {
+      const { src, gain } = this.room;
+      this.room = null;
       gain.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
       src.stop(ctx.currentTime + 1.5);
-      return;
     }
+    if (!kind) return;
+    if (this.loop?.kind !== kind) this.loop = { kind, buffer: makeLoop(ctx, kind) };
     const src = ctx.createBufferSource();
-    src.buffer = this.rainLoop ??= makeRain(ctx);
+    src.buffer = this.loop.buffer;
     src.loop = true;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(RAIN, ctx.currentTime + 0.3, 1.4);
+    gain.gain.setTargetAtTime(LOOPS[kind].gain, ctx.currentTime + 0.3, 1.4);
     src.connect(gain).connect(this.master);
     src.start();
-    this.rain = { src, gain };
+    this.room = { kind, src, gain };
   }
-  private rainLoop: AudioBuffer | null = null;
 
   play(kind: Sfx, delayMs = 0, o: SfxOptions = {}): void {
     if (this.muted || this.volume <= 0) return;
@@ -248,41 +249,6 @@ class Sound {
       o.stop(t + len + 0.05);
     }
   }
-}
-
-/**
- * A seamless loop of rain heard through a window: a low hush, and drops on the sill. Everything wraps
- * around the end of the buffer, so there is no seam to hear.
- */
-function makeRain(ctx: BaseAudioContext): AudioBuffer {
-  const rate = ctx.sampleRate;
-  const n = Math.floor(rate * RAIN_SECONDS);
-  const buffer = ctx.createBuffer(2, n, rate);
-  for (let c = 0; c < 2; c++) {
-    const out = buffer.getChannelData(c);
-    const noise = Float32Array.from({ length: n }, () => Math.random() * 2 - 1);
-    const low = 1 - Math.exp((-2 * Math.PI * 1100) / rate);
-    const rumble = 1 - Math.exp((-2 * Math.PI * 160) / rate);
-    let a = 0;
-    let b = 0;
-    // the first lap only settles the filters, so the end runs into the start
-    for (let i = 0; i < n * 2; i++) {
-      a += (noise[i % n]! - a) * low;
-      b += (a - b) * rumble;
-      if (i >= n) out[i - n] = (a - b * 0.7) * 1.7;
-    }
-    for (let d = 0; d < RAIN_SECONDS * 16; d++) {
-      const at = Math.floor(Math.random() * n);
-      const f = (2 * Math.PI * (900 + Math.random() * 2300)) / rate;
-      const len = Math.floor(rate * (0.012 + Math.random() * 0.03));
-      const amp = 0.12 + Math.random() ** 3 * 0.75;
-      for (let i = 0; i < len; i++) {
-        const j = (at + i) % n;
-        out[j] = out[j]! + Math.sin(f * i) * amp * Math.exp((-6 * i) / len);
-      }
-    }
-  }
-  return buffer;
 }
 
 export const sound = new Sound();

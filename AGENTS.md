@@ -58,7 +58,7 @@ packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at 
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
   state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
-  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
+  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
@@ -131,7 +131,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 Artwork is generated with Codex image generation:
 
 1. Write a prompt in `scripts/art/<name>.txt`.
-2. Run `scripts/art/run.sh <name>`. It runs `codex exec … $imagegen` and writes `assets/gen/<name>.png`.
+2. Run `scripts/art/run.sh <name>`. It runs `codex exec … $imagegen` with GPT-6.2 Sol (`MODEL=` overrides it) and writes `assets/gen/<name>.png`.
 3. Open the image and check it.
 4. Run `uv run --with pillow python scripts/assets/process-images.py` to write `assets/img/<name>.webp`, the file the game loads.
 

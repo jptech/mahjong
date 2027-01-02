@@ -1,6 +1,6 @@
 """Prepare generated artwork for the web: trims, resizes and converts to WebP into assets/img.
    uv run --with pillow python scripts/assets/process-images.py"""
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 import os
 SRC, DST = "assets/gen", "assets/img"
 os.makedirs(DST, exist_ok=True)
@@ -28,3 +28,6 @@ for n in ["crane", "fox", "tiger", "tortoise", "redpanda", "owl", "cat", "rabbit
     save(fit(Image.open(f"{SRC}/portrait-{n}.png").convert("RGB"), 512), f"portrait-{n}", 84)
 save(Image.open(f"{SRC}/title-keyart.png").convert("RGB"), "title-keyart", 84)
 save(fit(Image.open(f"{SRC}/backdrop.png").convert("RGB"), 1600), "backdrop", 80)
+# The rooms sit behind a sharp table, so they are softened a little, as a lens would.
+for n in ["teahouse", "morning", "night", "winter"]:
+    save(Image.open(f"{SRC}/room-{n}.png").convert("RGB").filter(ImageFilter.GaussianBlur(1.6)), f"room-{n}", 78)

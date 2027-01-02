@@ -10,7 +10,8 @@ import { NearbyHost } from '../../net/nearby.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
-import { BACKDROP } from '../art.ts';
+import { ROOM_ART } from '../art.ts';
+import { roomById } from '../../scene/rooms.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
 import { Plates } from './Plates.tsx';
@@ -168,7 +169,7 @@ export function Game() {
     const a = atlas.value;
     if (!host.current || !a || !s) return;
     const st = settings.value;
-    const stage = new Stage(host.current, a, { felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks }, {
+    const stage = new Stage(host.current, a, { room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks }, {
       onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
       onClick: (tile) => s.clickTile(tile),
     });
@@ -188,7 +189,7 @@ export function Game() {
   // settings → stage
   useEffect(() => {
     const st = settings.value;
-    stageRef.value?.applySettings({ felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks });
+    stageRef.value?.applySettings({ room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks });
   }, [settings.value]);
   useEffect(() => {
     if (atlas.value) stageRef.value?.setAtlas(atlas.value);
@@ -228,6 +229,7 @@ export function Game() {
   useEffect(() => setFocus(-1), [o]);
 
   if (!s) return null;
+  const room = roomById(settings.value.room);
   const leaveToTitle = () => {
     if (s.tutorial) {
       leaveLesson();
@@ -256,7 +258,7 @@ export function Game() {
 
   return (
     <div class="game-screen" style={{ '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back }}>
-      <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
+      <div class="backdrop" style={{ backgroundImage: `url(${ROOM_ART[room.id]})`, '--brightness': room.backdrop.brightness, '--shade': room.backdrop.shade, '--depth': room.backdrop.depth }} />
       <div class="stage-host" ref={host} />
       {view ? (
         <div class="hud">
