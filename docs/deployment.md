@@ -10,7 +10,7 @@ A push to `main` runs two workflows:
 
 | Workflow | What it does | If it fails |
 | --- | --- | --- |
-| [pages.yml](../.github/workflows/pages.yml) | typecheck, tests, `bun run build`, then publishes `dist/` | nothing is published, and the old version stays up |
+| [pages.yml](../.github/workflows/pages.yml) | typecheck, tests, `bun run build`, then publishes `dist/` | nothing is published, and the old version stays up. GitHub's machine is about four times slower than a laptop, so a test that takes more than 5 s here needs a limit of its own |
 | [friends.yml](../.github/workflows/friends.yml) | plays tables with friends in real browsers (`bun run e2e --soft`) | the site is published all the same. Pictures of the failure are attached to the run |
 
 After a deployment:

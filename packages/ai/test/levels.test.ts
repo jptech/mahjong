@@ -81,5 +81,5 @@ describe('levels', () => {
     expect(easy!).toBeGreaterThan(normal! + 0.05);
     expect(normal!).toBeGreaterThan(hard! + 0.03);
     expect(hard!).toBeLessThan(0.34);
-  }, 30_000);
+  }, 120_000); // 96 matches: seconds on a laptop, more than half a minute on GitHub's machine
 });
