@@ -1,6 +1,6 @@
 # Mahjong
 
-[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Fourteen rulesets share one engine, and every one comes in matches from a single round to a marathon.
+[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with friends in the same room or across the world, challenge the house, or learn from scratch with guided lessons. Fourteen rulesets share one engine, and every one comes in matches from a single round to a marathon.
 
 Play in **English** or **简体中文**. The game starts in your browser's language, and the switch is at the top of the title screen.
 
@@ -66,36 +66,39 @@ Requires [Bun](https://bun.sh) 1.5+.
 bun install
 bun run dev        # game server with hot reload at http://localhost:3000 (single-player and online)
 bun run start      # the same server in production mode
-bun run build      # static build in dist/ (solo, lessons and nearby multiplayer)
-bun test           # engine, AI, host, server and lesson tests
+bun run build      # static build in dist/ (everything; tables with friends run in the host's browser)
+bun test --parallel=4  # engine, AI, host, server, network and lesson tests
+bun run e2e        # friends at one table, each in a real browser (needs Chrome)
 bun run typecheck
 bun run sim all 5  # bot-vs-bot games for every ruleset, with stats
 bun run sim presets 1  # play and replay a full match for every preset and match format, checking point totals
 ```
 
-Server environment variables: `PORT` (default 3000), `HOST`, `DATA_DIR` (default `./data`; running matches are saved there and survive restarts), `PERSIST=0`, `GRACE_SECONDS` (how long a disconnected player keeps their seat; default 90).
+Server environment variables: `PORT` (default 3000), `HOST`, `DATA_DIR` (default `./data`; running matches are saved there and survive restarts), `PERSIST=0`, `GRACE_SECONDS` (how long a disconnected player keeps their seat; default 90), `TRUST_PROXY=1` (behind a reverse proxy).
 
-URL flags for development: `?autoplay` lets the house play your seat, `?autoplay=hold` also stops at each hand result, and `?debug` exposes the app state as `globalThis.__mj`.
+URL flags for development: `?autoplay` lets the house play your seat, `?autoplay=hold` also stops at each hand result, `?debug` exposes the app state as `globalThis.__mj`, and `?p2p` hosts tables in the browser as the static site does.
 
 Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson headlessly and prints its log. `bun packages/client/test/advice-sample.ts [games]` prints one example of each kind of coach advice from bot games, for reading the wording in bulk (`--zh` for the Chinese).
 
-## Play nearby on GitHub Pages
+## Playing with friends
 
-1. Connect everyone to the same Wi-Fi. On one device choose **Play nearby → Create nearby table → Invite player**.
-2. The guest opens the invite link and selects **Create reply**, or chooses **Join nearby table → Scan invite**. The host scans the guest’s reply in the original tab. Both codes also work with copy and paste.
-3. The guest chooses **Sit here** and **I'm ready**. Make a fresh invite for each friend, then start the game. The house fills empty seats.
+Open [the game](https://jptech.github.io/mahjong/) and choose **Play with friends → Open a table**. You get a code, a link and a QR code.
 
-Keep the host tab open and awake. Closing or refreshing it ends the game. Play with trusted friends because the host device runs the game and holds all hands. Some guest Wi-Fi networks block direct connections. See [nearby multiplayer](docs/webrtc.md) for reconnects and troubleshooting.
+- **Anywhere.** Friends open the link or type the code and are seated. No account, no install, no server to run. The browsers connect directly, and through a relay when a network will not let them.
+- **On the same Wi-Fi.** Your table shows up by itself under *Play with friends* on the other devices. Without internet, two devices can still pair by showing each other a QR code.
+- **The house fills empty seats**, each player at a level you choose: a beginner, an expert and two friends at one table.
+- **Come and go.** Friends can join a running match, take over a seat from the house, or watch. Someone who drops out gets their seat back. If the host's page reloads, the table comes back with the game as it was.
+- **Made for distance.** Your own discards never wait for the connection, slow lines get extra time, and a signal shows who is far away. Quick phrases and chat work across languages.
 
-## Play over the internet with the Bun server
+The host's browser runs the game, so keep that page open, and play with people you trust: that device holds every hand. Finding each other relies on free public services, which are best effort. [Playing with friends](docs/multiplayer.md) explains how it works, what those services see, and what to try when a network gets in the way.
 
-Run `bun run start` on a host with WebSocket support. Everyone opens that deployment and chooses **Play with friends → Play online with a room code**. Choose **Create a room** and share the code or invite link. Guests choose **Sit here** and **I'm ready**. The host picks the ruleset, seats and turn timer. Changing the rules clears the ready checks. The house fills empty seats and plays for disconnected players. Reloading the page restores a seat during the reconnect window.
+**With a server of your own,** run `bun run start` on any machine that allows WebSockets. The screens are the same, but the server holds the table, so the host can leave, no player's device knows the hands, and nothing depends on public services. [What multiplayer could do next](docs/multiplayer-opportunities.md) compares places to run it.
 
-Sanma and Kawuxing rooms have three seats. Switch back to another style to reopen a fourth seat. Everyone must use protocol 4, so reload older browser tabs when updating the server. The current engine replays saved action logs and may discard an older save if its moves are no longer legal.
+Everyone at a table needs the same version of the game. After an update, reload the page.
 
 ## Architecture
 
-Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md), [lessons](docs/lessons.md) and [languages](docs/localization.md).
+Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md), [playing with friends](docs/multiplayer.md), [lessons](docs/lessons.md) and [languages](docs/localization.md).
 
 ```
 packages/
@@ -103,16 +106,16 @@ packages/
   ai/        the house players: eight personas at three difficulty levels over a shared shanten / efficiency / defence core
   protocol/  wire messages and validators shared by client and server
   host/      MatchHost: engine + bots + timers + autoplay; transport-agnostic, runs in browser and server
-  server/    Bun.serve WebSocket lobby: rooms, seats, reconnect tokens, persistence, rate limits
+  server/    the lobby: rooms, seats, reconnect tokens, persistence, rate limits. Runs in Bun over WebSockets, or in a host's browser
   client/    Preact UI + three.js table; lessons and coach in client/src/tutorial, languages in client/src/i18n
 scripts/     simulation, static build, asset pipelines (fonts, glyphs, images, Codex art prompts)
 ```
 
 **Engine.** All state is plain data, and every random choice comes from a seeded RNG, so `Game.replay(config, seed, actions)` reproduces any match exactly. Each turn the engine lists the decisions waiting on each seat with their legal options. Callers submit actions, and the engine rejects any action that isn't one of those options. Variants plug in through one interface: `coreRules` flags (honors, flowers, chi, kan, furiten style, bloody battle, exchange, missing suit, …) drive the shared game loop, and `evaluate` / `winTransfers` / `exhaustiveDraw` / `advance` / `standings` handle scoring and progression.
 
-**Information boundary.** `projectView(game, seat)` and `redactEvent(event, seat)` control what players receive. Concealed tiles become `HIDDEN`, and the wall order is never sent. The authority runs on the Bun server for online games or the hosting device for nearby games.
+**Information boundary.** `projectView(game, seat)` and `redactEvent(event, seat)` control what players receive. Concealed tiles become `HIDDEN`, and the wall order is never sent. The authority runs on the Bun server, or on the device of the player who hosts the table.
 
-**One host for both modes.** Single-player runs `MatchHost` in the browser behind the same `MatchTransport` interface that the online client uses. Decisions carry a decision id, so stale or duplicate submissions are ignored. Timeouts and disconnected players fall back to the AI. A match serializes to its seed plus its action log. That one format is the browser save and the server's crash-safe persistence.
+**One host for every mode.** Single-player runs `MatchHost` in the browser behind the same `MatchTransport` interface that the online client uses. A table with friends runs the same lobby on the Bun server or in the host's page. Decisions carry a decision id, so stale or duplicate submissions are ignored. Timeouts and disconnected players fall back to the AI. A match serializes to its seed plus its action log. That one format is the browser save and the server's crash-safe persistence.
 
 **Lessons on the real engine.** A lesson is data: a ruleset config, a wall plan (each player's starting hand and the order of later draws, the dead wall and the dora), the other players' scripted choices, and a list of coach beats. `stackWall` in the engine turns the wall plan into a full, valid wall permutation for any dealer seat, and `Game.create` accepts prepared walls, so a lesson is an ordinary match. `MatchHost` takes a `botPolicy` hook for the scripted players. The tutorial runner sits between the host and the UI as a `MatchTransport`. It pauses the scheduler while you read, limits your options to the move the beat asks for (or leaves them open and explains the answer, where the lesson asks you to decide), and moves on when the engine's events show that the beat is done. A test plays every lesson to the end and checks that no beat is skipped.
 

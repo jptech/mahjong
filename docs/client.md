@@ -4,7 +4,7 @@
 
 ## Boot and screens
 
-`src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen. A `#nearby=` invite opens [nearby pairing](webrtc.md). Server deployments also accept `?room=` links.
+`src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen. An invitation (`#table=`, `?room=` on a server, `#nearby=` for [pairing by hand](multiplayer.md)) goes straight to the table, or to the name screen on a first visit. A tab that was at a table goes back to it.
 
 Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn' | 'drills'`). Switch with `go(screen)`. `returnTo` remembers where the rule book and settings were opened from. `ui/App.tsx` routes:
 
@@ -12,7 +12,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 | --- | --- | --- |
 | title | `ui/Title.tsx` | Main menu; "Continue game" when a local save exists |
 | setup | `ui/Setup.tsx` | Ruleset, table rules (presets), match (formats), the options of each (built from `optionDefs`), opponents |
-| online | `ui/Online.tsx` | Create or join a room, seats, room settings, chat |
+| online | `ui/Online.tsx` | Open or join a table, tables on this network, connecting. `ui/Room.tsx` is the table before a game: invite, seats and levels, rules. `ui/Chat.tsx` has the chat and the quick phrases, `ui/Pairing.tsx` pairing by hand |
 | learn | `ui/Learn.tsx` | The path: basics, *Play well*, practice (drills, coached game), regional rules |
 | drills | `ui/Drills.tsx` | Generated exercises with saved best streaks; the logic is in `tutorial/drills.ts` |
 | rules | `ui/Rules.tsx` | The rule book, rendered from `rules/content.ts` and the per-ruleset guides it imports |
@@ -26,6 +26,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 - **`state/settings.ts`:** the `settings` signal, persisted under `KEYS.settings`. Change it with `updateSettings(patch)`. When you add a setting, give it a default in `DEFAULTS`; old saved settings are merged over the defaults.
 - **`state/session.ts`:** `GameSession` for the match on screen (see architecture.md). The HUD reads its signals: `view`, `decisionId`, `options`, `hover`, `selected`, `stamps`, `notices`, `handWins`, `showResult`, `connection`, `advice` and `autos`.
 - **`state/auto.ts`** (`autoMove`): the automatic-play switches (auto-win, no calls, auto-discard) as a pure function from a `PlayerView` to a move or null. It picks only from `view.options`, never passes or throws away a win, and also makes the one discard a locked hand has left (after riichi, or once revealed). `GameSession` plays the move through the transport, so the switches work online too, and hides the prompt of a decision it is about to pass on. Lessons never use it.
+- **`state/tables.ts`:** tables with friends: `createTable`, `joinTable`, `reopenTable`, `resumeTable`, invite links, and the step from a room to a `GameSession`. The screens call these and read the signals of `online` (`OnlineClient`). **`state/talk.ts`** has the quick phrases and the words for a connection.
 - **`state/storage.ts`:** every storage key (`mahjong:*`). It migrates keys from older builds.
 - **`state/words.ts`** (`callWord`) and **`tiles/names.ts`** (`tileInfo`, `tileWords`) hold the words the UI uses for calls and tiles. Use them rather than writing names inline.
 - **`state/hints.ts`**: what a hand is waiting on and whether those tiles can win. `discardHint` powers the tile card and the coach, and `handStatus` powers the ready card. `waysNote` and `waitLabel` explain wait restrictions and availability. `discardField` compares the engine's legal discards. Hints are cached per view. The engine's `waitOutlook` scores current waits. `readyDrawCount` checks which unseen draws followed by a discard leave a legal wait with an unseen winning copy. Farther distances are lower bounds, with no draw count.
@@ -34,7 +35,8 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 
 - `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`; they sit beside the table, clear of the hands and the stamps), and the layout of everything below.
 - Amounts: write every score, payment and total with `sum`, `change` or `worth` from `state/money.ts`, never with `toLocaleString`. They read as points or as dollars, whichever the table plays for. `short` is for the plates and the console.
-- `Plates.tsx`: the three or four player plates (portrait, points, seat wind, missing suit, turn timer). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
+- With friends, the top bar has a chat button with an unread count, the menu opens the room sheet (players, levels, invites) over the table, and someone who watches sees a pill that offers a house player's seat.
+- `Plates.tsx`: the three or four player plates (portrait, points, seat wind, missing suit, turn timer; with friends also what they just said and a signal when their connection is slow). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
 - `GardenCard.tsx` shows the American card and, with coaching or hints, a recommended pattern for the current rack. Opening the card keeps the match clock running.
 - `Autos.tsx`: the automatic-play switches, with keys A, N and D. Hidden in lessons and for spectators.
 - `HandStatus.tsx`: the ready card above your own plate. It shows your waits, how many are unseen, and why a wait cannot win. It steps aside when a hand it calls stuck can win right now, because of how the tile came. It is a child of the plate, so it follows the plate through every breakpoint.

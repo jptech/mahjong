@@ -88,6 +88,10 @@ Say what the English means, the way a Chinese player would say it. Do not follow
 | mangan, haneman, baiman, sanbaiman, yakuman | 满贯, 跳满, 倍满, 三倍满, 役满 |
 | nagashi mangan, head bump, double ron | 流局满贯, 头跳, 一炮双响 |
 | liability (pao) | 包牌 |
+| table (with friends) / table code / invite link | 牌桌 / 桌号 / 邀请链接 |
+| host / player / to watch | 房主 / 玩家 / 旁观 |
+| house player / to take over a seat | 电脑 (电脑玩家) / 接替 |
+| relay / connection | 中转 / 连接 |
 | Charleston, Garden card, quint, sextet | 查尔斯顿换牌, 花园牌谱, 五张组, 六张组 |
 | missing suit, exchange three, flower pig | 缺门 (定缺), 换三张 (换, not 传, which is for the Charleston), 花猪 |
 | play money, going broke | 虚拟货币, 输光 |

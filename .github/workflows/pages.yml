@@ -1,4 +1,4 @@
-# Publish the static game with browser-hosted nearby multiplayer.
+# Publish the static game. Tables with friends are hosted in the players' browsers (docs/multiplayer.md).
 name: Deploy Mahjong to Pages
 
 on:

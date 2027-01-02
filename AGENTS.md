@@ -1,11 +1,12 @@
 # Working on this repo
 
-Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, Kawuxing, Hangzhou, Wuhan, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach, in English and Simplified Chinese. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
+Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, Kawuxing, Hangzhou, Wuhan, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, games with friends (hosted in a player’s browser, or on a Bun WebSocket server), and guided lessons with a coach, in English and Simplified Chinese. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
 
 | Changing | Read first |
 | --- | --- |
 | a ruleset, scoring, options, the engine or the bots | [docs/rulesets.md](docs/rulesets.md) |
-| how a match runs: host, transports, online play, saves | [docs/architecture.md](docs/architecture.md) |
+| how a match runs: host, transports, the wire protocol, saves | [docs/architecture.md](docs/architecture.md) |
+| playing with friends: codes, connections, the relay, the public services | [docs/multiplayer.md](docs/multiplayer.md) |
 | screens, the 3D table, styles, art, fonts | [docs/client.md](docs/client.md) |
 | lessons, drills or the practice coach | [docs/lessons.md](docs/lessons.md) |
 | any words a player sees, or a language | [docs/localization.md](docs/localization.md) |
@@ -24,14 +25,15 @@ Use Bun 1.5+ for everything JS/TS (not npm, node or yarn). Use `uv run --with <p
 bun install
 bun run dev                     # server + client with hot reload on :3000 (PORT=4600 bun run dev for another port)
 bun run typecheck               # ~0.2 s (TypeScript 7)
-bun test                        # every package, or bun test packages/engine
+bun test --parallel=4           # every package, or bun test packages/engine
+bun run e2e                     # friends at one table, each in a real browser (half a minute, needs Chrome; --public uses the real services)
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
 bun run sim presets 1           # full match per preset and match format with point conservation and exact replay checks (add a ruleset id for just that one)
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log (--ranks: what each discard would leave)
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of, --zh says it in Chinese)
 bun run perf                    # what a frame of the 3D table costs at each quality level (needs Chrome)
-bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
+bun run build                   # static client in dist/: everything, with tables hosted in the players' browsers
 ```
 
 Run typecheck, tests and the simulation after every meaningful change. The full suite needs loopback sockets for its online matches.
@@ -54,21 +56,21 @@ packages/engine    rules only, no I/O
   variants/          one entry per ruleset, index.ts (registry), match.ts (length, stakes, money, going broke, formats), shared.ts and traditional.ts (helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
 packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts (the cast and the difficulty levels)
-packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
+packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage, the quick phrases
 packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in browser and server
-packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
+packages/server    rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts and util.ts also run in a browser that hosts a table; files.ts, server.ts (Bun.serve), main.ts only on the server
 packages/client    Preact + @preact/signals + three.js
-  ui/                screens (Title, Setup, Online, Learn, Drills, Rules, Settings); ui/game/ is the in-game HUD
-  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), money.ts (amounts in points or play money), winnings.ts (money won from the house), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints, people.ts (who sits where, by name)
+  ui/                screens (Title, Setup, Online, Room, Learn, Drills, Rules, Settings), Chat, Pairing, Confirm; ui/game/ is the in-game HUD
+  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), money.ts (amounts in points or play money), winnings.ts (money won from the house), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints, people.ts (who sits where, by name), tables.ts (open, join and come back to a table with friends), talk.ts (quick phrases, connections in words)
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow, and its petals or banknotes), quality.ts (what each quality level spends)
-  net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
+  net/               transport.ts (interface), local.ts (single-player + save), online.ts (the client of a lobby), links.ts (ways to reach one), host.ts (a lobby in this page), meet.ts, rtc.ts, relay.ts, bus.ts, … (two browsers finding each other: docs/multiplayer.md)
   tutorial/          lessons.ts, strategy.ts, runner.ts (TutorialMatch), judge.ts (how good a move is), drills.ts, coach.ts, solve.ts, play.ts, american.ts (what the coach says about a card hand), local.ts (a lesson in the player's language), types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets), local.ts (the book in the player's language)
   i18n/              index.ts (t, tr, setLang), detect.ts (languages, first choice), zh/ (every word in Chinese)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
   styles.css         all styles
-scripts            simulate.ts, levels.ts, perf.ts, build.ts, assets/ (fonts, glyphs, images), art/ (image prompts + run.sh)
+scripts            simulate.ts, levels.ts, perf.ts, e2e.ts, chrome.ts (headless Chrome for the last two), build.ts, assets/ (fonts, glyphs, images), art/ (image prompts + run.sh)
 assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game loads)
 ```
 
@@ -104,13 +106,14 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `strategy.test.ts` tries every answer where the learner decides and recounts the numbers in the feedback; `drills.test.ts` checks hundreds of generated exercises by brute force. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
 - For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch. Then check `bun run levels all 96`.
 - For changes to the 3D scene, run `bun run perf` before and after.
+- For anything about playing with friends, run `bun run e2e`. Try both editions in a browser: `/?debug` is the server's, `/?p2p&debug` the static site's.
 - For anything visible, look at it in a browser:
   1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.
   2. Check desktop (1440×900), phone portrait (390×844) and phone landscape (844×390).
   3. The console should show no errors or warnings.
   4. Stop the server you started.
 - Debug handles:
-  - `?debug` exposes `globalThis.__mj = { session, atlas, settings, screen, stage }`, all Preact signals. Examples: `__mj.screen.value = 'learn'`; `__mj.session.value.options.value`; `__mj.session.value.clickTile(id)`; `__mj.session.value.act({ type: 'tsumo' })`.
+  - `?debug` exposes `globalThis.__mj = { session, online, atlas, settings, screen, stage }`, all Preact signals. Examples: `__mj.screen.value = 'learn'`; `__mj.session.value.options.value`; `__mj.session.value.clickTile(id)`; `__mj.session.value.act({ type: 'tsumo' })`.
   - `?autoplay` lets the house play your seat. `?autoplay=hold` also stops at each hand result.
   - Saving client code reloads the page to the title screen. Online matches survive `--hot` reloads, except after edits to the lobby code (`rooms.ts`, …), which need a restart.
 
@@ -119,10 +122,14 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - `view.hand` excludes the drawn tile, which is in `view.drawn`.
 - Use `forms.sets` (default 4) to size hands. Taiwanese play starts with 16 tiles, needs five sets and a pair, and can have a 17th tile on the rack.
 - The host's `botPolicy` is asked about every seat, humans included (lessons use it to script a timed-out player). Return null for seats it should leave alone.
-- Decision ids are `${phaseId}:${seat}`. A stale id is ignored (online, the server answers with error `rejected`).
+- Decision ids are `${phaseId}:${seat}`. A stale id is ignored (online, the lobby answers `late`; an illegal move gets `rejected`).
 - The HUD shows the view only after the 3D stage has animated it (`GameSession`), so prompts never appear before the tiles land. A snapshot update discards queued updates.
 - The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.
 - Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), 136–143 are flowers and seasons, and 144–151 are jokers (kind 42, notation `1j`). Conventional hand analysis uses 34 kinds. Card analysis treats all flowers and seasons as kind 34 and keeps jokers separate.
+- The lobby runs in browsers too. Keep `@mahjong/server/lobby`, `/persist` and `/util` free of Bun, Node and the file system, and treat every guest's message as hostile.
+- `DeadlineInfo.used` is the time already gone when the update left the host, negative while the deal is still being watched. Measure countdowns from when the update arrived, never from the host's clock.
+- On a slow line your own discard is on screen before the table has confirmed it (`net/ahead.ts`). If the engine changes what a discard does to the view, `ahead.test.ts` fails.
+- Anything that must keep time while the tab is in the background uses `awakeClock()`, not `setTimeout`.
 - Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma and Kawuxing use three seats, and Sanma an 18-tile reserve. Extracted Norths sit in `flowers`.
 - With a wild tile (`view.wild`, Hangzhou and Wuhan), analyse hands with `formsOf(view)`, never `rules.forms`. Wild tiles sort to the left end of `view.hand`. In Wuhan the `kita` action lays a Red Dragon or wild tile down as a kong, and it stays in `flowers`.
 - `CoreRules.reveal` (Kawuxing) lets a ready hand be laid open. Its tiles and waits are then public in `players[seat].reveal`; a tile drawn since stays hidden.
