@@ -76,7 +76,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
               </div>
             </div>
-            {isYou && settings.value.hints ? <HandStatus view={view} /> : null}
+            {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
             <div class="chips">
               {p.riichi ? <span class="chip riichi">{p.riichi.double ? 'Double riichi' : 'Riichi'}</span> : null}
               {p.won ? <span class="chip won">Won</span> : null}

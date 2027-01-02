@@ -12,6 +12,8 @@ export const KEYS = {
   nearby: 'mahjong:nearby:v1',
   /** Lessons finished. */
   lessons: 'mahjong:lessons:v1',
+  /** Best streaks and the last step chosen in each practice drill. */
+  drills: 'mahjong:drills:v1',
   /** The drawing quality this device settled on, and when. */
   quality: 'mahjong:quality:v1',
 } as const;

@@ -6,9 +6,8 @@
  * Every lesson is played to the end by test/tutorial.test.ts; run `bun packages/client/test/drive.ts
  * <id>` to watch one.
  */
+import { BASIC, STRATEGY } from './strategy.ts';
 import type { Lesson, Track } from './types.ts';
-
-const BASIC = { variant: 'hk', opts: { minFaan: 0, length: 'east' } } as const;
 
 export const LESSONS: Lesson[] = [
   // ───────────────────────────── the basics ─────────────────────────────
@@ -38,7 +37,7 @@ export const LESSONS: Lesson[] = [
         expect: { do: 'next' },
       },
       {
-        say: 'We’ll build four sets and a pair. A set can be a run of three consecutive numbers in one suit, like [345p], or three identical tiles, like [777s]. Here’s a complete hand. [123m 456p 789s 111z 55s]',
+        say: 'We’ll build four sets and a pair. A set is a run of three in one suit, like [345p], or three identical tiles, like [777s]. Here’s a complete hand. [123m 456p 789s 111z 55s]',
         expect: { do: 'next' },
       },
       {
@@ -55,8 +54,15 @@ export const LESSONS: Lesson[] = [
         expect: { do: 'discard', tile: '5z' },
       },
       {
-        say: 'Look at your hand: [123m], [456p] and [234s] are sets, [99p] is your pair, and [78s] needs a [6s] or a [9s] to become a run. One tile away from winning is called being ready.',
-        expect: { do: 'next' },
+        say: 'You hold the sets [123m 456p 234s] and the pair [99p]. Which tiles would make [78s] a run?',
+        expect: {
+          do: 'ask',
+          answers: [
+            { label: '[7s] or [8s]', say: 'Those would give you a pair beside a loose tile. A run is three numbers in a row.' },
+            { label: '[9s] only', say: '[789s] is a run, but there’s another. Look at the number below 7 as well.' },
+            { label: '[6s] or [9s]', right: true, say: '[678s] and [789s] are both runs, so either tile finishes your hand. Being one tile from winning is called being ready.' },
+          ],
+        },
       },
       {
         when: 'turn',
@@ -104,8 +110,16 @@ export const LESSONS: Lesson[] = [
         expect: { do: 'next' },
       },
       {
-        say: 'Finish your turn with a discard: the [1s] is on its own.',
-        expect: { do: 'discard', tile: '1s' },
+        say: 'Finish your turn with a discard. This one is your choice: which tile isn’t helping?',
+        expect: {
+          do: 'decide',
+          choices: [
+            { move: { do: 'discard', tile: '1s9m' }, right: true, say: '[1s] and [9m] both stand alone, so either can go.' },
+            { move: { do: 'discard', tile: '5p' }, say: '[5p] sits next to [678p], so it has more ways to be useful. Look for a tile with no neighbours.' },
+            { move: { do: 'discard', tile: '45s' }, say: '[45s] is waiting for a [3s] or [6s] to become a run. Keep the two together.' },
+          ],
+          other: 'That breaks up a finished run. Look for a tile with no neighbours.',
+        },
       },
       {
         when: 'claim',
@@ -115,8 +129,8 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
       {
-        say: 'Discard the [9m]. Now [123m] and [678p] are complete, and your [5p] needs one more [5p] to make the pair.',
-        expect: { do: 'discard', tile: '9m' },
+        say: 'Discard the other loose tile. That leaves [5678p], and you’re ready: [5p] or [8p] gives you a run and a pair.',
+        expect: { do: 'discard', tile: '1s9m' },
       },
       {
         when: 'claim',
@@ -173,8 +187,10 @@ export const LESSONS: Lesson[] = [
         point: 'actions',
       },
     ],
-    done: 'That completes the basics. Each style builds on them with its own scoring and twists: pick the rules you want to play next.',
+    done: 'That completes the basics. Next, learn to play well: which tile to throw, which waits to aim for and when to call.',
   },
+
+  ...STRATEGY,
 
   // ───────────────────────────── riichi ─────────────────────────────
   {
@@ -269,6 +285,77 @@ export const LESSONS: Lesson[] = [
     done: 'An open hand with a yaku, won despite furiten. Before counting on someone else’s discard, check that none of your winning tiles are in your own discards.',
   },
 
+  {
+    id: 'riichi-3',
+    track: 'riichi',
+    title: 'When someone declares riichi',
+    blurb: 'Find the tiles that cannot lose, then decide when to fight back.',
+    config: { variant: 'riichi', opts: { length: 'east' } },
+    seed: 'lesson-riichi-3',
+    dealer: 1,
+    wall: {
+      hands: ['23m567m33p45s78p9s1p', null, '123m456p789p22z67s', null],
+      draws: ['1z', '9s', '8p', '3z', '7z', /* riichi */ '9m', '7z', '4z', '1p', '3z', '6z', '4m', '4z', '1m', '2p', '6s', '9p'],
+      dora: '9s',
+    },
+    bots: { 2: { riichi: '9m' } },
+    beats: [
+      { when: 'turn', say: 'A promising hand, two steps from ready. Discard the lone West [3z].', expect: { do: 'discard', tile: '3z' } },
+      {
+        when: 'turn',
+        say: 'Tortoise declared riichi. They are ready and can’t change their hand. If you throw the tile they need, you alone pay for it.',
+        expect: { do: 'next' },
+      },
+      {
+        say: 'Remember furiten: you can’t win on a discard if one of your winning tiles is among your own discards. So anything Tortoise has thrown is safe against Tortoise.',
+        expect: { do: 'next' },
+      },
+      {
+        say: 'Which of your tiles is certain to be safe against Tortoise?',
+        expect: {
+          do: 'decide',
+          choices: [
+            { move: { do: 'discard', tile: '9s' }, right: true, say: 'Tortoise threw [9s] before the riichi, so it can’t lose to them. It was a loner too, so your hand is no worse off.' },
+            { move: { do: 'discard', tile: '1p4z' }, say: 'Ends and honors are often safer, but nothing on the table rules this one out. Look at what Tortoise has thrown.' },
+          ],
+          other: 'Nothing on the table rules that one out. Look at what Tortoise has thrown.',
+        },
+      },
+      {
+        when: 'turn',
+        say: 'A riichi player who lets a winning tile pass can’t win on any later discard. So whatever has been thrown since the riichi is safe too. Which of yours is certain now?',
+        expect: {
+          do: 'decide',
+          choices: [
+            { move: { do: 'discard', tile: '1p' }, right: true, say: 'Crane threw [1p] after the riichi and nothing happened. Safe again, and your hand is now one step from ready.' },
+            { move: { do: 'discard', tile: '4z' }, say: 'Nobody has thrown a [4z] yet, so you can’t be sure. Look at what Crane threw.' },
+          ],
+          other: 'You can’t be sure of that one. Look at the latest discards, and at Crane’s in particular.',
+        },
+      },
+      {
+        when: 'turn',
+        say: 'You drew [6s]. Meanwhile Crane threw [4z] and Tortoise let it go. You can fight back now. What’s your move?',
+        expect: {
+          do: 'decide',
+          choices: [
+            { move: { do: 'riichi', tile: '4z' }, right: true, say: 'A safe discard, and a two-sided wait on [6p] and [9p] with 8 unseen tiles. From now on you must throw what you draw, so declare only when the wait is worth it.' },
+            { move: { do: 'discard', tile: '4z' }, say: 'The right tile. But a wait this good deserves more: riichi adds a han and a chance at ura dora. Press Riichi first.' },
+          ],
+          other: 'One safe discard makes you ready on two tiles. Find it, and press Riichi first.',
+        },
+      },
+      {
+        when: 'claim',
+        on: '6p9p',
+        say: 'Crane threw [9p], one of your winning tiles. Press Ron.',
+        expect: { do: 'ron' },
+        point: 'actions',
+      },
+    ],
+    done: 'You gave Tortoise nothing, then fought back with a good wait, and you collect their riichi stick too. If your hand had stayed far from ready, you would have kept throwing safe tiles to the end.',
+  },
+
   // ───────────────────────────── hong kong ─────────────────────────────
   {
     id: 'hk-1',
@@ -334,9 +421,15 @@ export const LESSONS: Lesson[] = [
       {
         when: 'claim',
         on: '4s',
-        say: 'Owl’s [4s] would finish your run, but a discard win would score just 2 faan. Calling a chow would also cost you the concealed faan. Press Pass.',
-        expect: { do: 'pass' },
-        point: 'actions',
+        say: 'Owl’s [4s] would finish your run, but winning on a discard adds no faan, so you’d have only 2. You could still chow it. Call or pass?',
+        expect: {
+          do: 'decide',
+          choices: [
+            { move: { do: 'pass' }, right: true, say: 'Your hand stays concealed and keeps both faan. Drawing the last tile yourself adds the third.' },
+            { move: { do: 'chi' }, say: 'A chow opens your hand, and the concealed faan goes with it. That leaves you further from 3 than before.' },
+          ],
+          other: 'Choose Chow or Pass.',
+        },
       },
       {
         when: 'turn',
@@ -452,7 +545,14 @@ export const LESSONS: Lesson[] = [
     wall: { hands: ['123555m456p234s77z11p'], draws: ['4z', '7z'] },
     beats: [
       { say: 'Taiwanese mahjong starts with 16 tiles. You have drawn one more as East. Count your four complete sets. Here you still need a fifth.', show: '123555m456p234s', expect: { do: 'next' } },
-      { say: 'Keep both pairs, [77z] and [11p]. Either could become your fifth set. Discard the lone North [4z].', expect: { do: 'discard', tile: '4z' } },
+      { say: 'The fifth set can grow from a pair. Which tile do you throw?', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'discard', tile: '4z' }, right: true, say: 'Now [77z] or [11p] can become your fifth set, and the other stays as the pair.' },
+          { move: { do: 'discard', tile: '7z1p' }, say: 'You need a fifth set and a pair, so both pairs have a job to do. One tile has none.' },
+        ],
+        other: 'That breaks up a finished set. Look for a tile on its own.',
+      } },
       { when: 'claim', on: '7z', say: 'That Red dragon [7z] makes the fifth set. The [11p] stay as your pair. Take the win.', point: 'actions', expect: { do: 'ron' } },
     ],
     done: 'The base is 3. Your concealed hand and dragon pung add 1 tai each. As East you collect 1 extra from the discarder, for 6 in all.',
@@ -489,7 +589,15 @@ export const LESSONS: Lesson[] = [
     beats: [
       { say: 'Your flower brought [3s] as a replacement. You have four chows and a pair, but a win here needs eight fan before flowers.', show: '234s', expect: { do: 'next' } },
       { say: 'Your concealed self-draw earns 4. Matching [123m] and [123p], joining [123456m] and filling the gap in [24s] add 1 each. That makes only 7.', expect: { do: 'next' } },
-      { say: 'Discard [4s]. A [1s] would now give you 123 in every suit. Mixed Triple Chow earns eight fan all by itself.', expect: { do: 'discard', tile: '4s' } },
+      { say: 'Mixed Triple Chow, the same run in every suit, earns eight fan by itself. You have [123m] and [123p]. What do you throw?', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'discard', tile: '4s' }, right: true, say: 'That leaves [23s]. A [1s] now gives you 123 in every suit.' },
+          { move: { do: 'discard', tile: '23s' }, say: 'Keep [2s] and [3s]. The run you need is [123s].' },
+          { move: { do: 'discard', tile: '5z' }, say: 'That’s your only pair. Look at the bamboo instead.' },
+        ],
+        other: 'You need that run. Look at the bamboo instead: which of [234s] doesn’t belong in 123?',
+      } },
       { when: 'claim', on: '1s', say: 'Master Crane threw [1s]. Take the win. Your flower counts now that you cleared the minimum.', expect: { do: 'ron' }, point: 'actions' },
     ],
     done: 'Mixed Triple Chow earns 8, Concealed Hand adds 2 and Short Straight adds 1. With the flower that makes 12. Crane pays 20 and the others pay 8 each, a gain of 36.',
@@ -533,7 +641,14 @@ export const LESSONS: Lesson[] = [
     beats: [
       { say: 'Sanma has three players. Only [19m] remain in Characters, and nobody can call Chi. Your draw just finished [456p].', show: '456p', expect: { do: 'next' } },
       { say: 'Discard the lone Red dragon [7z]. Keep [78s] to win on either [6s] or [9s].', expect: { do: 'discard', tile: '7z' } },
-      { when: 'claim', on: '9m', say: 'Pass on this Pon. Your [99m] are already a pair. Keep the hand closed for Pinfu, four sequences and a two-sided wait with a pair worth no fu.', show: '99m', expect: { do: 'pass' }, point: 'actions' },
+      { when: 'claim', on: '9m', say: 'You’re ready, and Crane threw [9m]. You could call Pon with your pair. Call or pass?', show: '99m', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'pass' }, right: true, say: '[99m] is your only pair. Staying closed also keeps Pinfu: four sequences, a two-sided wait and a pair worth no fu.' },
+          { move: { do: 'pon' }, say: 'You’d turn your only pair into a triplet and open the hand. Pinfu needs a closed hand of four sequences.' },
+        ],
+        other: 'Choose Pon or Pass.',
+      } },
       { when: 'turn', say: 'North [4z] can earn a bonus. The West indicator [3z] makes North a dora too. That gives you two bonus han if you win.', show: '4z', expect: { do: 'next' }, point: 'dora' },
       { say: 'Choose Kita to set North aside. You keep your hand closed and draw a replacement tile. An opponent waiting on North could win on it.', show: '4z', expect: { do: 'kita' }, point: 'actions' },
       { when: 'turn', say: 'The replacement [9s] completes [789s]. Winning on this draw is itself a yaku. Choose Tsumo.', expect: { do: 'tsumo' }, point: 'actions' },
@@ -584,6 +699,7 @@ export const LESSONS: Lesson[] = [
 
 export const TRACKS: { id: Track; name: string; blurb: string }[] = [
   { id: 'basics', name: 'The basics', blurb: 'Start here. Played with simple Hong Kong rules, where any complete hand wins.' },
+  { id: 'strategy', name: 'Play well', blurb: 'What to throw, when to call and when to play safe. You make the decisions.' },
   { id: 'riichi', name: 'Riichi', blurb: 'The Japanese game of yaku and dora.' },
   { id: 'hk', name: 'Hong Kong Old Style', blurb: 'Faan scoring and bonus tiles.' },
   { id: 'sichuan', name: 'Sichuan', blurb: 'Three suits, a missing suit, and play to the last.' },

@@ -4,7 +4,7 @@ import type { Atlas } from '../art/atlas.ts';
 import type { GameSession } from './session.ts';
 import type { OnlineClient } from '../net/online.ts';
 
-export type Screen = 'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn';
+export type Screen = 'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn' | 'drills';
 
 export const screen = signal<Screen>('loading');
 export const atlas = signal<Atlas | null>(null);

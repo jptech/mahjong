@@ -6,14 +6,15 @@
 
 `src/main.tsx` renders `<App />`, waits briefly for fonts, builds the tile atlas, sets up the `?debug`/`?autoplay` handles, and opens the title screen. A `#nearby=` invite opens [nearby pairing](webrtc.md). Server deployments also accept `?room=` links.
 
-Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn'`). Switch with `go(screen)`. `returnTo` remembers where the rule book and settings were opened from. `ui/App.tsx` routes:
+Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setup' | 'game' | 'online' | 'rules' | 'learn' | 'drills'`). Switch with `go(screen)`. `returnTo` remembers where the rule book and settings were opened from. `ui/App.tsx` routes:
 
 | Screen | File | Notes |
 | --- | --- | --- |
 | title | `ui/Title.tsx` | Main menu; "Continue game" when a local save exists |
 | setup | `ui/Setup.tsx` | Ruleset, preset, options (built from `optionDefs`), opponents |
 | online | `ui/Online.tsx` | Create or join a room, seats, room settings, chat |
-| learn | `ui/Learn.tsx` | Lesson tracks; coached game |
+| learn | `ui/Learn.tsx` | The path: basics, *Play well*, practice (drills, coached game), regional rules |
+| drills | `ui/Drills.tsx` | Generated exercises with saved best streaks; the logic is in `tutorial/drills.ts` |
 | rules | `ui/Rules.tsx` | The rule book, rendered from `rules/content.ts` and the per-ruleset guides it imports |
 | game | `ui/game/Game.tsx` | The 3D table plus the HUD |
 | (overlay) | `ui/Settings.tsx` | Opened with the `settingsOpen` signal from anywhere |
@@ -41,7 +42,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
   - `Prompts` handles the Charleston (including votes and courtesy offers), Sichuan exchange and missing-suit choices. `ActionBar` includes Kita (B), exposure (P) and trading a joker (J).
   - `TileTip`: the card for a hovered table tile, with its name, unseen count and discard hint, and for a discard whether it was thrown back as drawn or came from the hand.
 - `Result.tsx`: the hand result sheet and game over screen. A winning hand is drawn in the sets it was scored as (`evaluation.groups`), with the winning tile outlined in the set it completed; without a split (Thirteen Orphans) the tiles are in a row with the winning tile apart.
-- `Coach.tsx`: the lesson coach card and the practice coach.
+- `Coach.tsx`: the lesson coach card (steps, questions and the reply to an answer) and the practice coach. On a short landscape screen the reply takes the place of the question until you press *Try again*.
 
 `ui/Tile.tsx` draws tiles in the DOM from the atlas:
 - `Tile` draws one tile.

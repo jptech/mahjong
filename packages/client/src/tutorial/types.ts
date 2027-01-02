@@ -5,7 +5,24 @@
  */
 import type { RulesetConfig, Seat, Suit, VariantId } from '@mahjong/engine';
 
-export type Track = 'basics' | VariantId;
+export type Track = 'basics' | 'strategy' | VariantId;
+
+/** A move the learner might make at a decision, and what to say about it. */
+export interface Choice {
+  /** The move, as in any other beat. A discard may list several kinds ("3z4z"). */
+  move: Expect;
+  right?: true;
+  /** Why it falls short, or why it is good. Counts are checked by test/strategy.test.ts. */
+  say: string;
+}
+
+/** One answer to a question on the card. */
+export interface Answer {
+  /** May hold [notation] for tiles. */
+  label: string;
+  right?: true;
+  say: string;
+}
 
 /** What the player does to finish a beat. Tiles are given as kinds in notation ("5p", "46p"). */
 export type Expect =
@@ -29,8 +46,16 @@ export type Expect =
   | { do: 'pass' }
   | { do: 'exchange'; tiles?: string; count?: number }
   | { do: 'dingque'; suit?: Suit }
-  /** No restrictions until the lesson ends. */
-  | { do: 'free' };
+  /**
+   * The learner decides. Every legal move is on offer. A right one is played, then the table waits
+   * while they read why; any other is explained and can be tried again. `other` covers the moves
+   * not listed.
+   */
+  | { do: 'decide'; choices: Choice[]; other: string }
+  /** A question answered on the card. The table waits. */
+  | { do: 'ask'; answers: Answer[] }
+  /** The learner plays the rest of the hand, with each move judged by `judge.ts`. */
+  | { do: 'play' };
 
 /**
  * When a beat starts. 'now': straight after the previous one. 'turn': your next turn. 'claim':
@@ -62,6 +87,13 @@ export interface BotScript {
   /** First Charleston round, right, across, left. Scripted players then stop and offer zero. */
   passes?: [string, string, string];
   dingque?: Suit;
+  /** Kinds this player pungs, and the tile thrown after each call in turn. */
+  calls?: string;
+  sheds?: string;
+  /** Declares riichi on drawing this tile, by throwing it. */
+  riichi?: string;
+  /** Takes a win on a discard. */
+  wins?: boolean;
 }
 
 export interface WallPlan {
@@ -92,6 +124,8 @@ export interface Lesson {
   wall: WallPlan;
   bots?: Partial<Record<1 | 2 | 3, BotScript>>;
   beats: Beat[];
+  /** How the hand should end: your win, unless the point is that somebody else pays. */
+  ending?: 'win' | 'safe';
   /** Shown when the lesson is complete. */
   done: string;
 }

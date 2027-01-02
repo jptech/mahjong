@@ -2,13 +2,15 @@
  * The coach's card: in a lesson, the current step (with Next, nudges and the finish); in an
  * ordinary game with the coach on, a suggestion for each decision.
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { screen, settingsOpen } from '../../state/app.ts';
 import type { GameSession } from '../../state/session.ts';
 import { updateSettings } from '../../state/settings.ts';
 import { leaveLesson, startLesson } from '../../tutorial/play.ts';
 import { nextLesson, TRACKS } from '../../tutorial/lessons.ts';
+import { STRATEGY } from '../../tutorial/strategy.ts';
 import type { TutorialMatch } from '../../tutorial/runner.ts';
+import { openDrill } from '../Drills.tsx';
 import { RichText } from '../Tile.tsx';
 
 export function Coach({ s }: { s: GameSession }) {
@@ -35,22 +37,34 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
   const active = t.active.value;
   const complete = t.complete.value;
   const step = t.step.value;
-  const isNext = !!beat && active && beat.expect.do === 'next';
+  const verdict = t.verdict.value;
+  const isNext = t.reading;
+  const asking = active && !isNext && beat?.expect.do === 'ask' ? beat.expect.answers : null;
+  const deciding = active && !isNext && (beat?.expect.do === 'ask' || beat?.expect.do === 'decide');
+  const reply = useRef<HTMLDivElement>(null);
   usePoint(complete ? null : t.guide.value.point);
 
   useEffect(() => {
-    if (!isNext) return;
+    if (!isNext && !asking) return;
     const onKey = (e: KeyboardEvent) => {
       if (screen.value !== 'game' || settingsOpen.value || e.target instanceof HTMLButtonElement && e.key === 'Enter') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'Enter' || e.key === 'ArrowRight') {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if (isNext && (e.key === 'Enter' || e.key === 'ArrowRight')) {
         e.preventDefault();
         t.next();
+      } else if (asking && /^[1-9]$/.test(e.key) && asking[Number(e.key) - 1]) {
+        e.preventDefault();
+        t.answer(Number(e.key) - 1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isNext, t]);
+  }, [isNext, asking, t]);
+  // on a short screen the reply can land below the fold of the card
+  useEffect(() => {
+    if (verdict) reply.current?.scrollIntoView({ block: 'nearest' });
+  }, [verdict]);
 
   // the result sheet carries the finish when there is one
   if (complete) return null;
@@ -68,7 +82,7 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
     );
   }
   return (
-    <section class="coach plaque" aria-label="Lesson" aria-live="polite">
+    <section class={`coach plaque${verdict ? ' replying' : ''}`} aria-label="Lesson" aria-live="polite">
       <div class="coach-rail" aria-hidden="true">
         <span style={{ width: `${progress * 100}%` }} />
       </div>
@@ -81,26 +95,46 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
       <h2 class="coach-title">{L.title}</h2>
       {beat && active ? (
         <>
-          <p key={step} class="coach-say">
-            <RichText text={beat.say} size={22} />
-          </p>
+          {/* once the answer is in, the reason for it is what there is to read */}
+          {isNext && verdict ? null : (
+            <p key={step} class="coach-say">
+              <RichText text={beat.say} size={22} />
+            </p>
+          )}
+          {asking ? (
+            <div class="coach-answers" role="group" aria-label="Answers">
+              {asking.map((a, i) => (
+                <button key={`${step}-${i}`} class={t.tried.value.has(i) ? 'tried' : ''} aria-keyshortcuts={String(i + 1)} onClick={() => t.answer(i)}>
+                  <RichText text={a.label} size={24} />
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {verdict ? (
+            <div key={verdict.say} ref={reply} class={`coach-verdict ${verdict.ok ? 'right' : 'wrong'}`}>
+              <b>{verdict.ok ? (beat.expect.do === 'ask' ? 'That’s right' : 'Good choice') : beat.expect.do === 'ask' ? 'Not quite' : 'There’s a better move'}</b>
+              <p>
+                <RichText text={verdict.say} size={22} />
+              </p>
+            </div>
+          ) : null}
           {t.nudge.value ? <p class="coach-nudge">{t.nudge.value}</p> : null}
-          {isNext ? (
-            <div class="coach-foot">
-              <span class="coach-count num">
-                {step + 1} of {L.beats.length}
-              </span>
+          <div class="coach-foot">
+            <span class="coach-count num">
+              {step + 1} of {L.beats.length}
+              {deciding && !verdict ? <em>You decide</em> : null}
+            </span>
+            {deciding && verdict ? (
+              <button class="btn small quiet coach-again" onClick={() => t.askAgain()}>
+                Try again
+              </button>
+            ) : null}
+            {isNext ? (
               <button class="btn small primary" onClick={() => t.next()} autoFocus>
                 Next <kbd>Enter</kbd>
               </button>
-            </div>
-          ) : (
-            <div class="coach-foot">
-              <span class="coach-count num">
-                {step + 1} of {L.beats.length}
-              </span>
-            </div>
-          )}
+            ) : null}
+          </div>
         </>
       ) : (
         <p class="coach-wait">{t.waiting.value || '…'}</p>
@@ -124,6 +158,17 @@ export function LessonDone({ t }: { t: TutorialMatch }) {
         <button class="btn small quiet" onClick={() => startLesson(t.lesson)}>
           Again
         </button>
+        {t.lesson.id === STRATEGY.at(-1)!.id ? (
+          <button
+            class="btn small quiet"
+            onClick={() => {
+              leaveLesson();
+              openDrill('waits');
+            }}
+          >
+            Drills
+          </button>
+        ) : null}
         {next ? (
           <button class="btn small primary" onClick={() => startLesson(next)}>
             Next: {next.title}

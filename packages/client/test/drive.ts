@@ -2,12 +2,15 @@
  * Plays a lesson headlessly: a virtual clock, instant pacing, and the solver doing what each beat
  * asks. Returns a readable log. Run directly to watch one lesson:
  *   bun packages/client/test/drive.ts basics-1
+ * Add --ranks to see what every discard would leave wherever the learner decides.
  */
 import { INSTANT_PACING, type Scheduler } from '@mahjong/host';
 import type { GameUpdate } from '@mahjong/protocol';
-import { getVariant, tileToString, type GameEvent, type TileId, type WinRecord } from '@mahjong/engine';
+import { countIds, getVariant, kindToString, tileToString, type Action, type GameEvent, type HandResult, type TileId, type WinRecord } from '@mahjong/engine';
 import { TutorialMatch } from '../src/tutorial/runner.ts';
-import { solve } from '../src/tutorial/solve.ts';
+import { decide, persona, seenCounts } from '@mahjong/ai';
+import { rankDiscards } from '../src/tutorial/judge.ts';
+import { solutions } from '../src/tutorial/solve.ts';
 import type { Lesson } from '../src/tutorial/types.ts';
 
 export class FakeClock implements Scheduler {
@@ -70,6 +73,8 @@ function describe(e: GameEvent, redFives: boolean): string | null {
 export interface Run {
   complete: boolean;
   win: WinRecord | null;
+  /** How the hand was settled, if it ran to its end. */
+  result: HandResult | null;
   strays: number;
   /** Times the player could have won and the lesson did not offer it. */
   hiddenWins: number;
@@ -78,9 +83,27 @@ export interface Run {
   error?: string;
 }
 
+export interface DriveOptions {
+  maxSteps?: number;
+  /** Which of several right answers to give (the first by default). */
+  choose?: (moves: Action[]) => number;
+  /** Called at every question, before it is answered. */
+  onQuestion?: (m: TutorialMatch, u: GameUpdate) => void;
+  /** Log what each discard would leave wherever the learner picks one. */
+  ranks?: boolean;
+}
+
+/** One line per discard: steps from ready, unseen tiles that help, and which. */
+function rankLines(view: GameUpdate['view']): string[] {
+  if (view.options?.kind !== 'turn') return [];
+  const c = countIds([...view.hand, ...(view.drawn !== null ? [view.drawn] : [])]);
+  return rankDiscards(c, view.players[0]!.melds.length, getVariant(view.variant).coreRules(view.config.opts).forms, seenCounts(view).unseen)
+    .map((r) => `      ${kindToString(r.kind)}  ${r.shanten} away  ${r.live} unseen: ${r.helps.map(kindToString).join(' ')}`);
+}
+
 const flush = () => new Promise<void>((r) => setImmediate(r));
 
-export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> {
+export async function playLesson(lesson: Lesson, { maxSteps = 4000, choose = () => 0, onQuestion, ranks }: DriveOptions = {}): Promise<Run> {
   const clock = new FakeClock();
   const m = new TutorialMatch({ lesson, scheduler: clock, pacing: INSTANT_PACING });
   let last: GameUpdate | null = null;
@@ -105,13 +128,25 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
       beatsSeen++;
       log.push(`#${m.step.value} [${b.expect.do}${'tile' in b.expect && b.expect.tile ? ' ' + b.expect.tile : ''}] ${b.say.slice(0, 90)}`);
     }
-    if (b && m.active.value && b.expect.do === 'next') {
+    if (m.reading) {
+      if (m.verdict.value) log.push(`    = ${m.verdict.value.say}`);
       m.next();
       continue;
     }
     const u = last as GameUpdate | null;
+    if (b && m.active.value && b.expect.do === 'ask') {
+      onQuestion?.(m, u!);
+      m.answer(b.expect.answers.findIndex((a) => a.right));
+      continue;
+    }
     if (u?.decisionId && u.view.options) {
-      const a = b && m.active.value ? solve(b.expect, u.view, m.guide.value.exchange) : null;
+      const deciding = m.active.value && (b?.expect.do === 'decide' || b?.expect.do === 'play');
+      if (deciding) {
+        onQuestion?.(m, u);
+        if (ranks) log.push(...rankLines(u.view));
+      }
+      const right = b && m.active.value ? solutions(b.expect, u.view, m.guide.value.exchange) : [];
+      const a = right[right.length > 1 ? choose(right) : 0];
       const buttons = m.guide.value.actions;
       if (a && buttons && !buttons.includes(a.type)) {
         error = `the guide hides the ${a.type} button at beat ${m.step.value}`;
@@ -120,23 +155,21 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
       if (!a) {
         if (!b) {
           // all beats done: finish the hand like a sensible player
-          const free = solve({ do: 'free' }, u.view, null);
-          if (free) {
-            last = null;
-            m.submit(u.decisionId, free);
-            continue;
-          }
+          last = null;
+          m.submit(u.decisionId, decide(u.view, persona('owl'), () => 0.5));
+          continue;
         }
         error = `stuck at beat ${m.step.value} (${b?.expect.do ?? 'none'}, active ${m.active.value}) with ${u.view.options.kind} options`;
         break;
       }
       last = null;
       m.submit(u.decisionId, a);
+      if (b?.expect.do === 'play' && m.verdict.value) log.push(`    = ${m.verdict.value.say}`);
       continue;
     }
     if (!clock.step()) {
       await flush();
-      if (!clock.step() && !(last as GameUpdate | null)?.decisionId && !(m.beat && m.active.value && m.beat.expect.do === 'next')) {
+      if (!clock.step() && !(last as GameUpdate | null)?.decisionId && !m.reading) {
         error = `nothing left to run at beat ${m.step.value}`;
         break;
       }
@@ -144,14 +177,14 @@ export async function playLesson(lesson: Lesson, maxSteps = 4000): Promise<Run> 
   }
   await flush();
   m.close();
-  return { complete: m.complete.value, win: m.win, strays: m.strays, hiddenWins: m.hiddenWins, log, beatsSeen, ...(error ? { error } : {}) };
+  return { complete: m.complete.value, win: m.win, result: (last as GameUpdate | null)?.view.lastResult ?? null, strays: m.strays, hiddenWins: m.hiddenWins, log, beatsSeen, ...(error ? { error } : {}) };
 }
 
 if (import.meta.main) {
   const { LESSONS } = await import('../src/tutorial/lessons.ts');
   const id = process.argv[2];
   for (const lesson of LESSONS.filter((l) => !id || l.id === id)) {
-    const r = await playLesson(lesson);
+    const r = await playLesson(lesson, { ranks: process.argv.includes('--ranks') });
     console.log(`\n=== ${lesson.id}: ${r.complete ? 'complete' : 'INCOMPLETE'}  strays ${r.strays}  hidden wins ${r.hiddenWins}  beats ${r.beatsSeen}/${lesson.beats.length}${r.error ? '  ' + r.error : ''}`);
     if (id || !r.complete || r.strays || r.hiddenWins) console.log(r.log.join('\n'));
   }
