@@ -259,6 +259,11 @@ export class Room {
     return this.seats.flatMap((x) => (x.kind === 'bot' ? [x.persona] : []));
   }
 
+  /** The portraits of the people seated. */
+  faces(): string[] {
+    return this.seats.flatMap((x) => (x.kind === 'human' ? [x.session.avatar] : []));
+  }
+
   spectators(): Session[] {
     return [...this.members].filter((s) => this.seatOf(s) < 0);
   }
@@ -686,7 +691,7 @@ export class Lobby {
       if (persona !== undefined && !isPersona(persona)) return fail('bad_persona', `unknown persona ${persona}`);
       const others = room.seats.flatMap((x, i) => (x.kind === 'bot' && i !== seat ? [x.persona] : []));
       const was = room.seats[seat];
-      room.seats[seat] = { kind: 'bot', persona: persona ?? pickPersona(others), level: was?.kind === 'bot' ? was.level : room.level };
+      room.seats[seat] = { kind: 'bot', persona: persona ?? pickPersona(others, room.faces()), level: was?.kind === 'bot' ? was.level : room.level };
     } else {
       room.seats[seat] = { kind: 'open' };
     }
@@ -821,7 +826,7 @@ export class Lobby {
     const used = room.personas();
     room.seats.forEach((x, i) => {
       if (x.kind !== 'open') return;
-      const p = pickPersona(used);
+      const p = pickPersona(used, room.faces());
       used.push(p);
       room.seats[i] = { kind: 'bot', persona: p, level: room.level };
     });
@@ -902,7 +907,7 @@ export class Lobby {
 
   /** Hand a seat in the running match to a bot. */
   private botTakeover(room: Room, seat: Seat): void {
-    const p = pickPersona(room.personas());
+    const p = pickPersona(room.personas(), room.faces());
     room.seats[seat] = { kind: 'bot', persona: p, level: room.level };
     room.match?.replaceSeat(seat, botSetup(p, room.level));
   }

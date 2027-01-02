@@ -158,6 +158,15 @@ describe('fixed text', () => {
   });
 });
 
+test('only words are translated, never the names styles and code go by', async () => {
+  const bad: string[] = [];
+  const src = `${import.meta.dir}/../src`;
+  for await (const f of new Bun.Glob('**/*.tsx').scan(src)) {
+    for (const [hit] of (await Bun.file(`${src}/${f}`).text()).matchAll(/\b(?:class|id|key|type|name|for)=\{tr?\(.*/g)) bad.push(`${f}: ${hit}`);
+  }
+  expect(bad).toEqual([]);
+});
+
 test('the heading font has every character that headings and buttons use', async () => {
   const has = new Set(await Bun.file(`${import.meta.dir}/../../../assets/fonts/noto-serif-sc-700.txt`).text());
   // if this fails: bun scripts/assets/fetch-fonts.ts zh

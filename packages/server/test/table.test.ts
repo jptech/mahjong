@@ -1,9 +1,10 @@
 /** What friends do at a table around the game itself: coming and going, mixed house players, neighbours. */
 import { DEAL_MS } from '@mahjong/host';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { DEFAULT_TIMING, UNTIMED } from '@mahjong/protocol';
+import { DEFAULT_TIMING, PROTOCOL_VERSION, UNTIMED } from '@mahjong/protocol';
 import { isPersistedRoom, MemoryStore, networkOf, type PersistedRoom } from '../src/index.ts';
 import { requestNetwork } from '../src/server.ts';
+import { pickPersona } from '../src/util.ts';
 import { disposeAll, GRACE, play, RIICHI_EAST, room, setup, TestConn } from './helpers.ts';
 
 afterEach(disposeAll);
@@ -12,6 +13,22 @@ const SLOW = { botTurn: [1000, 1000], botClaim: [500, 500], botSetup: [500, 500]
 const slow = () => ({ ...SLOW, botTurn: [...SLOW.botTurn], botClaim: [...SLOW.botClaim], botSetup: [...SLOW.botSetup] }) as { botTurn: [number, number]; botClaim: [number, number]; botSetup: [number, number]; autoplay: number; botContinue: number };
 
 describe('house players', () => {
+  test('do not look like the people at the table while there is someone else to ask', () => {
+    const everyone = Array.from({ length: 8 }, (_, i) => i).reduce<string[]>((used) => [...used, pickPersona(used)], []);
+    expect(new Set(everyone).size).toBe(8);
+    expect(pickPersona([], ['crane', 'fox'])).toBe('tiger');
+    expect(pickPersona(['tiger'], ['crane', 'fox'])).toBe('tortoise');
+    // better a second crane than nobody
+    expect(pickPersona(everyone.filter((id) => id !== 'crane'), ['crane'])).toBe('crane');
+
+    const env = setup();
+    const host = new TestConn(env.lobby, env.clock);
+    host.send({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Hostess', avatar: 'fox' });
+    host.send({ t: 'createRoom', config: RIICHI_EAST, timing: UNTIMED });
+    host.send({ t: 'start' });
+    expect(host.room!.seats.map((s) => s.persona)).toEqual([undefined, 'crane', 'tiger', 'tortoise']);
+  });
+
   test('each plays at a level of its own, through the match, a save and a new portrait', () => {
     const store = new MemoryStore();
     const env = setup({ store });

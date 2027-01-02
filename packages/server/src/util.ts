@@ -113,10 +113,11 @@ export function isPersona(id: string): boolean {
   return Object.hasOwn(PERSONA_BY_ID, id);
 }
 
-/** First persona not already in use (falls back to the first persona). */
-export function pickPersona(used: Iterable<string>): string {
-  const taken = new Set(used);
-  return (PERSONAS.find((p) => !taken.has(p.id)) ?? PERSONAS[0]!).id;
+/** Someone who is not at the table yet and, if possible, does not look like one of the people there: `faces` are their portraits. */
+export function pickPersona(used: Iterable<string>, faces: Iterable<string> = []): string {
+  const taken = new Set(used), alike = new Set(faces);
+  const free = PERSONAS.filter((p) => !taken.has(p.id));
+  return (free.find((p) => !alike.has(p.id)) ?? free[0] ?? PERSONAS[0]!).id;
 }
 
 /** A scheduler whose callbacks can never throw into the event loop. */

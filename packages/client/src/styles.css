@@ -1081,6 +1081,7 @@ details.more {
 }
 .thinking {
   display: inline-flex;
+  flex: none;
   gap: 3px;
   align-items: center;
 }
@@ -2581,7 +2582,7 @@ p.faint { margin: 0; }
 .lobby .path { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 
 /* three bars, as on a phone */
-.signal { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; color: #7fe0b4; vertical-align: -1px; }
+.signal { display: inline-flex; flex: none; align-items: flex-end; gap: 2px; height: 11px; color: #7fe0b4; vertical-align: -1px; }
 .signal i { width: 3px; height: 4px; border-radius: 1px; background: currentColor; }
 .signal i:nth-child(2) { height: 7px; }
 .signal i:nth-child(3) { height: 11px; }
@@ -3805,10 +3806,8 @@ body[data-coach-point='plates'] .plate {
     display: none;
   }
   .plate .who {
-    display: block;
+    gap: 0.3rem;
     font-size: var(--t-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .plate .score {
     font-size: var(--t-md);

@@ -76,7 +76,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
               <div class="who">
                 <span>{prefix > 0 && <span class="honorific">{name.slice(0, prefix)}</span>}{name.slice(prefix)}</span>
                 {thinking ? (
-                  <span class={t('thinking')} aria-label={t('thinking')}>
+                  <span class="thinking" role="img" aria-label={t('thinking')}>
                     <i />
                     <i />
                     <i />
