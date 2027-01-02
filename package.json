@@ -12,6 +12,7 @@
     "build": "bun scripts/build.ts",
     "test": "bun test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:quick": "bun test packages/client/test/tables.test.ts packages/client/test/pairing.test.ts packages/engine/test/riichi-flow.test.ts",
     "sim": "bun scripts/simulate.ts",
     "levels": "bun scripts/levels.ts",
     "perf": "bun scripts/perf.ts",

@@ -10,13 +10,15 @@ A push to `main` runs two workflows:
 
 | Workflow | What it does | If it fails |
 | --- | --- | --- |
-| [pages.yml](../.github/workflows/pages.yml) | typecheck, tests, `bun run build`, then publishes `dist/` | nothing is published, and the old version stays up. GitHub's machine is about four times slower than a laptop, so a test that takes more than 5 s here needs a limit of its own |
-| [friends.yml](../.github/workflows/friends.yml) | plays tables with friends in real browsers (`bun run e2e --soft`) | the site is published all the same. Pictures of the failure are attached to the run |
+| [pages.yml](../.github/workflows/pages.yml) | typecheck, `bun run test:quick` (a match and a rematch over a server, in a second), `bun run build`, then publishes `dist/`. About a minute | nothing is published, and the old version stays up |
+| [checks.yml](../.github/workflows/checks.yml) | every test, and tables with friends in real browsers (`bun run e2e --soft`). A few minutes, also on pull requests | the site is published all the same. Look at the run, which has pictures of a failed table |
+
+Keep the deployment light: a new test belongs in the checks. They run on a machine about four times slower than a laptop, with 30 s for each test that sets no limit of its own.
 
 After a deployment:
 
 1. Open <https://jptech.github.io/mahjong/>. Browsers may keep the old page for ten minutes, so reload.
-2. Open a table, and join it from another browser. `bun run e2e --public` tries the public services from your computer.
+2. Run `bun run e2e --live`. Three browsers on your computer meet on the published page, through the real public services, and play.
 
 **Updates and open pages.** Everyone at a table needs the same `PROTOCOL_VERSION` (`packages/protocol`). Raise it when a message changes. Players with an older page are then asked to reload, and a host who reloads gets the table back, unless the update changed how matches replay (rule 5 in [AGENTS.md](../AGENTS.md)).
 

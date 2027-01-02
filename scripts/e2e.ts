@@ -4,7 +4,7 @@
  * Plays the static build under /mahjong/, as GitHub Pages serves it, in headless Chrome with real
  * WebRTC. The public services are stand-ins on this machine (packages/client/test/services.ts), so
  * nothing leaves it. One scene plays on the Bun server instead. `bun run e2e --public` uses the real
- * services, to see whether they still answer. `--shots <dir>` keeps pictures, `--only <words>` plays
+ * services, to see whether they still answer, and `--live` does so on the published page. `--shots <dir>` keeps pictures, `--only <words>` plays
  * the scenes named so. `--soft` is for a computer without graphics, such as a CI runner: the
  * processor draws, and the scenes take turns. Fails on any error or warning in a console.
  */
@@ -16,7 +16,9 @@ import { broker, stun, tracker } from '../packages/client/test/services.ts';
 import { withChrome, type Browser, type Page, type PageOptions } from './chrome.ts';
 
 const root = resolve(import.meta.dir, '..');
-const PUBLIC = process.argv.includes('--public');
+/** The page everyone else plays on, after a deployment. */
+const LIVE = process.argv.includes('--live');
+const PUBLIC = LIVE || process.argv.includes('--public');
 const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : undefined;
 const SOFT = process.argv.includes('--soft');
 /** Only the scenes with this in their name. */
@@ -33,7 +35,7 @@ const site = Bun.serve({
     return path.startsWith('/mahjong/') && !path.includes('..') && (await file.exists()) ? new Response(file) : new Response('not found', { status: 404 });
   },
 });
-const SITE = `http://localhost:${site.port}/mahjong/`;
+const SITE = LIVE ? 'https://jptech.github.io/mahjong/' : `http://localhost:${site.port}/mahjong/`;
 const [mqtt, far, torrent] = [broker(), broker(), tracker()];
 /** Two networks, so that the scenes do not find each other's tables. */
 const addresses = [await stun('203.0.113.7'), await stun('198.51.100.9')];

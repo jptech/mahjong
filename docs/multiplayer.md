@@ -149,7 +149,7 @@ The wire protocol is documented at the top of `packages/server/src/rooms.ts` and
 | Lobby, seats, levels, latency, persistence, WebSockets | `packages/server/test/` |
 | Real browsers, real WebRTC: direct, tracker only, by hand, relay with the delay of another continent, reloads of guest and host, second tabs, links opened at a table, a match and a rematch, the Bun server restarting mid-game | `bun run e2e` (half a minute, needs Chrome) |
 | The same on a machine without graphics, such as a CI runner | `bun run e2e --soft` (about two minutes, one scene at a time) |
-| The real public services | `bun run e2e --public` |
+| The real public services | `bun run e2e --public`, or `--live` on the published page |
 
 `--shots <dir>` keeps pictures and `--only <words>` plays the scenes with that in their name. In the page, `globalThis.__mjNet = { brokers, trackers, ice, relayOnly }`, set before it loads, replaces the services, and `?debug` exposes `__mj.online`.
 

@@ -157,6 +157,6 @@ Rules were checked against these references. Where traditions disagree, the rule
 
 ## Deployment and license
 
-The [Pages workflow](.github/workflows/pages.yml) builds the static client on pushes to `main`. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys. [Putting the game online](docs/deployment.md) has the details, and how to run a server of your own.
+The [Pages workflow](.github/workflows/pages.yml) builds and publishes the static client on pushes to `main`. The full tests run [apart from it](.github/workflows/checks.yml) and never hold it up. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys. [Putting the game online](docs/deployment.md) has the details, and how to run a server of your own.
 
 Mahjong is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The fonts and derived glyphs use the SIL Open Font License ([Kaisei Decol](assets/fonts/KaiseiDecol-OFL.txt), [Alegreya Sans](assets/fonts/AlegreyaSans-OFL.txt), [Noto Serif SC](assets/fonts/NotoSerifSC-OFL.txt)). The static build includes these notices in `licenses.txt`.
