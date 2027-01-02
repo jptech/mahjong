@@ -150,4 +150,6 @@ The wire protocol is documented at the top of `packages/server/src/rooms.ts` and
 
 `--shots <dir>` keeps pictures and `--only <words>` plays the scenes with that in their name. In the page, `globalThis.__mjNet = { brokers, trackers, ice, relayOnly }`, set before it loads, replaces the services, and `?debug` exposes `__mj.online`.
 
-What no test here covers: real home routers, mobile networks, Safari and Firefox, and devices in different countries. Try those by hand before relying on a particular combination.
+The automated checks run in Chrome. On 2 January 2027 the engines of Safari (Playwright's WebKit) and Firefox hosted and joined each other's tables and Chrome's by hand, directly and through the relay, with reloads on both sides.
+
+What nobody has tried: real home routers, mobile networks, Safari on an iPhone, and devices in different countries. Try those before relying on a particular combination.
