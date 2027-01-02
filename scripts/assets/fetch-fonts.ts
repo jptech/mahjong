@@ -5,7 +5,7 @@
  */
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 export const TILE_CJK = '一二三四五六七八九萬東南西北中發白梅蘭菊竹春夏秋冬';
-export const UI_CJK = '學麻將雀局本場立直碰吃槓和胡自摸缺換花季荘親流満貫跳倍役数点番風圈门門清筒索紅財板赤香港古典川血战到底上海将台灣十張廣推倒庸國三人標美式抜きドラ';
+export const UI_CJK = '學麻將雀局本場立直碰吃槓和胡自摸缺換花季荘親流満貫跳倍役数点番風圈门門清筒索紅財板赤香港古典川血战到底上海将台灣十張廣推倒庸國三人標美式抜きドラ杭州武漢卡五星神爆頭飄開七對豪華屁一色全求硬口中賴子襄陽明亮搶撈四歸';
 const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('') + '’‘“”–—…·×±°½¼¾→←↑↓';
 
 async function css(family: string, text?: string): Promise<string> {

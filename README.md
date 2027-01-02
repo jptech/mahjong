@@ -1,6 +1,6 @@
 # Mahjong
 
-[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Eleven rulesets share one engine, and every one comes in matches from a single round to a marathon.
+[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Fourteen rulesets share one engine, and every one comes in matches from a single round to a marathon.
 
 | Ruleset | What makes it different |
 | --- | --- |
@@ -13,10 +13,12 @@
 | **Zung Jung** 中庸麻雀 | Alan Kwan’s additive scoring system. East rotates after every hand. Who pays for a high-scoring hand can depend on an earlier discard. |
 | **Chinese Classical** 中國古典麻將 | Count points and doubles on all four hands. The other players pay the winner and settle differences among themselves. Payments involving East double. |
 | **Three-player Riichi** 三人麻雀 | Sanma. Play with two opponents, no Chi and no 2–8 Characters. Keep North or extract it for a bonus and a replacement draw. |
+| **Hangzhou** 杭州麻將 | White Dragons are wild, and every win is self-drawn. Any hand wins a point, so the game is in holding a wild tile back until any tile at all would finish the hand, for double. The dealer pays and collects at least double. |
+| **Wuhan** 武漢麻將 | A tile is turned over each hand and the next one up is wild. Red Dragons and wild tiles can be laid down alone as kongs. You must call before you can win, and everybody’s calls and kongs double what is paid. |
 | **Mahjong Competition Rules** 國標麻將 | Combine 81 fan patterns including knitted hands. Reach eight fan before flowers. Matches of sixteen hands or more award 4/2/1/0 table points, with ties shared. |
 | **American Mahjong** 美式麻將 | Play the Charleston, trade jokers and match a 14-tile hand on the original 26-line Garden card. Open the card during play to see patterns and a rack suggestion. |
 
-The Garden card is independent of annual league cards. Sanma uses tsumo loss with two opponents paying their regular shares. Competition Rules keep the physical seats fixed while winds rotate and omit tournament clock penalties. See [the ruleset notes](docs/rulesets.md) for the scoring conventions and references, and [the audit](docs/audit-eleven-rulesets.md) for what was tested.
+The Garden card is independent of annual league cards. Sanma uses tsumo loss with two opponents paying their regular shares. Competition Rules keep the physical seats fixed while winds rotate and omit tournament clock penalties. See [the ruleset notes](docs/rulesets.md) for the scoring conventions and references, and [the audit of the first eleven](docs/audit-eleven-rulesets.md) for what was tested. The Hangzhou, Wuhan and Kawuxing games each play one house version of rules that vary from table to table, and the rule book states every choice.
 
 Open the rule book from setup to check the table’s conventions and worked scoring examples. The tests score the diagrams with the same engine that runs the table. Regional rules vary, and the presets, including Tournament, describe the choices this game implements.
 
@@ -27,7 +29,7 @@ Setup asks two things apart: which rules to play, and how long and for how many 
 | Rulesets | Matches (the usual one in bold) |
 | --- | --- |
 | Hong Kong, Shanghai, Taiwanese, Zung Jung, Chinese Classical | Quick (one wind round), Half (two), **Standard (four)**, Marathon (eight), High stakes, Knockout |
-| Sichuan, Guangdong | Quick (4 hands), **Standard (8)**, Long (16), Marathon (32), High stakes, Knockout |
+| Sichuan, Guangdong, Hangzhou, Wuhan, Kawuxing | Quick (4 hands), **Standard (8)**, Long (16), Marathon (32), High stakes, Knockout |
 | American | One hand, **Standard (4 hands)**, Long (16), Marathon (32), High stakes, Knockout |
 | Riichi | Quick (East only), **Standard (hanchan)**, Long (four winds), Big stacks (100,000 points), Knockout, Tournament |
 | Three-player Riichi | Quick, **Standard**, Long, Big stacks, Knockout |
@@ -38,7 +40,7 @@ Setup asks two things apart: which rules to play, and how long and for how many 
 
 ## Learning to play
 
-- **Learn to play** offers 24 short hands in three parts. *The basics* covers tiles, turns, calls and winning. *Play well* teaches judgement: which tile to throw, which waits are worth having, when to call and when to play safe. You make the decisions, and the coach explains what each answer leads to and lets you try again. It ends with a hand you play entirely by yourself. Then there is at least one lesson for every ruleset, from reading a riichi to making a fifth set in Taiwan. The other players follow a script and finished lessons are ticked off.
+- **Learn to play** offers 27 short hands in three parts. *The basics* covers tiles, turns, calls and winning. *Play well* teaches judgement: which tile to throw, which waits are worth having, when to call and when to play safe. You make the decisions, and the coach explains what each answer leads to and lets you try again. It ends with a hand you play entirely by yourself. Then there is at least one lesson for every ruleset, from reading a riichi to making a fifth set in Taiwan. The other players follow a script and finished lessons are ticked off.
 - **Drills** are endless short exercises: find every tile that completes a hand, or choose the best discard. Each has three steps of difficulty, shows the reason straight after your answer, and remembers your best streak.
 - **Coached game**. A normal game against the house, where the coach suggests a move at every decision and explains why. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on in Settings, from the in-game menu, or with *Coached game* on the Learn screen.
 - **Tile names and hints** appear when you hover. On a touch screen, hold a tile in your hand to inspect it, slide across the rack to compare discards and lift to finish. Tap a tile to play it. Turn on *Confirm discards* in Settings to require a second tap. You can also tap tiles on the table, result sheet or rule book to see their names.
@@ -91,7 +93,7 @@ Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGE
 
 ```
 packages/
-  engine/    rules: tiles, hand analysis, the deterministic game loop, eleven variant plugins
+  engine/    rules: tiles, hand analysis, the deterministic game loop, fourteen variant plugins
   ai/        the house players: eight personas at three difficulty levels over a shared shanten / efficiency / defence core
   protocol/  wire messages and validators shared by client and server
   host/      MatchHost: engine + bots + timers + autoplay; transport-agnostic, runs in browser and server
@@ -129,6 +131,8 @@ Rules were checked against these references. Where traditions disagree, the rule
 - [Shanghai table rules, Pook](https://www.pook.com/games/shmaj.html)
 - [Taiwanese scoring variations](https://mahjong.wikidot.com/rules%3Ataiwanese-scoring)
 - [Guangdong Push Down, Mahjong Pros](https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong)
+- [Hangzhou mahjong, hi8](https://hi8.com/g/hangzhoumajiang) and [Hangzhou scoring, Sohu](https://www.sohu.com/a/775637743_121894852) (Chinese)
+- [Wuhan mahjong, Xiaomi game guides](https://game.xiaomi.com/viewpoint/1347096638_1617088150362_13) and [Wuhan scoring, Tongcheng](https://m.tcy365.com/news/d30713.html) (Chinese)
 - [Zung Jung v3.3, Alan Kwan](https://www.zj-mahjong.info/zj33_rules_eng.html)
 - [Chinese Classical, Four Winds](https://www.4windsmj.com/kb/rules/chinese_classical/rules05.htm)
 - [Hong Kong mahjong scoring rules](https://en.wikipedia.org/wiki/Hong_Kong_mahjong_scoring_rules)

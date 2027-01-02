@@ -275,7 +275,7 @@ describe('defaults', () => {
     mcr: ['dc6fe0d49497', '5a23d3e68b28'],
     american: ['89d2340d679d', 'a6d23bb8fee3'],
     hangzhou: ['c884ee063eee', '0b20e46e285a'],
-    wuhan: ['d22d67b3d6cf', '44903c4ba8f3'],
+    wuhan: ['7875e2a748c9', '6ba4581c0900'],
   };
   for (const v of VARIANT_LIST) test(`${v.id}: a match without the new options plays as it always did`, () => {
     const short: Opts = COUNTED.includes(v) ? { hands: v.id === 'american' ? 1 : 4 } : { length: 'east' };

@@ -1,6 +1,6 @@
 # Working on this repo
 
-Browser mahjong has eleven rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
+Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, Kawuxing, Hangzhou, Wuhan, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
 
 | Changing | Read first |
 | --- | --- |
@@ -46,6 +46,7 @@ packages/engine    rules only, no I/O
   core/outlook.ts    waitOutlook / previewWin: which waits could really win, by the variant's scorer
   core/stack.ts      stackWall: prepared walls for lessons and tests
   core/card.ts       Charleston phases and joker exchanges
+  core/wild.ts       wild tiles: which kind, and the hand forms that go with it
   core/last-copy.ts  public evidence for Last Tile
   core/deal.ts       shared deal order for the engine, prepared walls and animation
   core/variant.ts    the Variant interface every ruleset implements
@@ -120,12 +121,13 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.
 - Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), 136–143 are flowers and seasons, and 144–151 are jokers (kind 42, notation `1j`). Conventional hand analysis uses 34 kinds. Card analysis treats all flowers and seasons as kind 34 and keeps jokers separate.
 - Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma uses three seats and an 18-tile reserve. Extracted Norths sit in `flowers`.
+- With a wild tile (`view.wild`, Hangzhou and Wuhan), analyse hands with `formsOf(view)`, never `rules.forms`. Wild tiles sort to the left end of `view.hand`. In Wuhan the `kita` action lays a Red Dragon or wild tile down as a kong, and it stays in `flowers`.
 - American `exchange` includes passes, votes and offers. Use `options.charleston` and the supplied count. Card wins and exposures must match a Garden card line.
 - Competition Rules conceal all four tiles of another player’s concealed kong until settlement. The UI must not assume every meld has visible tile ids.
 - Stakes are applied once, in `Game.pay`. Variants, bots and `hand.transfers` work in single stakes; what a `HandResult` says was paid is at the table's stakes. Text that quotes points from a score must multiply by `stakesOf(view)`.
 - `hand.roundWind` is always 0–3. In a match that goes around the winds again, `hand.lap` counts the laps.
 - Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
-- Shanghai rules vary from table to table. This game plays one documented house ruleset (README, rule book).
+- Shanghai, Hangzhou, Wuhan and Kawuxing rules vary from table to table. This game plays one documented house version of each (README, rule book).
 - The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`.
 
 ## Art

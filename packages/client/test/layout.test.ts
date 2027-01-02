@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
 import { decide, persona } from '@mahjong/ai';
 import { Game, kindOf, projectView, Rng, VARIANT_LIST, defaultsOf, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
-import { layout, STICK_Z, TH, TW, type Placement } from '../src/scene/layout.ts';
+import { layout, STICK_Z, TH, TW, wallGeometry, wallSlot, type Placement } from '../src/scene/layout.ts';
 
 /** Play the first hands of some bot games and hand the views of finished hands, from every seat, to `check`. */
 function watch(variant: VariantId, games: number, check: (view: PlayerView, tiles: Placement[]) => void): void {
@@ -85,6 +85,21 @@ describe('the table at the end of a hand', () => {
       if (variant === 'riichi' || variant === 'sichuan') expect(draws).toBeGreaterThan(0);
       if (variant === 'sichuan') expect(playingOn).toBeGreaterThan(0);
     });
+  }
+});
+
+test('the stacks of a wall never run into each other, wherever it is broken', () => {
+  for (const size of [108, 136, 144, 152]) {
+    for (let a = 1; a <= 6; a++) for (let b = a; b <= 6; b++) {
+      const g = wallGeometry(size, 0, [a, b]);
+      const sides = new Map<number, number[]>();
+      for (let pos = 0; pos < size; pos += 2) {
+        const { seat, local } = wallSlot(g, pos);
+        sides.set(seat, [...(sides.get(seat) ?? []), local.x]);
+      }
+      const width = TW * (size === 152 ? 0.94 : 1);
+      for (const xs of sides.values()) xs.sort((p, q) => p - q).forEach((x, i) => i && expect(x - xs[i - 1]!).toBeGreaterThan(width));
+    }
   }
 });
 

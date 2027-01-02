@@ -169,8 +169,8 @@ export function wallSlot(g: WallGeometry, ringPos: number): { seat: Seat; local:
   const scale = wallScale(g);
   const x = ((n - 1) / 2 - idx) * (TW + 0.012) * scale;
   const y = layer === 0 ? TD * 1.5 + 0.004 : TD * 0.5;
-  // a little gap at the break so the dead wall reads as separate
-  const breakGap = ringPos >= g.stacks * 2 - 14 && seat === g.owner && idx < g.breakAt ? 0.18 : 0;
+  // a little gap at the break, so the end of the wall reads as separate from the start
+  const breakGap = seat === g.owner && idx < g.breakAt ? 0.18 : 0;
   return { seat, local: new Vector3(x + breakGap, y * scale, WALL_Z) };
 }
 

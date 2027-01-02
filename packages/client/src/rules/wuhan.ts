@@ -10,7 +10,7 @@ export const WUHAN: VariantGuide = {
     'You must chow, pung or make an exposed kong before you can win.',
     'An ordinary hand needs a pair of 2s, 5s or 8s, and can hold one wild tile at most.',
     'You can’t win with a Red Dragon [7z] in your hand. Lay it down as a kong.',
-    'Start at 1,000 points and play eight hands by default. The winner deals next. On a draw the dealer stays.',
+    'Start at 2,000 points and play eight hands by default. The winner deals next. On a draw the dealer stays.',
   ],
   sections: [
     { id: 'wild', title: 'Which tile is wild?', body: [

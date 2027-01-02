@@ -3848,8 +3848,8 @@ body[data-still] *::after {
 .stands-in { position: relative; display: inline-flex; }
 .stands-in .tile + .tile {
   position: absolute;
-  top: -5px;
-  right: -4px;
+  top: -6px;
+  right: -2px;
   outline: 1.5px solid var(--brass-hi);
 }
 .wild-card .tiles { align-items: center; gap: 0.35rem; }

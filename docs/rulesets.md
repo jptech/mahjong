@@ -1,6 +1,6 @@
 # Rulesets, scoring and the bots
 
-Eleven rulesets share one game loop. Each is a `Variant` object in `packages/engine/src/variants/<id>.ts`, registered in `variants/index.ts`. Read [architecture.md](architecture.md) first for how the loop, views and host fit together.
+Fourteen rulesets share one game loop. Each is a `Variant` object in `packages/engine/src/variants/<id>.ts`, registered in `variants/index.ts`. Read [architecture.md](architecture.md) first for how the loop, views and host fit together.
 
 | Id | File | Unit | Notes |
 | --- | --- | --- | --- |
@@ -13,6 +13,8 @@ Eleven rulesets share one game loop. Each is a `Variant` object in `packages/eng
 | `shanghai` | `shanghai.ts` | flowers and fan → points | One documented house ruleset. By default a win needs a flush, all pungs or seven pairs. Flowers add points, and a fence caps every win. |
 | `taiwan` | `taiwan.ts` | tai | Sixteen tiles, five sets and a pair, dealer bonuses, flowers and seasons. |
 | `guangdong` | `guangdong.ts` | points | Suits only. No chows or ordinary discard wins. Kongs pay immediately, and robbing an added kong is optional. |
+| `hangzhou` | `hangzhou.ts` | points | White Dragon is always wild. Self-draw only, doubles for an any-tile wait, and payments to and from the dealer multiplied. |
+| `wuhan` | `wuhan.ts` | points and doubles | A tile turned over each hand sets the wild one. One-tile kongs, a 2-5-8 pair, big wins, and doubles that count for the payer as well as the winner. |
 | `zungjung` | `zungjung.ts` | points | Additive patterns, optional five-point minimum, discard responsibility, dealer rotates every hand. |
 | `classical` | `classical.ts` | points and doubles | Everyone scores, the non-winners settle differences, and payments involving East double. |
 
@@ -26,6 +28,21 @@ The Sanma table uses the [Tenhou three-player rules](https://tenhou.net/man/) fo
 - `wallTiles(rules)` and `isValidWall` account for `excludedKinds`. Sanma removes kinds 1–7. The 18-tile reserve contains eight replacements and five pairs of indicators. The first indicator is at index 98. `doraFromIndicator(kind, rules.kita)` cycles 1 and 9 Characters.
 - `TurnOptions.kita` lists legal North IDs. The engine offers opponents a Ron window on a declaration before canceling Ippatsu and giving the replacement. A claimed North is marked `robbedKita` and gives no Robbing a Kan yaku. Extracted tiles occupy the public bonus row (`flowers`), outside the sets. They count for visible copies, Kita and dora. A replacement win earns Rinshan.
 - `scoreHand({ variant: 'sanma', hand: '123456p34578s99m', win: '9s', tsumo: true, rinshan: true, kita: '4z', dora: '3z' })` scores the coached example. `packages/engine/test/sanma.test.ts` covers all eight replacements, simultaneous claims, round rotation, points and exact replay.
+
+## Wild tiles: Hangzhou and Wuhan
+
+`CoreRules.wild` names the kind that stands in for any tile of a concealed hand, or says `'flipped'` when one is turned over each hand. `core/wild.ts` has the order (9 → 1, North → East, White → Green, Red → Green) and the forms. The kind in play is `hand.wild` in the engine and `view.wild` in a view, with `indicator` when a tile was turned over.
+
+- **Hand forms need the wild kind.** In anything that analyses a hand, use `formsOf(view)` or `handForms(rules, wild, melds)`, not `rules.forms`: they add the wild kind, leave out the patterns that the calls made so far rule out (`loose`), and mark Red Dragons as tiles that fit nowhere where they are kongs (`idle`). `hand/agari.ts` and `hand/shanten.ts` take it from there.
+- **Calls use natural tiles only.** A discarded wild tile can't be claimed. With `wildStopsCalls` (Hangzhou), nobody else may call anything until whoever threw a wild tile has thrown again.
+- **One-tile kongs** (`soloKongs`, Wuhan) reuse Sanma's `kita` action, `TurnOptions.kita` and the public `flowers` row, but nobody can rob them. Such a tile can't be discarded.
+- **Which tile a wild one stands for** is in the reading: `HandGroup.wild` lists the places, and the result sheet, the table and the coach all show it. `WinRecord.wild` is the kind that was wild. Readings multiply quickly with several wild tiles, so `decomposeWild` prunes and stops at a limit, and a scorer whose score doesn't depend on the split asks for one reading (`bestReading`'s last argument).
+- **A wait on any tile** pays in Hangzhou, so a win can be worth turning down. A bot plan with `anyTile` measures the distance to that wait, and `holdOut` in `bot.ts` compares it with the win on offer. It is the one case where a bot, or the coach, doesn't take a win.
+- **Hangzhou** doubles for the any-tile wait (爆頭), each wild tile floated (財飄), a win after a kong, Seven Pairs, a hand without a wild tile, and each four of a kind in Seven Pairs. The dealer's multiplier climbs 2, 4, 8 with repeat deals, or stays at 8.
+- **Wuhan** pays `base × 2^doubles`, with the winner's and the payer's own doubles counted together (`share`). One player pays 300 at most, or 400 if all three reach the limit. An ordinary win holds one wild tile at most and needs a pair of 2s, 5s or 8s. A big win needs neither. The starting stack is 2,000 because payments swing so widely: at 1,000, three bot matches in four left somebody below zero.
+- `scoreHand({ variant: 'hangzhou', hand: '123456m789p123s5z', win: '9s', tsumo: true })` is an any-tile wait. In Wuhan say which tile is wild, and lay kongs down with `solo`: `{ variant: 'wuhan', wild: '5p', solo: '7z', … }`. `packages/engine/test/scoring-wild.test.ts` has the cases, and `wild-hand.test.ts` checks the analysis against brute force.
+
+The rules of both games vary between districts and apps. The sources are in the README, and the guides state the version played here.
 
 ## American Mahjong
 
@@ -47,7 +64,7 @@ The winning hand needs eight fan before flowers. Everyone pays eight base points
 
 - **Identity:** `id`, `name`, `native` (e.g. 立直麻雀), `tagline`, `description`, `pointsLabel`.
 - **Options:** `optionDefs` (bool or select, each with a default), `presets` (named rules) and `formats` (named matches: how long and for how much). Options with `group: 'match'` belong to the match, the rest to the rules. `matchHands(opts)` says how many hands that makes, exactly or at least. See [Match formats](#match-formats-variantsmatchts).
-- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, starting points, `stakes`, `bust`.
+- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, `wild`, `soloKongs`, starting points, `stakes`, `bust`.
 - **`evaluate(state, ctx)`:** score a complete hand. `ctx` is a `WinContext`: concealed tiles including the winning tile, melds, flowers, winds, and every situational flag (riichi, ippatsu, rinshan, chankan, haitei, …). Returns `null` if the tiles are not a complete hand, otherwise a `WinEvaluation`:
   - `valid` (+ `invalidReason`), for example no yaku, under the minimum faan, or holding the missing suit
   - `items: ScoreItem[]` with `key`, English `name`, `native`, `value` and `unit`
@@ -91,7 +108,7 @@ The client's side is `state/match.ts`. It finds the preset and format that a tab
    const e = scoreHand({ variant: 'hk', hand: '123m456p789s1122z', win: '2z', tsumo: true, seatWind: 0 })!;
    expect(e.items.map((i) => i.key)).toContain('self_drawn'); // 3 faan: no flowers, self-drawn, concealed
    ```
-   `HandSpec` (`testing.ts`) covers melds (`'pon:555z'`, `'chi:234m'`, `'ankan:1111p'`), flowers, dora, ura, the riichi flags and `missingSuit`. Use `openingDiscard: true` for Earthly Hand on East’s first uninterrupted discard in Hong Kong, Chinese Classical and Zung Jung. This also sets `renhou`, which covers any uninterrupted discard before the winner’s first draw. Robbing a North extraction in Sanma qualifies for neither.
+   `HandSpec` (`testing.ts`) covers melds (`'pon:555z'`, `'chi:234m'`, `'ankan:1111p'`), flowers, dora, ura, the riichi flags, `missingSuit` and the wild tile (see [Wild tiles](#wild-tiles-hangzhou-and-wuhan)). Use `openingDiscard: true` for Earthly Hand on East’s first uninterrupted discard in Hong Kong, Chinese Classical and Zung Jung. This also sets `renhou`, which covers any uninterrupted discard before the winner’s first draw. Robbing a North extraction in Sanma qualifies for neither.
 
 ### Change game flow
 
@@ -109,7 +126,10 @@ Touch points, in order:
 3. the bots' plan list in `packages/ai/src/bot.ts` (the `switch (view.variant)` in plan enumeration)
 4. a guide in `rules/content.ts`
 5. a lesson track in `tutorial/lessons.ts` and `TRACKS`
-6. scoring tests, and the simulation
+6. tiles that stand for the ruleset in `ui/ruleArt.ts` and `ui/Learn.tsx`, and its row of discards in `POND_SHAPE` (`scene/layout.ts`)
+7. payment wording in `rules/scoring.ts`, if the general text doesn't fit
+8. scoring tests, the digests in `match.test.ts`, and the simulation
+9. new CJK for headings in `UI_CJK`, and the lists in the README and here
 
 The Setup and Online screens list `VARIANT_LIST` automatically.
 
@@ -138,10 +158,10 @@ In Riichi and Sanma, `view.fourKansAbort` signals a pending restart when several
 - **Final discard.** The bot preserves Nagashi Mangan and draw readiness, then compares danger against all active opponents, even those with closed hands. Guangdong sets `CoreRules.noDiscardWins` because only an added kong can be robbed. American players can safely discard a joker.
 - **Calls** must bring the hand closer or turn it toward a better plan. The simulation uses actual tile IDs, scores the resulting waits and respects the engine's `kuikaeForbidden` restrictions. A call that leaves the same hand no nearer is passed (a kong excepted). In Sanma, the bot checks for a yakuman wait such as Little Four Winds before extracting a lone North.
 - **Defence:** `danger.ts` assesses threats (riichi, three open sets, two or more open sets in one suit from a player who is not discarding that suit) and rates tiles with genbutsu, suji and kabe logic. Open sets count half in a player's first six discards. A discarded tile is proof of safety only where the rules forbid winning on your own discard (`rules.furiten === 'full'`). `foldWeight` weighs pushing against folding. It is the main dial for how many hands end in a draw: fold too readily and nobody wins.
-- **What a bot may count.** `seenCounts(view)` counts the tiles face up on the table (own hand, ponds, melds, dora indicators, a winner's winning tile) by tile id. Everything else in play is unseen, wherever it is. At suit-only tables the unseen count for each honor is zero. `packages/ai/test/seen.test.ts` checks that the count matches the tiles really hidden from the seat.
+- **What a bot may count.** `seenCounts(view)` counts the tiles face up on the table (own hand, ponds, melds, dora indicators, the tile turned over for the wild one, a winner's winning tile) by tile id. Everything else in play is unseen, wherever it is. At suit-only tables the unseen count for each honor is zero. `packages/ai/test/seen.test.ts` checks that the count matches the tiles really hidden from the seat.
 - **`explain(view, persona, rand)`** is `decide` plus what the decision rested on: the plan the move leads to, the plan before a call, how much safety weighed (`fold`), whether safety decided it (`defensive`), and the threats. The coach builds its sentence from this, so it explains the move actually made. `handProgress(view, tiles)` gives the distance to the nearest hand the ruleset can win with.
 - **Personas:** `personas.ts` defines eight characters with different aggression and style. `persona(id)` falls back to the first.
-- **Levels:** `atLevel(persona, level)` places a character on the skill scale for Easy, Normal or Hard and leaves their temperament alone. `skill` drives every mistake through `lapses`: an error when judging what a discard or a call is worth, calls and riichi that go unnoticed, and threats that register only in part. Mistakes are misjudgements, never random moves, and a win on offer is always taken. At skill 1 nothing is rolled, so the coach (`persona('owl')`) always gives the same advice. `MISREAD_SCALE` in `bot.ts` and the two error sizes in `american.ts` keep a level about equally hard in every ruleset. `SeatSetup.level` carries the level through saves; a seat without one (older saves, a player who is away) plays its best.
+- **Levels:** `atLevel(persona, level)` places a character on the skill scale for Easy, Normal or Hard and leaves their temperament alone. `skill` drives every mistake through `lapses`: an error when judging what a discard or a call is worth, calls and riichi that go unnoticed, and threats that register only in part. Mistakes are misjudgements, never random moves, and a win on offer is taken unless holding out is worth more (Hangzhou). At skill 1 nothing is rolled, so the coach (`persona('owl')`) always gives the same advice. `MISREAD_SCALE` in `bot.ts` and the two error sizes in `american.ts` keep a level about equally hard in every ruleset. `SeatSetup.level` carries the level through saves; a seat without one (older saves, a player who is away) plays its best.
 
 `bun run levels all 96` measures the levels: one full-skill player against a cast at each level. That player should take about half the wins at Easy, a third at Normal and a quarter at Hard (a little more in Sanma). Expect a few points of noise, and more draws at Easy.
 

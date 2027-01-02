@@ -75,7 +75,7 @@ export const wuhan: Variant = {
   description: 'Turn over a tile, and the next one is wild. Call at least once before you win. An ordinary hand needs a pair of 2s, 5s or 8s. Every call and kong doubles what you win, and what you lose.',
   optionDefs: [
     handsLength(8, [4, 8, 16, 32]),
-    startingPoints(1000, [500, 1000, 2000, 5000, 10000]),
+    startingPoints(2000, [1000, 2000, 5000, 10000, 20000]),
     stakes,
     bust,
     {
@@ -88,7 +88,7 @@ export const wuhan: Variant = {
     { id: 'standard', name: 'Standard', description: 'Nobody pays more than 300, or 400 if all three reach the limit.', opts: {} },
     { id: 'gentle', name: 'Lower limit', description: 'The same hands, with payments held to 100.', opts: { cap: 100 } },
   ],
-  formats: handFormats({ high: 10000, knockout: { startingPoints: 2000 } }),
+  formats: handFormats({ high: 20000, knockout: {} }),
   matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
     ...matchRules(o), deadWall: 10, wild: 'flipped', soloKongs: true, furiten: 'temporary',

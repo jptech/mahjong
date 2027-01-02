@@ -1379,6 +1379,8 @@ export const SOURCES: { label: string; url: string }[] = [
   { label: 'Shanghai table rules (Pook)', url: 'https://www.pook.com/games/shmaj.html' },
   { label: 'Taiwanese scoring variations (Mahjong Wiki)', url: 'https://mahjong.wikidot.com/rules%3Ataiwanese-scoring' },
   { label: 'Guangdong Push Down (Mahjong Pros)', url: 'https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong' },
+  { label: 'Hangzhou mahjong (hi8, Chinese)', url: 'https://hi8.com/g/hangzhoumajiang' },
+  { label: 'Wuhan mahjong (Xiaomi game guides, Chinese)', url: 'https://game.xiaomi.com/viewpoint/1347096638_1617088150362_13' },
   { label: 'Zung Jung v3.3 by Alan Kwan', url: 'https://www.zj-mahjong.info/zj33_rules_eng.html' },
   { label: 'American play and the Charleston (Yellow Mountain Imports)', url: 'https://www.ymimports.com/pages/how-to-play-american-mahjong' },
   { label: 'Three-player Riichi (Tenhou, Japanese)', url: 'https://tenhou.net/man/' },
