@@ -319,6 +319,10 @@ export interface CoreRules {
   missingSuit: boolean;
   exchangeThree: boolean;
   startingPoints: number;
+  /** Multiplies every payment between players (absent: 1). Scorers never see it. */
+  stakes?: number;
+  /** The match ends after a hand that leaves anyone below zero. */
+  bust?: boolean;
 }
 
 export type OptionValue = boolean | number | string;
@@ -334,6 +338,8 @@ export interface OptionDef {
   label: string;
   description?: string;
   type: 'bool' | 'select';
+  /** `match`: how long and how much, set by a format. Otherwise a rule of the table, set by a preset. */
+  group?: 'match';
   default: OptionValue;
   choices?: { value: OptionValue; label: string }[];
 }

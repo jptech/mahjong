@@ -11,6 +11,7 @@ import { OnlineClient, rememberedRoom } from '../net/online.ts';
 import { NearbyHost, serverEnabled, type Nearby } from '../net/nearby.ts';
 import { Pairing } from './Pairing.tsx';
 import { GameSession, type SeatDisplay } from '../state/session.ts';
+import { formatOf, matchFacts, presetOf } from '../state/match.ts';
 import { LevelPicker, RulesetEditor, VariantList } from './Setup.tsx';
 import { KEYS } from '../state/storage.ts';
 
@@ -201,6 +202,8 @@ function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: ()
   const [copied, setCopied] = useState(false);
   const [editRules, setEditRules] = useState(false);
   const v = getVariant(room.config.variant);
+  const preset = presetOf(room.config.variant, room.config.opts);
+  const format = formatOf(room.config.variant, room.config.opts);
   const level = LEVELS.find((l) => l.id === room.level);
   const humansReady = room.seats.every((s) => s.kind !== 'human' || s.ready || s.seat === room.hostSeat);
   const link = `${location.origin}${location.pathname}?room=${room.code}`;
@@ -233,6 +236,10 @@ function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: ()
           {room.timing.enabled ? `, ${room.timing.turn}s per turn` : ', untimed'}
         </span>
       </div>
+      <p class="room-match">
+        <b>{v.optionDefs.some((d) => d.group !== 'match') ? `${preset?.name ?? 'Custom'} rules, ` : ''}{format ? `${format.name.toLowerCase()} match` : 'custom match'}</b>
+        {' · '}{matchFacts(room.config.variant, room.config.opts).join(' · ')}
+      </p>
       <div class="lobby-cols">
         <section>
           {!me && room.phase !== 'playing' && (

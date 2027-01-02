@@ -7,10 +7,11 @@
  */
 import type { GameState } from '../core/state.ts';
 import type { CoreRules, HandResult, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
-import type { DrawHand, DrawSettlement, DrawStatus, Variant, WinContext, WinSettlement } from '../core/variant.ts';
+import type { DrawHand, DrawSettlement, DrawStatus, Format, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { countDora } from '../core/game.ts';
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isDragon, isHonor, isRedId, isSimple, isWind, isYaochu, kindOf, type Kind } from '../tiles.ts';
+import { bust, handCap, matchRules, roundHands, roundsOf, startingPoints, windLabel, windLength } from './match.ts';
 import {
   allTiles,
   ceil100,
@@ -30,7 +31,6 @@ import {
 } from './shared.ts';
 
 interface RiichiOpts {
-  length: 'east' | 'south';
   startingPoints: number;
   returnPoints: number;
   uma: string;
@@ -39,7 +39,6 @@ interface RiichiOpts {
   doubleYakuman: boolean;
   kazoe: boolean;
   kiriage: boolean;
-  tobi: boolean;
   agariyame: boolean;
   extension: boolean;
   multiRon: 'double' | 'headBump';
@@ -51,6 +50,13 @@ interface RiichiOpts {
 }
 
 const o = (g: GameState) => g.config.opts as unknown as RiichiOpts;
+
+/**
+ * Points a player needs to finish on, and what final scores are counted from. The usual targets make
+ * no sense for a bigger stack, which plays to its own size: nobody starts past the target, and there
+ * is no oka.
+ */
+const targetOf = (op: RiichiOpts): number => (op.startingPoints > 40000 ? op.startingPoints : op.returnPoints);
 
 const H = 'han';
 const Y = '×';
@@ -440,8 +446,8 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
 
 function advance(game: GameState, result: HandResult): { over: boolean } {
   const op = o(game);
-  const rounds = op.length === 'east' ? 1 : 2;
-  const target = op.returnPoints;
+  const rounds = roundsOf(game.config.opts);
+  const target = targetOf(op);
   const players = game.points.length;
   const wasAllLast = game.roundWind >= rounds - 1 && game.handNumber === players - 1;
   const wasExtension = game.roundWind >= rounds;
@@ -449,8 +455,7 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
   const repeats = result.dealerRepeats;
   const hadWin = result.wins.length > 0;
 
-  if (op.tobi && game.points.some((p) => p < 0)) return { over: true };
-  if (game.handsPlayed + 1 >= 96) return { over: true };
+  if (game.handsPlayed + 1 >= handCap(rounds)) return { over: true };
 
   if (hadWin) game.honba = repeats ? game.honba + 1 : 0;
   else game.honba += 1;
@@ -476,6 +481,7 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
   if (!repeats && (wasAllLast || wasExtension)) {
     if (game.points.some((p) => p >= target)) return { over: true };
     if (!op.extension) return { over: true };
+    // Sudden death adds one wind, and never goes past North.
     if (game.roundWind >= rounds + 1 || game.roundWind >= 4) return { over: true };
   }
   if (wasExtension && game.points.some((p) => p >= target)) return { over: true };
@@ -505,29 +511,29 @@ function standings(game: GameState): Standing[] {
   };
   const bonus = op.uma === 'none' ? 0 : op.uma === '20' ? 20 : 15;
   const uma = ranked.length === 3 ? [bonus, 0, -bonus] : umaTable[op.uma] ?? umaTable['10-20']!;
-  const oka = ((op.returnPoints - op.startingPoints) * ranked.length) / 1000;
+  const target = targetOf(op);
+  const oka = ((target - op.startingPoints) * ranked.length) / 1000;
   return ranked.map((seat, rank) => {
     const pts = game.points[seat]!;
-    const score = Math.round(((pts - op.returnPoints) / 1000 + uma[rank]! + (rank === 0 ? oka : 0)) * 10) / 10;
+    const score = Math.round(((pts - target) / 1000 + uma[rank]! + (rank === 0 ? oka : 0)) * 10) / 10;
     return { seat, rank: rank + 1, points: pts, score };
   });
 }
 
-const WINDS = ['East', 'South', 'West', 'North'];
-
 const optionDefs: OptionDef[] = [
   {
-    key: 'length',
-    label: 'Match length',
-    type: 'select',
+    ...windLength,
     default: 'south',
     choices: [
       { value: 'east', label: 'East round only (tonpuusen)' },
       { value: 'south', label: 'East + South (hanchan)' },
+      { value: 'full', label: 'Four wind rounds' },
+      { value: 'double', label: 'Eight wind rounds' },
     ],
   },
-  { key: 'startingPoints', label: 'Starting points', type: 'select', default: 25000, choices: [{ value: 25000, label: '25,000' }, { value: 30000, label: '30,000' }] },
-  { key: 'returnPoints', label: 'Target / return points', type: 'select', default: 30000, choices: [{ value: 30000, label: '30,000' }, { value: 25000, label: '25,000' }] },
+  startingPoints(25000, [25000, 30000, 50000, 100000]),
+  { ...bust, key: 'tobi', default: true },
+  { key: 'returnPoints', label: 'Target / return points', description: 'With 50,000 points or more to start, the target is the starting stack.', type: 'select', default: 30000, choices: [{ value: 30000, label: '30,000' }, { value: 25000, label: '25,000' }] },
   {
     key: 'uma',
     label: 'Uma',
@@ -546,9 +552,8 @@ const optionDefs: OptionDef[] = [
   { key: 'doubleYakuman', label: 'Double yakuman', description: '13-sided orphans, single-wait four concealed triplets, true nine gates and big four winds count double.', type: 'bool', default: true },
   { key: 'kazoe', label: 'Counted yakuman', description: '13+ han scores as yakuman.', type: 'bool', default: true },
   { key: 'kiriage', label: 'Round up to mangan', description: '4 han 30 fu and 3 han 60 fu pay as mangan.', type: 'bool', default: false },
-  { key: 'tobi', label: 'Bust ends the game', type: 'bool', default: true },
   { key: 'agariyame', label: 'End on a leading dealer', description: 'On the final hand, stop if the dealer wins or finishes ready, leads outright and meets the target.', type: 'bool', default: true },
-  { key: 'extension', label: 'Sudden-death extension', description: 'If nobody reaches the target, play continues into the next wind.', type: 'bool', default: true },
+  { key: 'extension', label: 'Sudden-death extension', description: 'If nobody reaches the target, play continues into the next wind, up to North.', type: 'bool', default: true },
   {
     key: 'multiRon',
     label: 'Multiple ron',
@@ -576,6 +581,15 @@ const optionDefs: OptionDef[] = [
   { key: 'abortiveDraws', label: 'Abortive draws', description: 'Nine terminals, four winds, four riichi, four kans. Triple ron has its own option.', type: 'bool', default: true },
 ];
 
+const RIICHI_FORMATS: Format[] = [
+  { id: 'quick', name: 'Quick', description: 'A single East round, tonpuusen.', opts: { length: 'east' } },
+  { id: 'standard', name: 'Standard', description: 'East and South, the usual hanchan.', opts: {} },
+  { id: 'long', name: 'Long', description: 'All four winds, with a stack big enough to last.', opts: { length: 'full', startingPoints: 50000 } },
+  { id: 'big', name: 'Big stacks', description: 'East and South. Deep enough to push a hand without fear of going broke.', opts: { startingPoints: 100000 } },
+  { id: 'knockout', name: 'Knockout', description: 'Play until somebody goes broke, or for eight wind rounds at most.', opts: { length: 'double' } },
+  { id: 'tournament', name: 'Tournament', description: 'East and South on even terms. A player below zero plays on.', opts: { startingPoints: 30000, tobi: false } },
+];
+
 export const riichi: Variant = {
   id: 'riichi',
   name: 'Riichi',
@@ -586,8 +600,7 @@ export const riichi: Variant = {
   optionDefs,
   pointsLabel: 'pts',
   presets: [
-    { id: 'standard', name: 'Standard (Hanchan)', description: 'East + South, red fives, open tanyao. The online standard.', opts: {} },
-    { id: 'quick', name: 'Quick (East only)', description: 'A single East round — about half the length.', opts: { length: 'east' } },
+    { id: 'standard', name: 'Standard', description: 'Red fives and open tanyao. The online standard.', opts: {} },
     {
       id: 'classic',
       name: 'Classic',
@@ -597,8 +610,9 @@ export const riichi: Variant = {
     {
       id: 'tournament',
       name: 'Tournament',
-      description: '30,000 points each, no red fives. One winner per hand. Play out East and South.',
+      description: 'No red fives and one winner per hand. Plays the tournament format, 30,000 points each.',
       opts: {
+        length: 'south',
         startingPoints: 30000,
         returnPoints: 30000,
         uma: '5-15',
@@ -617,6 +631,8 @@ export const riichi: Variant = {
       },
     },
   ],
+  formats: RIICHI_FORMATS,
+  matchHands: (opts) => roundHands(opts),
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as RiichiOpts;
     return {
@@ -643,7 +659,7 @@ export const riichi: Variant = {
       bloodyBattle: false,
       missingSuit: false,
       exchangeThree: false,
-      startingPoints: Number(op.startingPoints),
+      ...matchRules({ ...opts, bust: !!opts.tobi }),
     };
   },
   evaluate,
@@ -652,7 +668,7 @@ export const riichi: Variant = {
   exhaustiveDraw,
   advance,
   standings,
-  handLabel: (g) => `${WINDS[g.roundWind % 4]} ${g.handNumber + 1}`,
+  handLabel: windLabel,
 };
 
 export { isSimple };

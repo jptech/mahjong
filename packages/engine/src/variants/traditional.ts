@@ -1,20 +1,18 @@
 /** Shared defaults and scoring helpers for four-player tables with wind rounds. */
-import type { CoreRules, OptionDef, ScoreItem, WinEvaluation } from '../core/types.ts';
+import type { CoreRules, ScoreItem, WinEvaluation } from '../core/types.ts';
 import type { Variant, WinContext } from '../core/variant.ts';
 import { countIds, kindOf } from '../tiles.ts';
 import { waitsOf } from '../hand/waits.ts';
-import { simpleStandings, windRoundAdvance } from './hk.ts';
+import { simpleStandings } from './hk.ts';
+import { roundHands, windLabel, windRoundAdvance } from './match.ts';
 import { readings, withGroups, type Reading } from './shared.ts';
 
 export const seats = [0, 1, 2, 3];
-export const length: OptionDef = {
-  key: 'length', type: 'select', label: 'Match length', default: 'full',
-  choices: [{ value: 'east', label: 'East round only' }, { value: 'full', label: 'Four wind rounds' }],
-};
-export const rounds: Pick<Variant, 'advance' | 'standings' | 'handLabel' | 'exhaustiveDraw' | 'pointsLabel'> = {
-  advance: (g, r) => windRoundAdvance(g, r, g.config.opts.length === 'east' ? 1 : 4),
+export const rounds: Pick<Variant, 'matchHands' | 'advance' | 'standings' | 'handLabel' | 'exhaustiveDraw' | 'pointsLabel'> = {
+  matchHands: (opts) => roundHands(opts),
+  advance: windRoundAdvance,
   standings: simpleStandings,
-  handLabel: (g) => `${['East', 'South', 'West', 'North'][g.roundWind % 4]} ${g.handNumber + 1}`,
+  handLabel: windLabel,
   exhaustiveDraw: () => ({ transfers: [], notes: [], reveal: [], tenpai: [], dealerRepeats: true }),
   pointsLabel: 'pts',
 };
@@ -26,7 +24,7 @@ export function traditionalRules(overrides: Partial<CoreRules>): CoreRules {
     chi: true, pon: true, kan: true, maxKans: 16, multiWin: 'headBump', tripleRonAbort: false,
     furiten: 'none', riichi: false, riichiCost: 0, kuikae: false, abortiveDraws: false,
     dora: false, kanDora: false, uraDora: false, kokushiRobsAnkan: false,
-    bloodyBattle: false, missingSuit: false, exchangeThree: false, startingPoints: 2000,
+    bloodyBattle: false, missingSuit: false, exchangeThree: false, startingPoints: 0,
     ...overrides,
   };
 }

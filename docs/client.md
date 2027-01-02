@@ -11,7 +11,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 | Screen | File | Notes |
 | --- | --- | --- |
 | title | `ui/Title.tsx` | Main menu; "Continue game" when a local save exists |
-| setup | `ui/Setup.tsx` | Ruleset, preset, options (built from `optionDefs`), opponents |
+| setup | `ui/Setup.tsx` | Ruleset, table rules (presets), match (formats), the options of each (built from `optionDefs`), opponents |
 | online | `ui/Online.tsx` | Create or join a room, seats, room settings, chat |
 | learn | `ui/Learn.tsx` | The path: basics, *Play well*, practice (drills, coached game), regional rules |
 | drills | `ui/Drills.tsx` | Generated exercises with saved best streaks; the logic is in `tutorial/drills.ts` |

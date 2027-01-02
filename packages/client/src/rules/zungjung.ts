@@ -14,7 +14,7 @@ export const ZUNGJUNG: VariantGuide = {
     '136 tiles, no flowers. Keep 14 tiles in reserve.',
     'Win with four sets and a pair, Seven Pairs or Thirteen Orphans.',
     'Chow from the left. Pung, kong or win from any seat. First in turn order wins a tie.',
-    'Start at 2,000 points. Play 16 hands, or four in Quick. East always moves on.',
+    'Start at 2,000 points and play 16 hands by default. East always moves on.',
   ],
   sections: [
     { id: 'adding', title: 'Choose one reading', body: [

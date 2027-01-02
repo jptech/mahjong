@@ -73,7 +73,10 @@ export type Phase =
   | { t: 'gameEnd' };
 
 export interface HandState {
+  /** The prevailing wind, 0 = East … 3 = North. */
   roundWind: number;
+  /** Times the match has already been around all four winds (absent the first time). */
+  lap?: number;
   /** 0-based hand index within the round wind (riichi "East 1" = 0). */
   handNumber: number;
   dealer: Seat;
@@ -102,7 +105,7 @@ export interface HandState {
   /** Seats that declared each kan, in order. */
   kans: Seat[];
   wins: WinRecord[];
-  /** Mid-hand payments (e.g. Sichuan kong payments). */
+  /** Mid-hand payments (e.g. Sichuan kong payments), before stakes: what the scorers settle with. */
   transfers: Transfer[];
   startPoints: number[];
   /** Wind discards on the first go-around, for four-winds abort. */
@@ -117,6 +120,7 @@ export interface GameState {
   points: number[];
   /** Riichi deposits on the table. */
   pot: number;
+  /** Wind rounds completed. It keeps counting past North in a longer match. */
   roundWind: number;
   handNumber: number;
   dealer: Seat;

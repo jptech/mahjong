@@ -89,6 +89,15 @@ export interface Preset {
   opts: Record<string, OptionValue>;
 }
 
+/** A ready-made match, how long and for how much. It sets only options in the `match` group. */
+export type Format = Preset;
+
+/** How many hands a match takes if nobody goes broke: exactly `hands`, or at least that many. */
+export interface MatchHands {
+  hands: number;
+  exact: boolean;
+}
+
 export interface Variant {
   id: VariantId;
   name: string;
@@ -97,7 +106,11 @@ export interface Variant {
   tagline: string;
   description: string;
   optionDefs: OptionDef[];
+  /** Ready-made rules. One that follows a set standard may fix the match options too. */
   presets: Preset[];
+  formats: Format[];
+  /** Takes complete options, as `coreRules` does. */
+  matchHands(opts: Record<string, OptionValue>): MatchHands;
   /** Unit label for headline scores ("pts"). */
   pointsLabel: string;
   coreRules(opts: Record<string, OptionValue>): CoreRules;
@@ -112,7 +125,10 @@ export interface Variant {
   /** Score a hand. Returns null when the tiles are not a complete hand. */
   evaluate(game: GameState, ctx: WinContext): WinEvaluation | null;
 
-  /** Payments for each win. `index`/`count` locate this win among simultaneous wins on one discard. */
+  /**
+   * Payments for each win, before stakes (the game multiplies every payment). `index`/`count` locate this
+   * win among simultaneous wins on one discard.
+   */
   winTransfers(game: GameState, win: WinSettlement, index: number, count: number): Transfer[];
 
   /** Tables that check individual hands at a draw use the same test for last-discard advice. */
@@ -128,7 +144,8 @@ export interface Variant {
   kanTransfers?(game: GameState, seat: Seat, meld: Meld): Transfer[];
 
   /**
-   * Advance round/dealer/honba after a hand and decide whether the game is over.
+   * Advance round/dealer/honba after a hand and decide whether the game is over. Not called when
+   * somebody going broke has already ended it (`CoreRules.bust`).
    * Mutates game.dealer/roundWind/handNumber/honba/pot.
    */
   advance(game: GameState, result: HandResult): { over: boolean };
@@ -136,5 +153,5 @@ export interface Variant {
   standings(game: GameState): Standing[];
 
   /** Human-readable hand label, e.g. "East 1", "Hand 5". */
-  handLabel(game: { roundWind: number; handNumber: number; handsPlayed: number }): string;
+  handLabel(game: { roundWind: number; handNumber: number; handsPlayed: number; lap?: number }): string;
 }

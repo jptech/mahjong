@@ -1,11 +1,11 @@
 # Mahjong
 
-[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Eleven rulesets and 33 presets share one engine.
+[Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Eleven rulesets share one engine, and every one comes in matches from a single round to a marathon.
 
 | Ruleset | What makes it different |
 | --- | --- |
-| **Riichi** 立直麻雀 | The Japanese game with yaku, riichi, dora and ura dora, furiten, han and fu, uma and oka. Choose Standard (hanchan), Quick (East only), Classic or Tournament. |
-| **Hong Kong Old Style** 香港古典麻雀 | Cantonese faan scoring, flowers and seasons, limit hands and a three-faan minimum by default. Choose Standard, Quick, Club or Casual, or set your own minimum, payout table and liability rules. |
+| **Riichi** 立直麻雀 | The Japanese game with yaku, riichi, dora and ura dora, furiten, han and fu, uma and oka. Choose Standard, Classic or Tournament rules. |
+| **Hong Kong Old Style** 香港古典麻雀 | Cantonese faan scoring, flowers and seasons, limit hands and a three-faan minimum by default. Choose Standard, Club or Casual, or set your own minimum, payout table and liability rules. |
 | **Sichuan Bloody Battle** 四川血战到底 | 108 suit tiles. You pass three tiles, give up one suit, and winners leave while play goes on until three have won. Kongs pay at once, and settlement at a draw covers flower pigs and players who aren't ready. |
 | **Shanghai** 上海麻将 | Flower-heavy scoring with a fence (a cap on every win). By default a win needs a pure or mixed one-suit hand, all pungs, or seven pairs. See the note below. |
 | **Taiwanese 16-Tile** 台灣十六張 | Make five sets and a pair. Score a base plus tai, with bonuses for East and consecutive deals. |
@@ -13,12 +13,28 @@
 | **Zung Jung** 中庸麻雀 | Alan Kwan’s additive scoring system. East rotates after every hand. Who pays for a high-scoring hand can depend on an earlier discard. |
 | **Chinese Classical** 中國古典麻將 | Count points and doubles on all four hands. The other players pay the winner and settle differences among themselves. Payments involving East double. |
 | **Three-player Riichi** 三人麻雀 | Sanma. Play with two opponents, no Chi and no 2–8 Characters. Keep North or extract it for a bonus and a replacement draw. |
-| **Mahjong Competition Rules** 國標麻將 | Combine 81 fan patterns including knitted hands. Reach eight fan before flowers. The full sixteen-hand game awards 4/2/1/0 table points, with ties shared. |
+| **Mahjong Competition Rules** 國標麻將 | Combine 81 fan patterns including knitted hands. Reach eight fan before flowers. Matches of sixteen hands or more award 4/2/1/0 table points, with ties shared. |
 | **American Mahjong** 美式麻將 | Play the Charleston, trade jokers and match a 14-tile hand on the original 26-line Garden card. Open the card during play to see patterns and a rack suggestion. |
 
 The Garden card is independent of annual league cards. Sanma uses tsumo loss with two opponents paying their regular shares. Competition Rules keep the physical seats fixed while winds rotate and omit tournament clock penalties. See [the ruleset notes](docs/rulesets.md) for the scoring conventions and references, and [the audit](docs/audit-eleven-rulesets.md) for what was tested.
 
 Open the rule book from setup to check the table’s conventions and worked scoring examples. The tests score the diagrams with the same engine that runs the table. Regional rules vary, and the presets, including Tournament, describe the choices this game implements.
+
+## Choosing a match
+
+Setup asks two things apart: which rules to play, and how long and for how many points. Pick a ready-made match, or set each part yourself. Before you start, setup says how many hands to expect and what everyone begins with. Points are only for keeping score.
+
+| Rulesets | Matches (the usual one in bold) |
+| --- | --- |
+| Hong Kong, Shanghai, Taiwanese, Zung Jung, Chinese Classical | Quick (one wind round), Half (two), **Standard (four)**, Marathon (eight), High stakes, Knockout |
+| Sichuan, Guangdong | Quick (4 hands), **Standard (8)**, Long (16), Marathon (32), High stakes, Knockout |
+| American | One hand, **Standard (4 hands)**, Long (16), Marathon (32), High stakes, Knockout |
+| Riichi | Quick (East only), **Standard (hanchan)**, Long (four winds), Big stacks (100,000 points), Knockout, Tournament |
+| Three-player Riichi | Quick, **Standard**, Long, Big stacks, Knockout |
+| Mahjong Competition Rules | Quick (4 hands), Half (8), **Standard (16)**, Marathon (32) |
+
+- **High stakes** multiplies every payment by ten and hands out a bigger stack to match. ×2 and ×5 are there too. Hands score the same as ever. Riichi, Sanma and Competition Rules keep their set payments, so the Riichi games offer bigger stacks instead.
+- **Knockout** ends after the first hand that leaves anybody below zero, or at a fixed length if nobody gets there. Exactly zero plays on. *Going broke ends the match* can be switched on for any length, except in Competition Rules, which have no starting stack. Riichi and Sanma have it on by default.
 
 ## Learning to play
 
@@ -46,7 +62,7 @@ bun run build      # static build in dist/ (solo, lessons and nearby multiplayer
 bun test           # engine, AI, host, server and lesson tests
 bun run typecheck
 bun run sim all 5  # bot-vs-bot games for every ruleset, with stats
-bun run sim presets 1  # play and replay a full match for every preset, checking point totals
+bun run sim presets 1  # play and replay a full match for every preset and match format, checking point totals
 ```
 
 Server environment variables: `PORT` (default 3000), `HOST`, `DATA_DIR` (default `./data`; running matches are saved there and survive restarts), `PERSIST=0`, `GRACE_SECONDS` (how long a disconnected player keeps their seat; default 90).

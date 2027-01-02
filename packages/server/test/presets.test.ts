@@ -8,7 +8,8 @@ import { FakeClock, play, TestConn } from './helpers.ts';
 
 for (const variant of VARIANT_LIST) {
   describe(`online ${variant.name}`, () => {
-    for (const preset of variant.presets) {
+    const formats = variant.formats.map((f) => ({ ...f, name: `${f.name} match` }));
+    for (const preset of [...variant.presets, ...formats]) {
       test(preset.name, () => {
         const clock = new FakeClock();
         const lobby = new Lobby({ scheduler: clock, pacing: INSTANT_PACING, seed: () => `${variant.id}-${preset.id}`, log: () => {} });

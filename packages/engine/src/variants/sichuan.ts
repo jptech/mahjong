@@ -13,6 +13,7 @@ import type { DrawHand, DrawSettlement, DrawStatus, Variant, WinContext, WinSett
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isTerminal, kindOf, suitOf, type TileId } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
 import { countAll, isSetLike, item, readings, setHasTerminal, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface SichuanOpts {
@@ -22,11 +23,11 @@ interface SichuanOpts {
   exchangeThree: boolean;
   callTransfer: boolean;
   extraPatterns: boolean;
-  startingPoints: number;
 }
 
 const o = (g: GameState) => g.config.opts as unknown as SichuanOpts;
-const STAKE = 10;
+/** What a hand with no fan pays. */
+const BASE = 10;
 const U = 'fan';
 
 function holdsMissing(tiles: TileId[], melds: Meld[], missing: number | null): boolean {
@@ -95,7 +96,7 @@ function fanOf(game: GameState, ctx: WinContext, situational: boolean): Fan | nu
   return best;
 }
 
-const valueOf = (fan: number) => 2 ** fan * STAKE;
+const valueOf = (fan: number) => 2 ** fan * BASE;
 
 function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   // Standalone scoring can be asked about a hand that could never have arisen in the game.
@@ -116,7 +117,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
     title,
     grade: f.limit ? 3 : f.fan >= op.cap ? 2 : f.fan >= 2 ? 1 : 0,
     basePoints: v,
-    value: ctx.tsumo ? (v + (op.selfDraw === 'base' ? STAKE : 0)) * (3 - ctx.priorWins) : v,
+    value: ctx.tsumo ? (v + (op.selfDraw === 'base' ? BASE : 0)) * (3 - ctx.priorWins) : v,
   };
 }
 
@@ -130,7 +131,7 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
   const v = w.evaluation.basePoints;
   const t: Transfer[] = [];
   if (w.tsumo) {
-    for (const s of activeOthers(game, w.seat)) t.push({ from: s, to: w.seat, amount: v + (op.selfDraw === 'base' ? STAKE : 0), reason: 'self-drawn' });
+    for (const s of activeOthers(game, w.seat)) t.push({ from: s, to: w.seat, amount: v + (op.selfDraw === 'base' ? BASE : 0), reason: 'self-drawn' });
   } else {
     t.push({ from: w.from!, to: w.seat, amount: v, reason: 'discard' });
     // 呼叫转移: a win on the discard after a kong takes that kong's income
@@ -149,9 +150,9 @@ function winTransfers(game: GameState, w: WinSettlement, index: number): Transfe
 function kanTransfers(game: GameState, seat: Seat, meld: Meld): Transfer[] {
   const others = activeOthers(game, seat);
   const group = game.hand!.kans.length;
-  if (meld.type === 'ankan') return others.map((s) => ({ from: s, to: seat, amount: 2 * STAKE, reason: 'kong', group }));
-  if (meld.type === 'kakan') return others.map((s) => ({ from: s, to: seat, amount: STAKE, reason: 'kong', group }));
-  if (meld.type === 'minkan' && meld.from !== undefined) return [{ from: meld.from, to: seat, amount: 2 * STAKE, reason: 'kong', group }];
+  if (meld.type === 'ankan') return others.map((s) => ({ from: s, to: seat, amount: 2 * BASE, reason: 'kong', group }));
+  if (meld.type === 'kakan') return others.map((s) => ({ from: s, to: seat, amount: BASE, reason: 'kong', group }));
+  if (meld.type === 'minkan' && meld.from !== undefined) return [{ from: meld.from, to: seat, amount: 2 * BASE, reason: 'kong', group }];
   return [];
 }
 
@@ -252,7 +253,10 @@ function advance(game: GameState, result: HandResult): { over: boolean } {
 }
 
 const optionDefs: OptionDef[] = [
-  { key: 'hands', label: 'Number of hands', type: 'select', default: 8, choices: [4, 8, 16].map((v) => ({ value: v, label: `${v} hands` })) },
+  handsLength(8, [4, 8, 16, 32]),
+  startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
+  stakes,
+  bust,
   { key: 'cap', label: 'Fan cap', type: 'select', default: 4, choices: [3, 4, 5, 6].map((v) => ({ value: v, label: `${v} fan (×${2 ** v})` })) },
   {
     key: 'selfDraw',
@@ -273,7 +277,6 @@ const optionDefs: OptionDef[] = [
     default: true,
   },
   { key: 'callTransfer', label: 'Kong income transfers on a kong-cannon (呼叫转移)', type: 'bool', default: true },
-  { key: 'startingPoints', label: 'Starting points', type: 'select', default: 1000, choices: [500, 1000, 2000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
 
 export const sichuan: Variant = {
@@ -286,11 +289,12 @@ export const sichuan: Variant = {
   optionDefs,
   pointsLabel: 'pts',
   presets: [
-    { id: 'standard', name: 'Standard', description: '8 hands, exchange three, 4-fan cap.', opts: {} },
-    { id: 'long', name: 'Long session', description: '16 hands.', opts: { hands: 16 } },
+    { id: 'standard', name: 'Standard', description: 'Exchange three tiles, then give up a suit. Wins are capped at 4 fan.', opts: {} },
     { id: 'classic', name: 'No exchange', description: 'Missing suit only, no tile passing.', opts: { exchangeThree: false } },
     { id: 'simple', name: 'Three fan', description: 'No exchange or extra hand patterns. Each win is capped at 3 fan.', opts: { cap: 3, exchangeThree: false, extraPatterns: false } },
   ],
+  formats: handFormats({ high: 5000, knockout: { startingPoints: 500, stakes: 2 } }),
+  matchHands: fixedHands,
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as SichuanOpts;
     return {
@@ -317,7 +321,7 @@ export const sichuan: Variant = {
       bloodyBattle: true,
       missingSuit: true,
       exchangeThree: !!op.exchangeThree,
-      startingPoints: Number(op.startingPoints),
+      ...matchRules(opts),
     };
   },
   evaluate,

@@ -370,14 +370,27 @@ export class Game {
     return best as Suit;
   }
 
-  private applyTransfers(transfers: Transfer[]): void {
+  /**
+   * Payments as the variant scored them, at this table's stakes. Nothing else multiplies: scorers,
+   * bots and `hand.transfers` all work in single stakes, so income that is refunded or passed on
+   * later is never multiplied twice. Deposits on the table are fixed amounts.
+   */
+  private staked(scored: readonly Transfer[]): Transfer[] {
+    const stakes = this.rules.stakes ?? 1;
+    return scored.map((t) => (stakes === 1 || t.from === 'pot' || t.to === 'pot' ? t : { ...t, amount: t.amount * stakes }));
+  }
+
+  /** Move the points and return what was paid. */
+  private pay(scored: readonly Transfer[]): Transfer[] {
     const s = this.state;
+    const transfers = this.staked(scored);
     for (const t of transfers) {
       if (t.from === 'pot') s.pot -= t.amount;
       else s.points[t.from]! -= t.amount;
       if (t.to === 'pot') s.pot += t.amount;
       else s.points[t.to]! += t.amount;
     }
+    return transfers;
   }
 
   // ───────────────────────────── hand lifecycle ─────────────────────────────
@@ -388,7 +401,8 @@ export class Game {
     const wall = preset ? preset.slice() : this.rng.shuffle(wallTiles(this.rules));
     const dice: [number, number] = [this.rng.int(6) + 1, this.rng.int(6) + 1];
     const h: HandState = {
-      roundWind: s.roundWind,
+      roundWind: s.roundWind % 4,
+      ...(s.roundWind >= 4 ? { lap: Math.floor(s.roundWind / 4) } : {}),
       handNumber: s.handNumber,
       dealer: s.dealer,
       honba: s.honba,
@@ -1196,11 +1210,10 @@ export class Game {
 
   private payKan(seat: Seat, meld: Meld): void {
     if (!this.variant.kanTransfers) return;
-    const transfers = this.variant.kanTransfers(this.state, seat, meld);
-    if (!transfers.length) return;
-    this.applyTransfers(transfers);
-    this.hand.transfers.push(...transfers);
-    this.emit({ type: 'payment', transfers, points: this.state.points.slice(), reason: 'kan' });
+    const scored = this.variant.kanTransfers(this.state, seat, meld);
+    if (!scored.length) return;
+    this.hand.transfers.push(...scored);
+    this.emit({ type: 'payment', transfers: this.pay(scored), points: this.state.points.slice(), reason: 'kan' });
   }
 
   // ───────────────────────────── endings ─────────────────────────────
@@ -1224,8 +1237,7 @@ export class Game {
         : this.ronContext(w.seat, w.tile, w.from!, ron!.source, ron!.afterKan);
       const evaluation = this.variant.evaluate(s, ctx);
       if (!evaluation || !evaluation.valid) throw new Error('declared win does not evaluate');
-      const transfers = this.variant.winTransfers(s, { seat: w.seat, from: w.from, tsumo: w.tsumo, evaluation }, i, wins.length);
-      this.applyTransfers(transfers);
+      const transfers = this.pay(this.variant.winTransfers(s, { seat: w.seat, from: w.from, tsumo: w.tsumo, evaluation }, i, wins.length));
       const record: WinRecord = {
         seat: w.seat,
         from: w.from,
@@ -1269,9 +1281,8 @@ export class Game {
 
   private exhaustiveDraw(): void {
     const settlement = this.variant.exhaustiveDraw(this.state);
-    this.applyTransfers(settlement.transfers);
     this.endHand('exhaustive', {
-      transfers: settlement.transfers,
+      transfers: this.pay(settlement.transfers),
       notes: settlement.notes,
       tenpai: settlement.tenpai,
       reveal: settlement.reveal,
@@ -1307,7 +1318,7 @@ export class Game {
         return [{ seat, tiles: sortTiles(p.hand.filter((t) => t !== win?.tile)) }];
       }),
       transfers: x.transfers ?? [],
-      ...(h.transfers.length ? { kongPayments: h.transfers.slice() } : {}),
+      ...(h.transfers.length ? { kongPayments: this.staked(h.transfers) } : {}),
       notes: x.notes ?? [],
       deltas: s.points.map((p, i) => p - h.startPoints[i]!),
       points: s.points.slice(),
@@ -1320,7 +1331,8 @@ export class Game {
 
   private nextHand(): void {
     const s = this.state;
-    const { over } = this.variant.advance(s, s.lastResult!);
+    const broke = !!this.rules.bust && s.points.some((p) => p < 0);
+    const over = broke || this.variant.advance(s, s.lastResult!).over;
     s.handsPlayed++;
     if (over) {
       s.over = true;

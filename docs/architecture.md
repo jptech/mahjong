@@ -78,7 +78,7 @@ For [nearby multiplayer](webrtc.md), the hosting browser runs the same lobby wit
 
 The lobby state survives `bun --hot` reloads. Edits to the lobby code itself need a restart.
 
-`bun test packages/server/test/matches.test.ts` plays every preset on localhost with one WebSocket per player and another for a spectator. On every move it compares the views and events received over the wire to the corresponding projections of a local game with the same seed. It also checks the final state against replay.
+`bun test packages/server/test/matches.test.ts` plays every preset and a few of the longer formats on localhost with one WebSocket per player and another for a spectator. On every move it compares the views and events received over the wire to the corresponding projections of a local game with the same seed. It also checks the final state against replay.
 
 A new client message type needs four things: the type in `ClientMessage`, a branch in `parseClientMessage`, handling in `Lobby`, and a test in `packages/server/test/lobby.test.ts`. Bump `PROTOCOL_VERSION` if old clients would misbehave.
 

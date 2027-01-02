@@ -4,6 +4,7 @@ import type { Variant, WinContext } from '../core/variant.ts';
 import type { PlayerView } from '../core/view.ts';
 import { isBonusId, isJoker, JOKER, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { diagram, FLOWER, PAIRS, targets, type CardLine, type Group, type Target } from './american-card.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
 import { rounds, seats, traditionalRules } from './traditional.ts';
 export { AMERICAN_CARD, type CardLine } from './american-card.ts';
 
@@ -222,17 +223,27 @@ export const american: Variant = {
   tagline: 'Pass tiles, trade jokers and match the Garden card.',
   description: 'Play the Charleston, then build one of the 14-tile hands on our original Garden card. Flowers stay in play. Trade matching tiles for exposed jokers.',
   presets: [
-    { id: 'garden', name: 'Garden card', description: 'Four hands with Charleston passes and an optional second round.', opts: {} },
-    { id: 'practice', name: 'Straight to play', description: 'One hand without the Charleston. Practice calls and joker exchanges.', opts: { hands: 1, charleston: false } },
+    { id: 'garden', name: 'Garden card', description: 'Charleston passes before every hand, with an optional second round.', opts: {} },
+    { id: 'practice', name: 'Straight to play', description: 'No Charleston. Play the tiles you are dealt.', opts: { charleston: false } },
   ],
+  formats: [
+    { id: 'single', name: 'One hand', description: 'A single hand, good for practice.', opts: { hands: 1 } },
+    { id: 'standard', name: 'Standard', description: 'Four hands. Everyone deals once.', opts: {} },
+    { id: 'long', name: 'Long', description: 'Sixteen hands. Everyone deals four times.', opts: { hands: 16 } },
+    ...handFormats({ high: 5000, knockout: { startingPoints: 1000, stakes: 2 } }).filter((f) => f.id === 'marathon' || f.id === 'high' || f.id === 'knockout'),
+  ],
+  matchHands: fixedHands,
   optionDefs: [
     { key: 'charleston', label: 'Charleston', type: 'bool', default: true, description: 'Pass right, across and left. Vote on a second round, then offer a courtesy pass.' },
-    { key: 'hands', label: 'Match length', type: 'select', default: 4, choices: [1, 4, 8, 16].map((n) => ({ value: n, label: n === 1 ? 'One hand' : n + ' hands' })) },
+    handsLength(4, [1, 4, 8, 16, 32]),
+    startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
+    stakes,
+    bust,
   ],
   card: { waits, progress, exposures },
   coreRules: (opts) => traditionalRules({
-    bonusTiles: true, cardHand: true, charleston: opts.charleston !== false, deadWall: 0,
-    chi: false, pon: false, kan: false, startingPoints: 1000,
+    ...matchRules(opts), bonusTiles: true, cardHand: true, charleston: opts.charleston !== false, deadWall: 0,
+    chi: false, pon: false, kan: false,
   }),
   evaluate: (_g, ctx) => evaluate(ctx),
   winTransfers: (_g, win) => seats.filter((s) => s !== win.seat).map((from) => ({

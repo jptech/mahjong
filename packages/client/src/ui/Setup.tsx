@@ -1,28 +1,17 @@
 /** Configure a table for the house or a room with friends. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { defaultsOf, seatCount, VARIANT_LIST, type OptionDef, type VariantId } from '@mahjong/engine';
+import { defaultsOf, seatCount, VARIANT_LIST, type OptionDef, type Preset, type VariantId } from '@mahjong/engine';
 import { atLevel, LEVELS, PERSONAS, persona, type Level } from '@mahjong/ai';
 import { BACKDROP, portrait } from './art.ts';
 import { go, returnTo, rulesPage, screen, session } from '../state/app.ts';
 import { TileString } from './Tile.tsx';
 import { RULE_ART } from './ruleArt.ts';
+import { formatOf, lengthNote, matchFacts, presetOf, withFormat, withPreset, type Opts } from '../state/match.ts';
 import { settings, updateSettings } from '../state/settings.ts';
 import { LocalMatch, clearSave } from '../net/local.ts';
 import { GameSession } from '../state/session.ts';
 
-type Opts = Record<string, boolean | number | string>;
-
 const SEAT_NAMES = ['Right', 'Across', 'Left'];
-
-export function presetOf(variantId: VariantId, opts: Opts): string | null {
-  const v = VARIANT_LIST.find((x) => x.id === variantId)!;
-  const defaults = defaultsOf(v);
-  for (const p of v.presets) {
-    const want = { ...defaults, ...p.opts };
-    if (Object.keys(want).every((k) => want[k] === (opts[k] ?? defaults[k]))) return p.id;
-  }
-  return null;
-}
 
 export function OptionControl({ def, value, onChange, disabled }: { def: OptionDef; value: boolean | number | string; onChange: (v: boolean | number | string) => void; disabled?: boolean }) {
   if (def.type === 'bool') {
@@ -61,6 +50,20 @@ export function OptionControl({ def, value, onChange, disabled }: { def: OptionD
   );
 }
 
+/** One choice out of the ready-made ones, or "Custom" when the options match none of them. */
+function Choices({ label, list, current, onPick, disabled }: { label: string; list: Preset[]; current: Preset | null; onPick: (p: Preset) => void; disabled?: boolean }) {
+  return (
+    <div class="segmented" role="group" aria-label={label}>
+      {list.map((p) => (
+        <button key={p.id} aria-pressed={current?.id === p.id} disabled={disabled} onClick={() => onPick(p)}>
+          {p.name}
+        </button>
+      ))}
+      {current ? null : <button aria-pressed="true">Custom</button>}
+    </div>
+  );
+}
+
 export function RulesetEditor({
   variant,
   opts,
@@ -76,9 +79,12 @@ export function RulesetEditor({
   const defaults = defaultsOf(v);
   const full = { ...defaults, ...opts };
   const preset = presetOf(variant, opts);
-  const presetInfo = v.presets.find((p) => p.id === preset);
-  const primary = v.optionDefs.filter((d) => d.key === 'length' || d.key === 'hands');
-  const rest = v.optionDefs.filter((d) => !primary.includes(d));
+  const format = formatOf(variant, opts);
+  const match = v.optionDefs.filter((d) => d.group === 'match');
+  const rest = v.optionDefs.filter((d) => d.group !== 'match');
+  const control = (d: OptionDef) => (
+    <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
+  );
   return (
     <>
       <section class="table-intro">
@@ -100,33 +106,28 @@ export function RulesetEditor({
           </button>
         </p>
       </section>
-      <section>
-        <h3>Table rules</h3>
-        <div class="segmented" role="group" aria-label="Presets">
-          {v.presets.map((p) => (
-            <button key={p.id} aria-pressed={preset === p.id} disabled={disabled} onClick={() => onOpts({ ...p.opts })}>
-              {p.name}
-            </button>
-          ))}
-          {preset === null ? <button aria-pressed="true">Custom</button> : null}
-        </div>
-        <p class="preset-note">{presetInfo ? presetInfo.description : 'Your own combination of rules.'}</p>
-      </section>
-      {primary.length ? (
-        <div class="options-grid">
-          {primary.map((d) => (
-            <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
-          ))}
-        </div>
+      {/* a ruleset with a single set of rules (Competition Rules) has nothing to choose here */}
+      {rest.length ? (
+        <section>
+          <h3>Table rules</h3>
+          <Choices label="Table rules" list={v.presets} current={preset} disabled={disabled} onPick={(p) => onOpts(withPreset(variant, opts, p))} />
+          <p class="preset-note" aria-live="polite">{preset?.description ?? 'Your own combination of rules.'}</p>
+          <details class="more">
+            <summary>{rest.length === 1 ? 'One more rule option' : `${rest.length} more rule options`}</summary>
+            <div class="options-grid">{rest.map(control)}</div>
+          </details>
+        </section>
       ) : null}
-      <details class="more">
-        <summary>{rest.length === 1 ? 'One more rule option' : `${rest.length} more rule options`}</summary>
-        <div class="options-grid">
-          {rest.map((d) => (
-            <OptionControl key={d.key} def={d} value={full[d.key]!} disabled={disabled} onChange={(x) => onOpts({ ...opts, [d.key]: x })} />
-          ))}
+      <section class="match-setup">
+        <h3>Match</h3>
+        <Choices label="Match format" list={v.formats} current={format} disabled={disabled} onPick={(f) => onOpts(withFormat(variant, opts, f))} />
+        <p class="preset-note" aria-live="polite">{format?.description ?? 'Your own length and points.'}</p>
+        <div class="match-facts" aria-live="polite">
+          <p>{matchFacts(variant, opts).join(' · ')}</p>
+          {lengthNote(variant, opts) ? <small>{lengthNote(variant, opts)}</small> : null}
         </div>
-      </details>
+        <div class="options-grid">{match.map(control)}</div>
+      </section>
     </>
   );
 }

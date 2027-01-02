@@ -27,6 +27,7 @@ import type { Stage } from '../scene/stage.ts';
 import { sound } from '../audio/sfx.ts';
 import { settings } from './settings.ts';
 import { autoMove, NO_AUTOS, type Autos } from './auto.ts';
+import { stakesOf } from './match.ts';
 import { callWord } from './words.ts';
 import { kindNotation, tileWords as wordsFor } from '../tiles/names.ts';
 
@@ -330,10 +331,11 @@ export class GameSession {
         const kong = callWord(variant, 'kan').toLowerCase();
         const payers = e.transfers.filter((t) => t.from !== 'pot');
         const total = payers.reduce((a, t) => a + t.amount, 0);
+        const n = (x: number) => x.toLocaleString('en-US');
         const mine = payers.find((t) => t.from === me);
-        const each = payers.length > 1 ? `${payers[0]!.amount} from each player still in` : `${total} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
+        const each = payers.length > 1 ? `${n(payers[0]!.amount)} from each player still in` : `${n(total)} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
         if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
-        else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${mine.amount}.`, 'loss');
+        else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${n(mine.amount)}.`, 'loss');
         else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
         break;
       }
@@ -447,8 +449,9 @@ export class GameSession {
     const paid = w.transfers.filter((t) => t.from === me).reduce((a, t) => a + t.amount, 0);
     const got = w.transfers.filter((t) => t.to === me).reduce((a, t) => a + t.amount, 0);
     const net = got - paid;
+    const stakes = stakesOf(view);
     const n = (x: number) => x.toLocaleString('en-US');
-    let text = `${mine ? 'You win' : seatName(this, w.seat) + ' wins'} ${how} (${w.evaluation.title}).`;
+    let text = `${mine ? 'You win' : seatName(this, w.seat) + ' wins'} ${how} (${w.evaluation.title}${stakes > 1 ? `, ×${stakes} stakes` : ''}).`;
     if (got && paid) text += net ? ` You ${net > 0 ? 'gain' : 'lose'} ${n(Math.abs(net))} overall.` : ' Your points stay the same.';
     else if (net > 0) text += ` You collect ${n(net)}.`;
     else if (net < 0) text += ` You pay ${n(-net)}.`;

@@ -71,7 +71,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                   </span>
                 ) : null}
               </div>
-              <div class="score num">
+              <div class="score num" style={{ '--chars': p.points.toLocaleString('en-US').length }}>
                 <CountUp value={p.points} />
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
               </div>

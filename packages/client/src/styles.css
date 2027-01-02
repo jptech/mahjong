@@ -745,6 +745,23 @@ details.more > summary {
 details.more[open] > summary {
   margin-bottom: 0.8rem;
 }
+details.more {
+  margin-top: 0.8rem;
+}
+.match-facts {
+  margin: 0.8rem 0 1rem;
+  padding: 0.55rem 0.9rem;
+  border-left: 3px solid var(--brass);
+  background: rgba(10, 5, 4, 0.3);
+}
+.match-facts p {
+  margin: 0;
+  font-weight: 500;
+}
+.match-facts small {
+  color: var(--ivory-2);
+  font-size: var(--t-sm);
+}
 
 .opponents {
   display: grid;
@@ -1951,6 +1968,13 @@ details.more[open] > summary {
 .drawer .btn {
   justify-content: flex-start;
 }
+.drawer-note {
+  margin: 0;
+  padding: 0.4rem 0.6rem 0.6rem;
+  color: var(--ivory-2);
+  font-size: var(--t-sm);
+}
+.drawer-note b { display: block; color: var(--ivory); font-size: var(--t-md); }
 
 .banner {
   position: absolute;
@@ -2305,6 +2329,8 @@ details.more[open] > summary {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+.room-match { margin: 0; color: var(--ivory-2); }
+.room-match b { color: var(--ivory); }
 .lobby-cols {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -3206,7 +3232,8 @@ body[data-coach-point='plates'] .plate {
     font-size: var(--t-xs);
   }
   .plate:is(.rel0, .rel1, .rel3) .score {
-    font-size: var(--t-lg);
+    /* long totals shrink to the plate; a character is about half as wide as it is tall */
+    font-size: min(var(--t-lg), calc((min(118px, 12vw) - 10px) / var(--chars, 6) / 0.53));
   }
   .plate.rel3,
   .plate.rel0 {
@@ -3397,7 +3424,7 @@ body[data-coach-point='plates'] .plate {
     grid-column: 2;
   }
   .hud .plate .score {
-    font-size: 1.08rem;
+    font-size: min(1.08rem, calc((25vw - 78px) / var(--chars, 6) / 0.53));
   }
   .hud .plate .who {
     display: block;
@@ -3467,6 +3494,10 @@ body[data-coach-point='plates'] .plate {
   }
   .plate .score {
     font-size: var(--t-md);
+  }
+  /* three abreast: a long total shrinks to fit */
+  .plate:not(.rel0) .score {
+    font-size: min(var(--t-md), calc(((100vw - 36px) / 3 - 54px) / var(--chars, 6) / 0.53));
   }
   /* no room beside the points: beside the name instead */
   .plate .score .delta {

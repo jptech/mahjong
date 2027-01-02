@@ -58,7 +58,7 @@ export const AMERICAN: VariantGuide = {
       body: [
         'Start with the value on the card. If you win without a joker anywhere in your hand, double the value, except in Singles and pairs. Only the highest paying matching line scores.',
         'For a 25-point line with a joker, the winning discard earns you 100 points in total. A self-draw earns 150. Without a joker those totals become 200 and 300.',
-        'Everyone starts at 1,000 points. If the wall runs out without a winner, no one pays. East moves to the right after every hand. Highest total wins the match.',
+        'Everyone starts at 1,000 points by default. If the wall runs out without a winner, no one pays. East moves to the right after every hand. Highest total wins the match.',
       ],
       table: {
         head: ['How you win', 'Who pays'],
@@ -88,6 +88,6 @@ export const AMERICAN: VariantGuide = {
   houseRules: [
     'The Garden card is original to this game. It is independent of annual league cards. Only the lines shown here count.',
     'The table prevents invalid exposures and declarations. There are no manual challenges or penalties for a dead hand.',
-    'Choose one, four, eight or sixteen hands. Straight to play skips the Charleston for a single practice hand.',
+    'Straight to play skips the Charleston. Pair it with the One hand format for a quick practice.',
   ],
 };

@@ -150,7 +150,7 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[], tiles: readonly 
     case 'hk': {
       const min = Number(opts['minFaan'] ?? 3);
       const max = Number(opts['maxFaan'] ?? 13);
-      // points as the table pays them (stake of 4), so plans compare with real evaluations
+      // points as the table pays them (a unit of 4, before any stakes), so plans compare with real evaluations
       const table = (f: number) => 4 * hkTableValue(Math.min(max, f), opts['table'] === 'full' ? 'full' : 'half');
       // faan the hand can already count on
       let secured = valueSets;

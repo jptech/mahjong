@@ -11,7 +11,7 @@ export const TAIWAN: VariantGuide = {
     '144 tiles including flowers and seasons. Keep 16 tiles in reserve.',
     'Five sets and a pair win. There is no minimum tai.',
     'Chow from the left. Pung, kong or win from any seat. The first winner in turn order takes a contested discard.',
-    'Start at 500 points. Four wind rounds by default. The dealer repeats after winning or a draw.',
+    'Start at 500 points and play four wind rounds by default. The dealer repeats after winning or a draw.',
   ],
   sections: [
     { id: 'extra', title: 'Count to five', body: [
@@ -65,6 +65,6 @@ export const TAIWAN: VariantGuide = {
   ],
   houseRules: [
     'This table uses a base of 3 with dealer bonuses and seat flowers. Choose a base of 1, 3, 5 or 10. Dealer bonuses and counting every flower are separate options.',
-    'Quick plays the East round, counts all flowers and disables dealer bonuses. There are no special winning shapes or automatic flower wins.',
+    'All flowers counts every flower and season and disables dealer bonuses. There are no special winning shapes or automatic flower wins.',
   ],
 };

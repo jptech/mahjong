@@ -1,4 +1,4 @@
-/** Play each preset through separate connections. Check every seat and spectator against
+/** Play each preset, and a few of the match formats, through separate connections. Check every seat and spectator against
  * a local game with the same seed, from the initial deal to the final settlement. */
 import { expect, test } from 'bun:test';
 import { decide, PERSONAS } from '@mahjong/ai';
@@ -8,7 +8,10 @@ import { createServer, Lobby } from '../src/index.ts';
 import { FakeClock } from './helpers.ts';
 import { join } from './socket.ts';
 
-for (const v of VARIANT_LIST) for (const preset of v.presets) {
+/** Formats that add something of their own to a whole match: a second time around the winds, stakes, going broke. */
+const FORMATS = ['mcr/marathon', 'sichuan/knockout', 'hk/knockout'];
+
+for (const v of VARIANT_LIST) for (const preset of [...v.presets, ...v.formats.filter((f) => FORMATS.includes(`${v.id}/${f.id}`))]) {
   test(`${v.name} / ${preset.name} matches local play for every player and spectator`, async () => {
     const config = { variant: v.id, opts: preset.opts };
     const seed = `socket-${v.id}-${preset.id}`;

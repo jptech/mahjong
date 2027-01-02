@@ -107,7 +107,7 @@ export const MCR: VariantGuide = {
     'Reach eight fan before counting your flowers. There are 81 scoring patterns.',
     'Chow from the left. Pung, kong or win from any seat. The first winner in turn order takes the discard.',
     'Start at zero points. East moves on every hand, even on a draw.',
-    'Standard plays sixteen hands. Quick plays the four hands of East only.',
+    'A standard match is sixteen hands. Shorter and longer ones are available.',
   ],
   sections: [
     { id: 'eight', title: 'Can I win yet?', body: [
@@ -127,12 +127,13 @@ export const MCR: VariantGuide = {
     { id: 'payments', title: 'Who pays?', body: [
       'Each opponent pays the winner eight points. On a discard the player who threw it also pays the hand value, including flowers. For 12 fan with no flowers that makes 20 + 8 + 8, or 36 points.',
       'On a self-draw each opponent adds the full hand value. A 12-fan self-draw earns 20 from each opponent, or 60 points. East pays and receives the usual amounts. A draw pays nothing.',
-      'After sixteen hands, rank the players by total points. First place earns 4 table points, second 2, third 1 and fourth 0. Tied players share the awards for those places equally. Quick shows the four-hand totals only.',
+      'After a match of sixteen hands or more, rank the players by total points. First place earns 4 table points, second 2, third 1 and fourth 0. Tied players share the awards for those places equally. Matches of four or eight hands show the totals only.',
     ] },
   ],
   scoring: chart(),
   houseRules: [
     'This table uses the World Mahjong Organization scoring chart. The engine counts the highest legal score and resolves claims automatically.',
     'The same four players stay at their seats. Winds rotate through each round. Flowers are always replaced. There are no tournament time penalties.',
+    'There is no starting stack, stakes option or going broke. The competition format fixes what each hand pays.',
   ],
 };
