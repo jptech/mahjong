@@ -103,7 +103,7 @@ function noWinWords(reason: string | undefined): string {
     case 'With a wild tile, any tile must win':
       return 'a hand with a wild tile wins here only when any tile would finish it';
     case 'Needs 8 fan before flowers':
-      return 'you need eight fan before flowers';
+      return 'you need 8 fan before flowers';
     default:
       return reason ? `it ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : 'it would not be a legal win';
   }

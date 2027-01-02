@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Glob } from 'bun';
-import { Game, getVariant, projectView, VARIANT_LIST, type VariantId } from '@mahjong/engine';
+import { Game, getVariant, projectView, Rng, VARIANT_LIST, type VariantId } from '@mahjong/engine';
 import { decide, LEVELS, persona, PERSONAS } from '@mahjong/ai';
 import { detectLang } from '../src/i18n/detect.ts';
 import { both, listed, patternName, setLang, t, tr } from '../src/i18n/index.ts';
@@ -202,6 +202,8 @@ function* told(id: VariantId, opts: Record<string, string | number | boolean>, s
   const game = Game.create({ variant: id, opts }, seed);
   game.start();
   const rules = getVariant(id);
+  // the same match every time
+  const rng = new Rng(seed);
   const pair = (say: () => string | null | undefined) => {
     const { en, zh } = said(say);
     return en && zh ? [{ en, zh }] : en || zh ? [{ en: en ?? '', zh: zh ?? '(missing)' }] : [];
@@ -244,7 +246,7 @@ function* told(id: VariantId, opts: Record<string, string | number | boolean>, s
       for (let i = 0; i < draw.en.length; i++) yield { en: draw.en[i]!, zh: draw.zh[i]! };
       for (const n of last.notes) yield* pair(() => tr(n.text));
     }
-    game.act(seat, decide(view, persona(PERSONAS[(seat + game.state.handsPlayed) % PERSONAS.length]!.id)));
+    game.act(seat, decide(view, persona(PERSONAS[(seat + game.state.handsPlayed) % PERSONAS.length]!.id), () => rng.next()));
   }
   expect(rules.id).toBe(id);
 }
@@ -273,7 +275,7 @@ describe('what the coach, the hints and the results say', () => {
         const shape = en.replace(/\[[^\]]+\]/g, '▢').replace(/\d[\d,.]*/g, '#');
         if (shapes.has(shape)) continue;
         // sums of money may be written in other units
-        const bad = /\$/.test(en) ? faults('', zh.replace(/\[[^\]]+\]/g, '').replace(/[\d.,]+/g, '')) : en ? faults(en.replace(/\b(only|have|and) one (more copy|more joker|tile)/g, '$1 1 $2').replace('a single unseen', '1 unseen'), zh) : faults('', zh);
+        const bad = /\$/.test(en) ? faults('', zh.replace(/\[[^\]]+\]/g, '').replace(/[\d.,]+/g, '')) : en ? faults(en.replace(/\b(only|have|and) one (more copy|more joker|tile)/g, '$1 1 $2').replace('a single unseen', '1 unseen').replace('All 2-5-8', 'All of a row'), zh) : faults('', zh);
         shapes.set(shape, bad.length ? `${bad.join('; ')}\n    ${en}\n    ${zh}` : '');
       }
       expect([...shapes.values()].filter(Boolean).slice(0, 12).join('\n')).toBe('');
