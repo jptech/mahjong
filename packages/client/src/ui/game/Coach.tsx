@@ -16,7 +16,7 @@ import { openDrill } from '../Drills.tsx';
 import { RichText } from '../Tile.tsx';
 
 export function Coach({ s }: { s: GameSession }) {
-  if (s.tutorial) return <LessonCoach m={s.tutorial} />;
+  if (s.tutorial) return <LessonCoach m={s.tutorial} dealing={s.dealing.value} />;
   return <PracticeCoach s={s} />;
 }
 
@@ -31,7 +31,7 @@ function usePoint(point: string | null) {
   }, [point]);
 }
 
-function LessonCoach({ m }: { m: TutorialMatch }) {
+function LessonCoach({ m, dealing }: { m: TutorialMatch; /** The tiles are still coming round. */ dealing: boolean }) {
   const [min, setMin] = useState(false);
   const L = localLesson(m.lesson);
   const active = m.active.value;
@@ -43,10 +43,10 @@ function LessonCoach({ m }: { m: TutorialMatch }) {
   const asking = active && !isNext && beat?.expect.do === 'ask' ? beat.expect.answers : null;
   const deciding = active && !isNext && (beat?.expect.do === 'ask' || beat?.expect.do === 'decide');
   const reply = useRef<HTMLDivElement>(null);
-  usePoint(complete ? null : m.guide.value.point);
+  usePoint(complete || dealing ? null : m.guide.value.point);
 
   useEffect(() => {
-    if (!isNext && !asking) return;
+    if (dealing || !isNext && !asking) return;
     const onKey = (e: KeyboardEvent) => {
       if (screen.value !== 'game' || settingsOpen.value || e.target instanceof HTMLButtonElement && e.key === 'Enter') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -61,14 +61,14 @@ function LessonCoach({ m }: { m: TutorialMatch }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isNext, asking, m]);
+  }, [dealing, isNext, asking, m]);
   // on a short screen the reply can land below the fold of the card
   useEffect(() => {
     if (verdict) reply.current?.scrollIntoView({ block: 'nearest' });
   }, [verdict]);
 
   // the result sheet carries the finish when there is one
-  if (complete) return null;
+  if (complete || dealing) return null;
   const track = TRACKS.find((x) => x.id === L.track);
   const progress = Math.min(1, step / L.beats.length);
 
@@ -198,6 +198,7 @@ function PracticeCoach({ s }: { s: GameSession }) {
     <section class="coach plaque practice" aria-label={t('Coach')} aria-live="polite">
       <header class="coach-head">
         <span class="coach-kicker">{t('Coach')}</span>
+        <button class="coach-off" aria-label={t('Turn the coach off')} onClick={() => updateSettings({ coach: false })}>{t('Turn off')}</button>
         <button class="coach-min" onClick={() => setMin(true)} aria-label={t('Hide the coach')} title={t('Hide')}>
           –
         </button>
@@ -205,11 +206,6 @@ function PracticeCoach({ s }: { s: GameSession }) {
       <p class="coach-say">
         <RichText text={a.say} size={24} />
       </p>
-      <div class="coach-foot">
-        <button class="btn small quiet" onClick={() => updateSettings({ coach: false })}>
-          {t('Turn the coach off')}
-        </button>
-      </div>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-/** The table before anybody plays on it: the walls built, nothing dealt. */
+/** The table before anybody plays on it: nothing dealt, and nobody's turn. */
 import { Game, projectView, type PlayerView, type RulesetConfig, type Seat } from '@mahjong/engine';
 
 export function bareTable(config: RulesetConfig, seat: Seat | null = 0): PlayerView {
@@ -6,10 +6,15 @@ export function bareTable(config: RulesetConfig, seat: Seat | null = 0): PlayerV
   const game = Game.create(config, 'bare');
   game.start();
   const view = projectView(game, seat);
+  return { ...undealt(view), wall: { ...view.wall, head: 0, tailTaken: [], doraPositions: [] } };
+}
+
+/** A hand as it begins, before its tiles have come round. */
+export function undealt(view: PlayerView): PlayerView {
   const { wild: _, ...rest } = view;
   return {
     ...rest,
-    wall: { ...view.wall, head: 0, tailTaken: [], doraPositions: [] },
+    phase: 'turn',
     doraIndicators: [],
     hand: [],
     drawn: null,

@@ -10,7 +10,7 @@ import { t, tr } from '../../i18n/index.ts';
 import type { ChatLine } from '../../net/online.ts';
 import { roomById } from '../../scene/rooms.ts';
 import { relSeat } from '../../scene/layout.ts';
-import type { Spots } from '../../scene/stage.ts';
+import { CARD, roomSeating } from '../../scene/framing.ts';
 import { atlas } from '../../state/app.ts';
 import { settings } from '../../state/settings.ts';
 import { lineText } from '../../state/talk.ts';
@@ -44,7 +44,6 @@ export const seatTitle = (wind: number): string => t('{wind} seat', { wind: tr(W
 /** The width the panel takes of a large screen, as in `styles.css` (`.table-panel`). */
 const PANEL = { least: 340, share: 0.28, most: 410, edge: 24 };
 const panelSide = (w: number): number => Math.min(PANEL.most, Math.max(PANEL.least, w * PANEL.share)) + PANEL.edge;
-const CARD = 240;
 
 interface Props {
   title: string;
@@ -130,33 +129,9 @@ function SmallSeat({ p, said }: { p: Place; said?: ChatLine }) {
   );
 }
 
-interface Box { left: number; top: number; size: number }
-
-/** Where the people at the sides and across sit, in pixels, for the table as it stands on the screen. */
-function seating(spots: Spots, w: number, h: number): { box: Record<1 | 2 | 3, Box>; card: Record<0 | 1 | 2 | 3, { left: number; top: number }> } {
-  const size = Math.min(0.285 * h, 0.25 * w);
-  const { far, near } = spots;
-  /** How far down the sides they sit, and the edge of the table there. */
-  const down = 0.4, foot = far.y + (near.y - far.y) * down;
-  const edge = (a: number, b: number) => a + (b - a) * down;
-  const left = Math.max(size / 2 + 8, edge(far.left, near.left) - size * 0.35);
-  const right = Math.min(w - size / 2 - 8, edge(far.right, near.right) + size * 0.35);
-  const middle = (far.left + far.right) / 2;
-  const box = (x: number, bottom: number): Box => ({ left: x - size / 2, top: bottom - size, size });
-  return {
-    box: { 1: box(right, foot), 2: box(middle, far.y + size * 0.12), 3: box(left, foot) },
-    card: {
-      0: { left: middle - CARD / 2, top: Math.min(near.y - 44, h - 92) },
-      1: { left: w - CARD - 14, top: foot + 4 },
-      2: { left: middle - CARD / 2, top: far.y + 26 },
-      3: { left: 24, top: foot + 4 },
-    },
-  };
-}
-
 function Around({ places, view, said, away }: { places: Place[]; view: PlayerView; said?: Map<number, ChatLine>; away: boolean }) {
   const host = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<(ReturnType<typeof seating> & { full: number }) | null>(null);
+  const [at, setAt] = useState<(ReturnType<typeof roomSeating> & { full: number }) | null>(null);
   /** People sit down once the table stands still (ms). */
   const [after, setAfter] = useState(0);
   const { quality } = settings.value, faces = atlas.value;
@@ -165,13 +140,13 @@ function Around({ places, view, said, away }: { places: Place[]; view: PlayerVie
     const el = host.current;
     if (!el || !faces) return;
     const still = () => {};
-    const lent = borrowStage(el, 'room', { onHover: still, onClick: still }, panelSide(el.clientWidth));
+    const lent = borrowStage(el, 'room', { onHover: still, onClick: still }, { panel: panelSide(el.clientWidth), coach: false });
     if (!lent) return;
     const { stage } = lent;
     const place = () => {
       const side = panelSide(el.clientWidth);
-      stage.setSide(side);
-      setAt({ ...seating(stage.spots(), el.clientWidth - side, el.clientHeight), full: el.clientWidth });
+      stage.setBeside({ panel: side, coach: false });
+      setAt({ ...roomSeating(stage.spots(), el.clientWidth - side, el.clientHeight), full: el.clientWidth });
     };
     stage.onFrame = place;
     place();

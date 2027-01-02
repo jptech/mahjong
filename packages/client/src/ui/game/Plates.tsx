@@ -1,116 +1,153 @@
-import { pack, t, tr } from '../../i18n/index.ts';
+/** A card for everyone at the table: their wind, name and score, and what there is to know of them now. */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { online } from '../../state/app.ts';
+import { LEVELS } from '@mahjong/ai';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
-import type { Countdown, GameSession } from '../../state/session.ts';
-import { portrait } from '../art.ts';
-import { CountUp } from '../CountUp.tsx';
-import { nameOfSeat } from '../../state/people.ts';
-import { SUIT_NAMES, suitName } from '../../tiles/names.ts';
-import { settings } from '../../state/settings.ts';
-import { change, LONG, sum, TIGHT, unitOf, worth, writer } from '../../state/money.ts';
+import { pack, t, tr } from '../../i18n/index.ts';
+import type { Seats } from '../../scene/framing.ts';
 import { relSeat } from '../../scene/layout.ts';
+import { online } from '../../state/app.ts';
+import { change, LONG, sum, TIGHT, unitOf, worth, writer } from '../../state/money.ts';
+import { nameOfSeat } from '../../state/people.ts';
+import type { Countdown, GameSession, SeatDisplay } from '../../state/session.ts';
+import { settings } from '../../state/settings.ts';
 import { lineText } from '../../state/talk.ts';
+import { SUIT_NAMES, suitName } from '../../tiles/names.ts';
+import { portrait } from '../art.ts';
 import { Signal, useSpeech } from '../Chat.tsx';
-import { HandStatus } from './HandStatus.tsx';
+import { CountUp } from '../CountUp.tsx';
+import { Icon } from '../icons.tsx';
+import { seatTitle, WINDS } from '../table/TableScreen.tsx';
 import { Tile } from '../Tile.tsx';
+import { HandStatus } from './HandStatus.tsx';
 
-
-
-function TimerRing({ deadline }: { deadline: Countdown }) {
+/** The time left for your move: how much of it, and whether you are living on the reserve. */
+function useCountdown(deadline: Countdown | null): { seconds: number; part: number; reserve: boolean } | null {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!deadline) return;
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, [deadline]);
-  const used = Math.max(0, now - deadline.began);
-  const base = deadline.base;
-  const total = base + deadline.bank;
-  const inBank = used > base;
-  const left = Math.max(0, total - used);
-  const frac = inBank ? Math.max(0, (total - used) / Math.max(1, deadline.bank)) : Math.max(0, (base - used) / base);
-  const C = 2 * Math.PI * 29;
-  return (
-    <svg class="ring" viewBox="0 0 64 64" aria-label={t('{n} second left|{n} seconds left', { n: Math.ceil(left / 1000) })}>
-      <circle class="track" cx="32" cy="32" r="29" />
-      <circle class={`fill${inBank ? ' bank' : ''}`} cx="32" cy="32" r="29" stroke-dasharray={`${C * frac} ${C}`} />
-    </svg>
-  );
+  if (!deadline) return null;
+  const used = Math.max(0, now - deadline.began), { base, bank } = deadline;
+  const reserve = used > base;
+  const left = Math.max(0, base + bank - used);
+  return { seconds: Math.ceil(left / 1000), part: reserve ? left / Math.max(1, bank) : (base - used) / Math.max(1, base), reserve };
 }
 
-export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
+const Thinking = ({ words }: { words: string }) => <span class="thinking" role="img" aria-label={words}><i /><i /><i /></span>;
+
+/** Things that stay true of a player for the rest of the hand. */
+function chipsOf(view: PlayerView, seat: Seat, you: boolean): ComponentChildren[] {
+  const p = view.players[seat]!;
+  const result = view.phase === 'handEnd' || view.phase === 'gameEnd' ? view.lastResult : null;
+  return [
+    p.riichi && <span key="riichi" class="chip riichi">{p.riichi.double ? t('Double riichi') : t('Riichi##declared')}</span>,
+    p.reveal && (
+      <span key="reveal" class="chip reveal" title={t('This hand lies open. Every payment to or from it is doubled.')}>
+        {t('Revealed')}
+        {you || result ? null : <span class="tiles" aria-label={t('waiting on')}>{p.reveal.waits.map((k) => <Tile key={k} kind={k} size={18} />)}</span>}
+      </span>
+    ),
+    p.won && <span key="won" class="chip won">{t('Won')}</span>,
+    p.missingSuit !== null && (
+      <span key="missing" class="chip que" title={t('Missing suit: {suit}', { suit: suitName(p.missingSuit).toLowerCase() })}>
+        {pack() ? t('Missing suit: {suit}', { suit: suitName(p.missingSuit) }) : `缺 ${SUIT_NAMES[p.missingSuit]!.glyph}`}
+      </span>
+    ),
+    view.phase === 'handEnd' && result?.kind === 'exhaustive' && result.tenpai.includes(seat) && !p.reveal && <span key="ready" class="chip">{t('Ready')}</span>,
+  ].filter(Boolean);
+}
+
+export function Plates({ s, view, seats: arranged, seen }: { s: GameSession; view: PlayerView; seats: Seats; /** Who can be seen at the table, and needs no portrait. */ seen: (rel: number) => boolean }) {
   const seats = s.seats.value;
-  const me = view.seat ?? 0;
-  const deadline = s.deadline.value;
+  const deadline = s.decisionId.value ? s.deadline.value : null;
+  const clock = useCountdown(deadline);
   const result = view.phase === 'handEnd' || view.phase === 'gameEnd' ? view.lastResult : null;
   const unit = unitOf(view);
+  const roomy = arranged === 'wide';
   // a big screen has the room to show a fortune in full
-  const roomy = innerWidth >= 1200 && innerHeight >= 640;
   const cut = roomy ? Infinity : LONG;
   const write = writer(view, cut);
   const friends = s.transport.kind === 'online' ? online.value : null;
   const speech = useSpeech(friends);
+  // from left to right, as they sit
+  const row = view.players.filter((p) => relSeat(view, p.seat) !== 0).sort((a, b) => relSeat(view, b.seat) - relSeat(view, a.seat));
+
+  const asked = s.options.value?.kind, deciding = !!asked && asked !== 'continue';
+
+  /** What somebody is up to, or else who they are. */
+  const status = (d: SeatDisplay | undefined, seat: Seat, you: boolean, active: boolean): ComponentChildren => {
+    if (d?.kind === 'human' && !d.connected) return <span class="warn">{t('Reconnecting…')}</span>;
+    if (you && deciding && asked !== 'turn') return t('Your choice');
+    if (you && active && view.phase === 'turn') return t('Your turn');
+    if (view.phase === 'exchange' || view.phase === 'dingque') {
+      return view.players[seat]!.ready ? <span class="yes"><Icon name="check" size={16} />{t('Chosen')}</span> : you ? null : <><Thinking words={t('Choosing')} />{roomy ? t('Choosing') : null}</>;
+    }
+    if (active && view.phase === 'turn') return <><Thinking words={t('thinking')} />{roomy ? t('Thinking') : null}</>;
+    if (d?.kind === 'bot') {
+      const level = LEVELS.find((l) => l.id === d.level);
+      return !level ? arranged === 'phone' ? t('House') : t('House player') : roomy ? t('House player · {level}', { level: tr(level.name) }) : tr(level.name);
+    }
+    // a table that runs in this page is as near as can be
+    const rtt = !friends || (you && friends.link.kind === 'table') ? undefined : you ? friends.latency.value : d?.rtt;
+    if (typeof rtt === 'number') return <Signal rtt={rtt} number />;
+    if (friends?.room.value?.hostSeat === seat) return t('Host');
+    return you ? seatTitle(view.players[seat]!.wind) : null;
+  };
+
   return (
     <>
       {view.players.map((p) => {
         const rel = relSeat(view, p.seat);
         const d = seats[p.seat];
-        const isYou = view.seat === p.seat;
-        const active = (view.phase === 'turn' || view.phase === 'claim') && view.turn === p.seat;
-        const thinking = active && !isYou && view.phase === 'turn';
+        const you = view.seat === p.seat;
+        const yours = you && deciding;
+        // while you have a call to decide, it is not up to whoever discarded
+        const active = yours || (!deciding && (view.phase === 'turn' || view.phase === 'claim') && view.turn === p.seat);
         const delta = result?.deltas[p.seat] ?? 0;
-        const name = isYou ? t('You') : nameOfSeat(d, p.seat);
+        const name = you ? t('You') : nameOfSeat(d, p.seat);
         const said = speech.get(p.seat);
-        const rtt = !friends || friends.link.kind === 'table' && isYou ? undefined : isYou ? friends.latency.value : d?.rtt;
         const prefix = d?.kind === 'bot' ? name.indexOf(' ') + 1 : 0;
+        const chips = chipsOf(view, p.seat, you);
+        const kind = you ? 'you' : d?.kind === 'bot' ? 'house' : 'friend';
         return (
-          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={t('{name}, {wind} seat, {sum}', { name, wind: tr(['East', 'South', 'West', 'North'][p.wind]!), sum: worth(view, p.points) })}>
-            <div class="face">
-              <img src={portrait(d?.avatar)} alt="" />
-              <span class={`wind${p.seat === view.dealer ? ' dealer' : ''}`} title={p.seat === view.dealer ? t('Dealer') : undefined}>
-                {WIND_KANJI[p.wind]}
-              </span>
-              {isYou && deadline && s.decisionId.value ? <TimerRing deadline={deadline} /> : null}
-            </div>
-            <div class="player-info">
-              <div class="who">
-                <span>{prefix > 0 && <span class="honorific">{name.slice(0, prefix)}</span>}{name.slice(prefix)}</span>
-                {thinking ? (
-                  <span class="thinking" role="img" aria-label={t('thinking')}>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                ) : null}
-                {d?.kind === 'human' && d.connected && typeof rtt === 'number' ? <Signal rtt={rtt} /> : null}
-              </div>
-              <div class="score num" style={{ '--chars': sum(view, p.points, cut).length }}>
-                <CountUp value={p.points * unit} format={write} />
-                {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{change(view, delta, roomy ? LONG : TIGHT)}</span> : null}
+          <div
+            key={p.seat}
+            class={`plate rel${rel} ${kind}${active ? ' active' : ''}${d && !d.connected ? ' away' : ''}${seen(rel) ? ' seen' : ''}`}
+            role="group"
+            aria-label={t('{name}, {wind} seat, {sum}', { name, wind: tr(WINDS[p.wind]!), sum: worth(view, p.points) })}
+            style={{ '--i': row.indexOf(p), '--of': row.length }}
+          >
+            <span class={`seat-wind${p.seat === view.dealer ? ' dealer' : ''}`} lang="zh-Hant" title={p.seat === view.dealer ? t('Dealer') : undefined}>{WIND_KANJI[p.wind]}</span>
+            {seen(rel) ? null : <img class="plate-face" src={portrait(d?.avatar)} alt="" draggable={false} />}
+            <div class="plate-words">
+              <b class="who">{prefix > 0 ? <span class="honorific">{name.slice(0, prefix)}</span> : null}{name.slice(prefix)}</b>
+              <span class="score num" style={{ '--chars': sum(view, p.points, cut).length }}><CountUp value={p.points * unit} format={write} /></span>
+              <div class="plate-note">
+                {delta !== 0 ? <b class={`delta num ${delta > 0 ? 'up' : 'down'}`}>{change(view, delta, roomy ? LONG : TIGHT)}</b> : null}
+                {chips}
+                {delta !== 0 || (chips.length && !yours && (d?.connected ?? true)) ? null : <span class="status">{status(d, p.seat, you, active)}</span>}
               </div>
             </div>
-            {said ? <div key={said.id} class="speech" role="status"><span>{lineText(said)}</span></div> : null}
-            {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
-            <div class="chips">
-              {p.riichi ? <span class="chip riichi">{p.riichi.double ? t('Double riichi') : t('Riichi##declared')}</span> : null}
-              {p.reveal ? (
-                <span class="chip reveal" title={t('This hand lies open. Every payment to or from it is doubled.')}>
-                  {t('Revealed')}
-                  {isYou || result ? null : <span class="tiles" aria-label={t('waiting on')}>{p.reveal.waits.map((k) => <Tile key={k} kind={k} size={18} />)}</span>}
-                </span>
-              ) : null}
-              {p.won ? <span class="chip won">{t('Won')}</span> : null}
-              {p.missingSuit !== null ? (
-                <span class="chip que" title={t('Missing suit: {suit}', { suit: suitName(p.missingSuit).toLowerCase() })}>
-                  {pack() ? t('Missing suit: {suit}', { suit: suitName(p.missingSuit) }) : `缺 ${SUIT_NAMES[p.missingSuit]!.glyph}`}
-                </span>
-              ) : null}
-              {d && d.kind === 'human' && !d.connected ? <span class="chip away">{t('Reconnecting')}</span> : null}
-              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' && !p.reveal ? <span class="chip">{t('Ready')}</span> : null}
-            </div>
+            {you && clock ? (
+              <>
+                <span class="clock num" role="img" aria-label={t('{n} second left|{n} seconds left', { n: clock.seconds })}>{t('{n} s', { n: clock.seconds })}</span>
+                <span class={`time-left${clock.reserve ? ' reserve' : ''}`}><i style={{ width: `${Math.max(0, clock.part) * 100}%` }} /></span>
+              </>
+            ) : null}
+            {said ? <p key={said.id} class="say" role="status"><span>{lineText(said)}</span></p> : null}
+            {you && arranged !== 'phone' ? <Waits s={s} view={view} /> : null}
           </div>
         );
       })}
     </>
   );
+}
+
+/** What your hand waits on, unless a lesson asks you to find out. */
+export function Waits({ s, view }: { s: GameSession; view: PlayerView }) {
+  return view.seat !== null && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null;
 }

@@ -1,8 +1,10 @@
 /** The playable table, its HUD and in-game menu. */
-import { pack, para, t, tr } from '../../i18n/index.ts';
+import { listed, pack, para, t, tr } from '../../i18n/index.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { getVariant, type PlayerView, type VariantId } from '@mahjong/engine';
+import type { Framing, Side, Spots } from '../../scene/framing.ts';
+import { playSeating } from '../../scene/framing.ts';
 import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
@@ -15,26 +17,21 @@ import { ROOM_ART } from '../art.ts';
 import { roomById } from '../../scene/rooms.ts';
 import { wildWord } from '../../state/words.ts';
 import { kindName } from '../../tiles/names.ts';
-import { Chat } from '../Chat.tsx';
+import type { OnlineClient } from '../../net/online.ts';
+import { Chat, useUnread } from '../Chat.tsx';
+import { Icon } from '../icons.tsx';
 import { leaveFriends, LeaveTable, leavingEndsIt } from '../Online.tsx';
 import { borrowStage, stageRef } from '../stage.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
-import { Plates } from './Plates.tsx';
+import { People } from './People.tsx';
+import { Plates, Waits } from './Plates.tsx';
 import { Autos } from './Autos.tsx';
 import { ActionBar, Prompts, TileTip } from './Actions.tsx';
 import { ResultOverlay } from './Result.tsx';
 import { Coach } from './Coach.tsx';
 import { sound } from '../../audio/sfx.ts';
 import { leaveLesson } from '../../tutorial/play.ts';
-
-function MenuIcon() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-    </svg>
-  );
-}
 
 function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
   const stage = stageRef.value;
@@ -88,46 +85,41 @@ function Notices({ s, view }: { s: GameSession; view: PlayerView }) {
   );
 }
 
-function TalkIcon() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3 4.5h14v9H9l-4 3v-3H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-    </svg>
-  );
-}
-
-/** Opens the talk of the table. A dot says there is something you have not read. */
+/** Opens the talk of the table. */
 function TalkButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const last = online.value?.chat.value.at(-1)?.id ?? 0;
-  const [read, setRead] = useState(last);
-  useEffect(() => {
-    if (open) setRead(last);
-  }, [open, last]);
-  const unread = !open && last > read;
+  const unread = useUnread(online.value, open);
   return (
-    <button class={`icon-btn talk-btn${unread ? ' unread' : ''}`} aria-label={unread ? t('Chat, new messages') : t('Chat')} aria-expanded={open} onClick={onToggle}>
-      <TalkIcon />
+    <button class="btn chat-btn talk-btn" aria-label={unread ? t('Chat, new messages') : t('Chat')} aria-expanded={open} onClick={onToggle}>
+      <Icon name="chat" />
+      <span>{t('Chat')}</span>
+      {unread ? <span class="count" aria-hidden="true">{unread}</span> : null}
     </button>
   );
 }
 
-function TopBar({ view, onMenu, talk }: { view: PlayerView; onMenu: () => void; talk: ComponentChildren }) {
+/** Who is looking on. Their names are at the table, where there is room for them. */
+function Crowd({ c }: { c: OnlineClient }) {
+  const names = (c.room.value?.spectators ?? []).filter((x) => !x.you).map((x) => x.name);
+  if (!names.length) return null;
+  const words = t('Watching: {names}', { names: listed(names) });
+  return <span class="crowd plaque" role="img" aria-label={words} title={words}><Icon name="eye" /><span>{names.length === 1 ? names[0] : names.length}</span></span>;
+}
+
+function TopBar({ view, menu, onMenu, small, children }: { view: PlayerView; menu: boolean; onMenu: () => void; small: boolean; children: ComponentChildren }) {
   const { riichi, stakes = 1 } = getVariant(view.variant).coreRules(view.config.opts);
   return (
     <div class="topbar">
-      <button class="icon-btn" aria-label={t('Menu')} onClick={onMenu}>
-        <MenuIcon />
-      </button>
-      {talk}
+      <button class="btn icon-only menu-btn" aria-label={t('Menu')} aria-expanded={menu} onClick={onMenu}><Icon name="menu" /></button>
       <div class="round-card plaque">
         <b>{tr(view.handLabel)}</b>
         <span class="num">
-          {t('{count} tiles left', { count: view.wall.remaining })}
-          {stakes > 1 ? <span title={t('Every payment is multiplied by {stakes}', { stakes })}>{` · ${t('×{stakes} stakes', { stakes })}`}</span> : null}
+          {small ? t('{count} left', { count: view.wall.remaining }) : t('{count} tiles left', { count: view.wall.remaining })}
+          {stakes > 1 ? <span title={t('Every payment is multiplied by {stakes}', { stakes })}>{` · ${small ? `×${stakes}` : t('×{stakes} stakes', { stakes })}`}</span> : null}
           {riichi && view.honba > 0 ? <span title={t('Each honba adds {sum} to the next win', { sum: worth(view, (view.players.length - 1) * 100) })}>{` · ${t('{count} honba', { count: view.honba })}`}</span> : null}
           {riichi && view.pot > 0 ? <span title={t('Riichi deposits on the table go to the next winner')}>{` · ${t('{sum} in riichi sticks', { sum: sum(view, view.pot) })}`}</span> : null}
         </span>
       </div>
+      {children}
     </div>
   );
 }
@@ -222,32 +214,53 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
   );
 }
 
+/** How the table stands on the screen. */
+interface Standing {
+  framing: Framing;
+  spots: Spots;
+  w: number;
+  h: number;
+}
+
 export function Game() {
   const s = session.value;
   const host = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
   const [talk, setTalk] = useState(false);
   const [focus, setFocus] = useState(-1);
+  const [at, setAt] = useState<Standing | null>(null);
+  /** People sit down once the table stands still (ms). */
+  const [after, setAfter] = useState(0);
+  const coach = !!s?.tutorial || settings.value.coach;
 
   // the table, which may be standing there from the last screen
   const { quality } = settings.value, faces = atlas.value;
   useEffect(() => {
     if (!host.current || !faces || !s) return;
-    const lent = borrowStage(host.current, 'play', {
+    const el = host.current;
+    const lent = borrowStage(el, 'play', {
       onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
       onClick: (tile) => s.clickTile(tile),
-    });
+    }, { panel: 0, coach });
     if (!lent) return;
     let left = false;
+    const { stage } = lent;
+    const stand = () => setAt({ framing: stage.framing, spots: stage.spots(), w: el.clientWidth, h: el.clientHeight });
+    stage.onFrame = stand;
+    stand();
+    setAfter(stage.arriving);
+    const arrived = setTimeout(() => setAfter(0), stage.arriving);
     void lent.stage.ready.then(() => {
       if (!left) s.attach(lent.stage);
     });
     return () => {
       left = true;
+      clearTimeout(arrived);
       s.detach();
       lent.release();
     };
   }, [s, quality, !faces]);
+  useEffect(() => stageRef.value?.setBeside({ panel: 0, coach }), [coach, stageRef.value]);
 
   const view = s?.view.value ?? null;
   const o = s?.options.value ?? null;
@@ -297,7 +310,7 @@ export function Game() {
       e.preventDefault();
       e.stopPropagation();
       setTalk(false);
-      document.querySelector<HTMLElement>('.topbar .talk-btn')?.focus();
+      document.querySelector<HTMLElement>('.talk-btn')?.focus();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -307,29 +320,58 @@ export function Game() {
   const room = roomById(settings.value.room);
   /** The connection to the other people at the table. */
   const friends = s.transport.kind === 'online' ? online.value : null;
+  const seats = at?.framing.seats ?? 'wide';
+  const small = seats === 'phone' || seats === 'side';
+  const others = view?.players.map((p) => relSeat(view, p.seat)).filter((rel): rel is Side => rel !== 0) ?? [];
+  const seating = at ? playSeating(at.framing, at.spots, at.w, at.h, others) : null;
+  const px = (n: number) => `${Math.round(n)}px`;
   return (
-    <div class="game-screen" style={{ '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back }}>
+    <div
+      class="game-screen"
+      data-seats={seats}
+      style={{
+        '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back,
+        ...(at && seating ? {
+          // for the style sheet: the top of your hand from below, its left end, the first pixel of the table, and where the cards at the sides begin
+          '--hand': px(at.framing.rack?.height ?? at.h - at.spots.hand.y),
+          '--hand-left': px(at.spots.hand.x),
+          '--table': px(small || seats === 'square' ? at.framing.inset.top : at.spots.far.y),
+          '--cards': px(seating.cards),
+          '--person': px(seating.box[3]?.size ?? 0),
+          '--across': px(seating.box[2]?.size ?? 0),
+        } : {}),
+      }}
+    >
       <div class="backdrop" style={{ backgroundImage: `url(${ROOM_ART[room.id]})`, '--brightness': room.backdrop.brightness, '--shade': room.backdrop.shade, '--depth': room.backdrop.depth }} />
+      {view && seating ? <People s={s} view={view} box={seating.box} after={after} /> : null}
       <div class="stage-host" ref={host} />
-      {view ? (
-        <div class="hud">
-          <TopBar view={view} onMenu={() => {
+      {view && seating ? (
+        <div class={`hud${friends ? ' with-friends' : ''}`}>
+          <TopBar view={view} menu={menu} small={small} onMenu={() => {
             setTalk(false);
             setMenu(!menu);
-          }} talk={friends ? <TalkButton open={talk} onToggle={() => {
-            setMenu(false);
-            setTalk(!talk);
-          }} /> : null} />
-          <DoraCard view={view} />
-          {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
-          <Plates s={s} view={view} />
-          <Prompts s={s} view={view} />
-          <ActionBar s={s} view={view} menuOpen={menu} />
-          <Autos s={s} view={view} menuOpen={menu} />
-          {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
+          }}>
+            {friends ? <Crowd c={friends} /> : null}
+            <DoraCard view={view} />
+            {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
+          </TopBar>
+          <Plates s={s} view={view} seats={seats} seen={(rel) => !!seating.box[rel as Side]} />
+          <div class="near-hand">
+            <Prompts s={s} view={view} />
+            <ActionBar s={s} view={view} menuOpen={menu} />
+            {seats === 'phone' ? <Waits s={s} view={view} /> : null}
+            {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
+          </div>
+          <div class="tools">
+            <Autos s={s} view={view} menuOpen={menu || talk} />
+            {friends ? <TalkButton open={talk} onToggle={() => {
+              setMenu(false);
+              setTalk(!talk);
+            }} /> : null}
+          </div>
+          {coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />
-          {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
           <Notices s={s} view={view} />
           <ResultOverlay s={s} view={view} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}

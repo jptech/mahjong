@@ -146,9 +146,9 @@ export function ActionBar({ s, view, menuOpen }: { s: GameSession; view: PlayerV
 
   if (!actions.length) return null;
   return (
-    <div class={`actions${actions.length > 3 ? ' many' : ''}`} role="toolbar" aria-label={t('Your options')}>
+    <div class="actions" role="toolbar" aria-label={t('Your options')}>
       {o?.kind === 'claim' ? (
-        <div class={`claim-context plaque${canWin ? ' win' : ''}`}>
+        <div class={`claim-context${canWin ? ' win' : ''}`}>
           <span>
             {o.source === 'discard' ? t('{name} discarded', { name: seatName(s, o.from) })
               : o.source === 'kita' ? t('{name} set aside', { name: seatName(s, o.from) })
@@ -158,11 +158,11 @@ export function ActionBar({ s, view, menuOpen }: { s: GameSession; view: PlayerV
           {canWin ? <strong>{t('It completes your hand')}</strong> : null}
         </div>
       ) : canWin ? (
-        <div class="claim-context plaque win">
+        <div class="claim-context win">
           <strong>{t('Your hand is complete')}</strong>
         </div>
       ) : null}
-      {actions.map((a) => (
+      <div class="action-row">{actions.map((a) => (
         <button key={a.key} class={`action ${a.tone}${pulse(a) ? ' suggested' : ''}`} aria-pressed={a.pressed} onClick={a.run} aria-keyshortcuts={a.kbd}>
           {/* in Chinese the label is the glyph */}
           {a.glyph && !pack() ? <span class="g" aria-hidden="true">{a.glyph}</span> : null}
@@ -176,7 +176,7 @@ export function ActionBar({ s, view, menuOpen }: { s: GameSession; view: PlayerV
           ) : null}
           {a.kbd ? <kbd>{a.kbd}</kbd> : null}
         </button>
-      ))}
+      ))}</div>
     </div>
   );
 }
@@ -235,11 +235,11 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
           <p>{detail}</p>
           <div class="row">
             {vote || offer ? Array.from({ length: o.count + 1 }, (_, count) =>
-              <button key={count} disabled={forced !== undefined && forced !== count} class={`btn small ${s.advice.value?.count === count ? 'primary' : 'quiet'}`} onClick={() => pick(count)}>
+              <button key={count} disabled={forced !== undefined && forced !== count} class={`btn${s.advice.value?.count === count ? ' primary' : ''}`} onClick={() => pick(count)}>
                 {vote ? (count ? t('Yes, continue') : t('Stop')) : count === 0 ? t('None') : count}
               </button>) : <>
-              <button class="btn small quiet" onClick={suggest}>{t('Suggest')}</button>
-              <button class="btn small primary" disabled={sel.length < (s.tutorial?.guide.value.exchange?.length ?? (o.count - (c.blind ?? 0)))} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
+              <button class="btn" onClick={suggest}>{t('Suggest')}</button>
+              <button class="btn primary" disabled={sel.length < (s.tutorial?.guide.value.exchange?.length ?? (o.count - (c.blind ?? 0)))} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
                 {blind ? t('Pass {chosen} + {blind} blind', { chosen: sel.length, blind })
                   : [t('Pass {chosen}/{count} right', chosenOf), t('Pass {chosen}/{count} across', chosenOf), t('Pass {chosen}/{count} left', chosenOf)][to]}
               </button>
@@ -253,10 +253,10 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
         <h3>{t('Pass three tiles')}</h3>
         <p>{t('Choose three tiles of one suit to pass to another player. The direction is decided by dice once everyone has chosen.')}</p>
         <div class="row">
-          <button class="btn small quiet" onClick={suggest}>
+          <button class="btn" onClick={suggest}>
             {t('Suggest')}
           </button>
-          <button class="btn small primary" disabled={sel.length !== 3} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
+          <button class="btn primary" disabled={sel.length !== 3} onClick={() => s.act({ type: 'exchange', tiles: sel })}>
             {t('Pass {chosen}/3 tiles', { chosen: sel.length })}
           </button>
         </div>

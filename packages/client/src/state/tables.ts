@@ -258,6 +258,7 @@ export function seatsOf(room: RoomInfo): SeatDisplay[] {
     avatar: s.kind === 'bot' ? (s.persona ?? 'owl') : s.avatar,
     kind: s.kind,
     ...(s.persona ? { persona: s.persona } : {}),
+    ...(s.level ? { level: s.level } : {}),
     connected: s.connected,
     ...(s.rtt !== undefined ? { rtt: s.rtt } : {}),
     ...(s.you ? { you: true } : {}),

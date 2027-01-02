@@ -11,6 +11,7 @@ import { sound } from '../audio/sfx.ts';
 import { kindName } from '../tiles/names.ts';
 import { dealPuzzle, DRILLS, finished, gradeDiscard, gradeWaits, type DiscardPuzzle, type DrillId, type Puzzle, type WaitPuzzle } from '../tutorial/drills.ts';
 import type { DiscardRank } from '../tutorial/judge.ts';
+import { Icon } from './icons.tsx';
 import { KEYART } from './art.ts';
 import { RichText, Tile } from './Tile.tsx';
 
@@ -180,11 +181,7 @@ export function Drills() {
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <div class="sheet plaque learn drills" role="dialog" aria-labelledby="drills-title">
         <header class="learn-head">
-          <button class="icon-btn" aria-label={t('Back')} title={t('Back to lessons')} onClick={() => go('learn')}>
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4l-6 6 6 6M3 10h14" />
-            </svg>
-          </button>
+          <button class="btn icon-only" aria-label={t('Back')} title={t('Back to lessons')} onClick={() => go('learn')}><Icon name="back" /></button>
           <h2 id="drills-title">{t('Drills')}</h2>
           <p class="drill-streak num">
             <span>{t('Streak')} <b>{streak}</b></span>

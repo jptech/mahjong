@@ -3,7 +3,7 @@
  * going from one screen to the next moves the camera and sets nothing up again.
  */
 import { effect, signal } from '@preact/signals';
-import type { Shot } from '../scene/framing.ts';
+import type { Beside, Shot } from '../scene/framing.ts';
 import { Stage, type StageCallbacks, type StageSettings } from '../scene/stage.ts';
 import { atlas } from '../state/app.ts';
 import { settings, type Settings } from '../state/settings.ts';
@@ -24,7 +24,7 @@ function dispose(): void {
 }
 
 /** Put the table into `container`. Null before the tile faces are drawn. */
-export function borrowStage(container: HTMLElement, shot: Shot, cb: StageCallbacks, side = 0): { stage: Stage; release: () => void } | null {
+export function borrowStage(container: HTMLElement, shot: Shot, cb: StageCallbacks, beside: Beside): { stage: Stage; release: () => void } | null {
   const faces = atlas.peek(), s = settings.peek();
   if (!faces) return null;
   clearTimeout(putAway);
@@ -32,9 +32,9 @@ export function borrowStage(container: HTMLElement, shot: Shot, cb: StageCallbac
   // a canvas keeps the antialiasing it was made with
   if (stageRef.peek() && quality !== s.quality) dispose();
   const there = stageRef.peek();
-  if (there) there.moveTo(container, cb, shot, side);
+  if (there) there.moveTo(container, cb, shot, beside);
   quality = s.quality;
-  const stage = there ?? new Stage(container, faces, look(s), cb, shot, side);
+  const stage = there ?? new Stage(container, faces, look(s), cb, shot, beside);
   stageRef.value = stage;
   return {
     stage,

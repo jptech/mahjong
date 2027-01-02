@@ -21,7 +21,8 @@ import type { Atlas } from '../art/atlas.ts';
 import { Celebration } from './celebrate.ts';
 import { Dice } from './dice.ts';
 import { HOLD_MS, TilePress } from './press.ts';
-import { framingFor, type Framing, type Shot } from './framing.ts';
+import { framingFor, type Beside, type Framing, type Shot, type Spots } from './framing.ts';
+import { RackBoard } from './rack.ts';
 import { layout, relSeat, seatHandWorld, TW, wallSlotWorld, type LayoutInput, type Placement, type Region } from './layout.ts';
 import { roomEnvironment } from './room.ts';
 import { roomById } from './rooms.ts';
@@ -111,13 +112,6 @@ interface Pose {
   y: number;
 }
 
-/** Where things around the table go on the screen, in pixels of the canvas, for the shot being taken. */
-export interface Spots {
-  /** The far and near edges of the table. */
-  far: { y: number; left: number; right: number };
-  near: { y: number; left: number; right: number };
-}
-
 /** Compose simultaneous key renames across a sequence of events. */
 class RenameTracker {
   /** original key → current key */
@@ -173,16 +167,15 @@ export class Stage {
   private celebration = new Celebration();
   private dice = new Dice();
   private shot: Shot = 'play';
-  /** The width of a panel beside the table. */
-  private side = 0;
   /** Tiles in a full hand of the game on the table. */
   private handSize = 14;
-  private framing: Framing = framingFor('play', 1, 1);
+  private shown: Framing = framingFor('play', 1, 1);
   /** Where the camera sits to frame the whole table, and where it was when it set off for there. */
   private pose: Pose = { pitch: 1, distance: 50, x: 0, y: 0 };
   private glide: { from: Pose; at: number } | null = null;
   /** The rack takes a turned phone, or another game, to change. */
   private rack: LayoutInput['rack'] = null;
+  private board = new RackBoard();
   /** Told when the table moves on the screen. */
   onFrame: (() => void) | null = null;
   /** The winner the camera leans toward, and how far along it is (0 = whole table, 1 = right in). */
@@ -194,10 +187,9 @@ export class Stage {
     settings: StageSettings,
     private cb: StageCallbacks,
     shot: Shot = 'play',
-    side = 0,
+    private beside: Beside = { panel: 0, coach: false },
   ) {
     this.shot = shot;
-    this.side = side;
     this.settings = settings;
     this.budget = new FrameBudget(openingLevel(settings.quality, savedLevel(), Date.now()));
     // A table that steps down keeps its antialiasing until the next one. The browser picks the graphics chip: this scene need not wake a laptop's second one.
@@ -218,7 +210,7 @@ export class Stage {
     this.table = new Table(FELTS.find((f) => f.id === settings.felt) ?? FELTS[0]!, roomById(settings.room));
     this.scene.add(this.table.group);
     this.tiles = new TileField(this.atlasTex, THEMES[settings.tiles] ?? THEMES['jade']!);
-    this.scene.add(this.tiles.mesh, this.tiles.contacts, this.dice.mesh, this.celebration.group);
+    this.scene.add(this.tiles.mesh, this.tiles.contacts, this.dice.mesh, this.celebration.group, this.board.group);
 
     const el = this.renderer.domElement;
     el.addEventListener('webglcontextrestored', this.requestFrame);
@@ -228,7 +220,8 @@ export class Stage {
     el.addEventListener('pointercancel', this.cancelPress);
     el.addEventListener('pointerleave', this.onPointerLeave);
     el.addEventListener('click', this.onClick);
-    this.resizeObs = new ResizeObserver(() => this.resize());
+    // a screen that is going away takes its container to nothing, and the table is not to follow
+    this.resizeObs = new ResizeObserver(() => this.container.isConnected && this.resize());
     this.resizeObs.observe(container);
     this.resize();
     // Where the browser can build shaders in the background, wait for them; elsewhere the first frame does.
@@ -243,13 +236,13 @@ export class Stage {
    * Hand the table over to another screen. It keeps what lies on it, and the camera moves over to
    * where that screen wants the table.
    */
-  moveTo(container: HTMLElement, cb: StageCallbacks, shot: Shot, side = 0): void {
+  moveTo(container: HTMLElement, cb: StageCallbacks, shot: Shot, beside: Beside): void {
     this.cancelPress();
     this.cb = cb;
     this.interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, wild: null, emphasis: EMPTY };
     if (shot !== this.shot && !this.settings.reducedMotion) this.glide = { from: this.pose, at: performance.now() };
     this.shot = shot;
-    this.side = side;
+    this.beside = beside;
     if (container !== this.container) {
       this.resizeObs.disconnect();
       this.container = container;
@@ -264,11 +257,16 @@ export class Stage {
     return this.glide ? Math.max(0, this.glide.at + GLIDE_MS - performance.now()) : 0;
   }
 
-  /** The width of the panel beside the table has changed. */
-  setSide(side: number): void {
-    if (side === this.side) return;
-    this.side = side;
+  /** What shares the screen with the table has changed. */
+  setBeside(beside: Beside): void {
+    if (beside.panel === this.beside.panel && beside.coach === this.beside.coach) return;
+    this.beside = beside;
     this.resize();
+  }
+
+  /** How the table stands on the screen, for whatever is drawn over it. */
+  get framing(): Framing {
+    return this.shown;
   }
 
   /** What the room gives the table to reflect. */
@@ -879,7 +877,7 @@ export class Stage {
   private frame(): void {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    const f = (this.framing = framingFor(this.shot, w, h, this.handSize, this.side));
+    const f = (this.shown = framingFor(this.shot, w, h, this.handSize, this.beside));
     const box = { left: f.inset.left, right: w - f.inset.right, top: f.inset.top, bottom: h - f.inset.bottom };
     const points = f.points.map(([x, y, z]) => new Vector3(x, y, z));
     const tmp = new Vector3();
@@ -923,7 +921,8 @@ export class Stage {
     const h = this.container.clientHeight || 1;
     const look = new Vector3(0, 0, 0);
     const back = new Vector3(0, Math.sin(pose.pitch), Math.cos(pose.pitch)).multiplyScalar(pose.distance);
-    if (this.lean && k > 0) {
+    // the rack of a phone would be left behind
+    if (this.lean && k > 0 && !this.shown.rack) {
       // a narrow screen already fits the table edge to edge: turn toward the winner, hardly nearer
       const wide = this.camera.aspect >= 1.3;
       const to = [new Vector3(0, 0, 4), new Vector3(3.4, 0, 2), new Vector3(0, 0, -4), new Vector3(-3.4, 0, 2)][this.lean.rel]!;
@@ -971,13 +970,14 @@ export class Stage {
         const [l, r] = [-16.7, 16.7].map((x) => this.toScreen(new Vector3(x, 0.3, z))) as [{ x: number; y: number }, { x: number; y: number }];
         return { y: l.y, left: l.x, right: r.x };
       };
-      return { far: side(-16.7), near: side(16.7) };
+      return { far: side(-16.7), near: side(16.7), hand: this.toScreen(new Vector3(-10.4, 2.3, 13.95)) };
     });
   }
 
   /** The rack of a phone stands square to the eye, so its tiles are as large as the screen allows and never lean. */
   private layRack(): void {
-    const r = this.framing.rack;
+    const r = this.shown.rack;
+    this.board.group.visible = !!r;
     if (!r) {
       if (!this.rack) return;
       this.rack = null;
@@ -996,6 +996,7 @@ export class Stage {
         // the top of a tile leans back a little, which shows its thickness
         const lean = quat.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.1));
         const scale = (r.tile * px) / TW;
+        this.board.place(this.camera.position, at, quat, px, w, h, r.height);
         return {
           columns: r.columns,
           slot: (row, column, last) => ({
@@ -1096,6 +1097,7 @@ export class Stage {
     this.tiles.dispose();
     this.dice.dispose();
     this.celebration.dispose();
+    this.board.dispose();
     this.atlasTex.dispose();
     this.environment.dispose();
     this.renderer.dispose();

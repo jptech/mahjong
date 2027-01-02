@@ -3,6 +3,7 @@ import { getVariant, VARIANT_LIST } from '@mahjong/engine';
 import { label, lang, pack, t, tr, type MessageKey } from '../i18n/index.ts';
 import { SOURCES, type RuleSection, type ScoringGroup } from '../rules/content.ts';
 import { basics, controls, guide as guideOf } from '../rules/local.ts';
+import { Icon } from './icons.tsx';
 import { KEYART } from './art.ts';
 import { go, returnTo, rulesPage, type RulesPage } from '../state/app.ts';
 import { RichText, TileString } from './Tile.tsx';
@@ -160,11 +161,7 @@ export function Rules() {
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <div class="sheet plaque book" role="dialog" aria-labelledby="rules-title">
         <header class="book-head">
-          <button class="icon-btn" aria-label={returnTo.value === 'game' ? t('Back to the table') : t('Back')} onClick={() => go(returnTo.value)}>
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4l-6 6 6 6M3 10h14" />
-            </svg>
-          </button>
+          <button class="btn icon-only" aria-label={returnTo.value === 'game' ? t('Back to the table') : t('Back')} onClick={() => go(returnTo.value)}><Icon name="back" /></button>
           <h2 id="rules-title">{t('Rule book')}</h2>
           <select class="input chapter-select" aria-label={t('Chapter')} value={page} onChange={(e) => changeChapter(chapterIds[e.currentTarget.selectedIndex]!)}>
             {chapterIds.map((id) => <option key={id} value={id}>

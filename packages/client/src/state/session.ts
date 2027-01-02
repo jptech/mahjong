@@ -23,6 +23,7 @@ import { realScheduler, type Scheduler } from '@mahjong/host';
 import type { MatchTransport } from '../net/transport.ts';
 import type { TutorialMatch } from '../tutorial/runner.ts';
 import { advise, type Advice } from '../tutorial/coach.ts';
+import { undealt } from '../scene/bare.ts';
 import type { Stage } from '../scene/stage.ts';
 import { sound } from '../audio/sfx.ts';
 import { settings } from './settings.ts';
@@ -40,6 +41,8 @@ export interface SeatDisplay {
   avatar: string;
   kind: 'human' | 'bot' | 'open';
   persona?: string;
+  /** How hard a house player plays, by its id. */
+  level?: string;
   connected: boolean;
   /** Round trip to the table in ms, for people once it is known. */
   rtt?: number;
@@ -97,6 +100,8 @@ export class GameSession {
   readonly seats = signal<SeatDisplay[]>([]);
   /** View shown by the HUD (lags the stage by the animation time). */
   readonly view = signal<PlayerView | null>(null);
+  /** The tiles are still coming round. */
+  readonly dealing = signal(false);
   readonly decisionId = signal<string | null>(null);
   /** Time for the pending decision, and when it began by this page's clock. */
   readonly deadline = signal<Countdown | null>(null);
@@ -249,6 +254,9 @@ export class GameSession {
         this.notices.value = [];
         this.stamps.value = [];
         this.announcement.value = '';
+        // everybody is at the table while the tiles come round
+        this.dealing.value = !snapshot;
+        if (!snapshot) this.view.value = undealt(u.view);
         if (this.autos.value.discard && (!snapshot || u.view.handsPlayed !== this.view.value?.handsPlayed)) {
           this.autos.value = { ...this.autos.value, discard: false };
         }
@@ -282,6 +290,7 @@ export class GameSession {
     const waved = id !== null && this.autoTried !== id && this.autoFor(u.view)?.type === 'pass';
     batch(() => {
       this.view.value = u.view;
+      this.dealing.value = false;
       this.decisionId.value = waved ? null : id;
       this.deadline.value = id && u.deadline ? { base: u.deadline.base, bank: u.deadline.bank, began: this.began } : null;
       if (!id) this.riichiMode.value = false;

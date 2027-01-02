@@ -8,6 +8,7 @@ import { lessonsDone, startLesson } from '../tutorial/play.ts';
 import type { Lesson } from '../tutorial/types.ts';
 import { drills } from '../state/drills.ts';
 import { DRILLS, type DrillId } from '../tutorial/drills.ts';
+import { Icon } from './icons.tsx';
 import { KEYART, portrait } from './art.ts';
 import { openDrill } from './Drills.tsx';
 import { parseNotation } from './Tile.tsx';
@@ -125,11 +126,7 @@ export function Learn() {
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <div class="sheet plaque learn" role="dialog" aria-labelledby="learn-title">
         <header class="learn-head">
-          <button class="icon-btn" aria-label={t('Back')} title={t('Back to main menu')} onClick={() => go('title')}>
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4l-6 6 6 6M3 10h14" />
-            </svg>
-          </button>
+          <button class="btn icon-only" aria-label={t('Back')} title={t('Back to main menu')} onClick={() => go('title')}><Icon name="back" /></button>
           <h2 id="learn-title">{t('Learn to play')}</h2>
           <div class="learn-progress num">
             {t('{done} of {all} lessons complete', { done: completed, all: LESSONS.length })}

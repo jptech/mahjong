@@ -48,7 +48,7 @@ export function setGuestLevel(level: Level, seat?: number): void {
 }
 
 const you = (): SeatDisplay => ({ name: 'You', avatar: settings.value.avatar, kind: 'human', connected: true, you: true });
-const atHouse = (id: string): SeatDisplay => ({ name: persona(id).name, avatar: id, kind: 'bot', persona: id, connected: true });
+const atHouse = (id: string, level: string): SeatDisplay => ({ name: persona(id).name, avatar: id, kind: 'bot', persona: id, level, connected: true });
 
 /** Sit down and play what is set up. */
 export function startSolo(): void {
@@ -57,7 +57,7 @@ export function startSolo(): void {
   clearSave();
   const opponents = guests.value.slice(0, guestCount.value);
   const match = LocalMatch.start({ config: soloConfig.value, me: { name: s.name || 'You', avatar: s.avatar }, opponents, levels: levels.value, speed: s.speed });
-  session.value = new GameSession(match, [you(), ...opponents.map(atHouse)]);
+  session.value = new GameSession(match, [you(), ...opponents.map((id, i) => atHouse(id, levels.value[i] ?? 'normal'))]);
   go('game');
 }
 
@@ -69,7 +69,7 @@ export function resumeSolo(): void {
   const house = match.seats.slice(1);
   setGame(match.config.variant, match.config.opts);
   updateSettings({ lastOpponents: house.map((s) => s.persona ?? 'owl') });
-  session.value = new GameSession(match, [{ ...you(), avatar: match.seats[0]!.avatar }, ...house.map((s) => atHouse(s.persona ?? 'owl'))]);
+  session.value = new GameSession(match, [{ ...you(), avatar: match.seats[0]!.avatar }, ...house.map((s) => atHouse(s.persona ?? 'owl', s.level ?? 'normal'))]);
   go('game');
 }
 
