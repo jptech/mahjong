@@ -40,7 +40,7 @@ export const GUANGDONG: VariantGuide = {
   ],
   houseRules: [
     'This is a 108-tile table without horses or wild tiles. Other Guangdong tables use different sets and bonuses.',
-    'Choose 4, 8 or 16 hands. The Quick preset plays four and disables robbing a kong.',
+    'The Self-draw only preset disables robbing a kong.',
     'Seven Pairs and its luxury form are on by default. You can turn both off together.',
   ],
 };

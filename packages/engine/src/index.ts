@@ -14,3 +14,4 @@ export * from './testing.ts';
 export * from './core/view.ts';
 export * from './core/outlook.ts';
 export { hkTableValue } from './variants/hk.ts';
+export { handCap, roundsOf } from './variants/match.ts';

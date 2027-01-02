@@ -2,6 +2,7 @@
 import type { PlayerView, ScoreItem, Transfer, VariantId, WinRecord } from '@mahjong/engine';
 import { GUIDES } from './content.ts';
 import { callWord } from '../state/words.ts';
+import { stakesOf } from '../state/match.ts';
 
 export const points = (n: number) => n.toLocaleString('en-US');
 
@@ -27,8 +28,25 @@ export function patternDescription(variant: VariantId, item: ScoreItem): string 
   return match?.description;
 }
 
-/** Describe the settled hand. The engine supplies the actual caps, base and transfers. */
-export function explainWin(view: Pick<PlayerView, 'variant' | 'config' | 'dealer'>, w: WinRecord): string[] {
+type TableView = Pick<PlayerView, 'variant' | 'config' | 'dealer'>;
+
+/**
+ * Describe the settled hand. The explanation works in the ruleset's ordinary values, the ones in the
+ * rule book, and the last line turns them into what was really paid at this table's stakes.
+ */
+export function explainWin(view: TableView, w: WinRecord): string[] {
+  const stakes = stakesOf(view);
+  if (stakes === 1) return explainValue(view, w);
+  const transfers = w.transfers.map((t) => ({ ...t, amount: t.amount / stakes }));
+  const due = transfers.filter((t) => t.to === w.seat).reduce((sum, t) => sum + t.amount, 0);
+  return [
+    ...explainValue(view, { ...w, transfers }),
+    `The stakes here multiply every payment by ${stakes}, so the ${points(due)} points due to the winner become ${points(due * stakes)}.`,
+  ];
+}
+
+/** The engine supplies the actual caps, base and transfers. */
+function explainValue(view: TableView, w: WinRecord): string[] {
   const { basePoints, summary, items, title, fuDetails } = w.evaluation;
   const base = points(basePoints);
   const provider = w.robbedKita ? 'The player who set North aside' : w.robbedKong ? `The player whose ${callWord(view.variant, 'kan').toLowerCase()} was robbed` : 'The discarder';

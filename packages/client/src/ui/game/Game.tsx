@@ -7,6 +7,7 @@ import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
 import { NearbyHost } from '../../net/nearby.ts';
+import { formatOf, matchFacts } from '../../state/match.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
@@ -70,7 +71,7 @@ function Notices({ s, view }: { s: GameSession; view: PlayerView }) {
 }
 
 function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
-  const riichi = getVariant(view.variant).coreRules(view.config.opts).riichi;
+  const { riichi, stakes = 1 } = getVariant(view.variant).coreRules(view.config.opts);
   return (
     <div class="topbar">
       <button class="icon-btn" aria-label="Menu" onClick={onMenu}>
@@ -80,6 +81,7 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
         <b>{view.handLabel}</b>
         <span class="num">
           {view.wall.remaining} tiles left
+          {stakes > 1 ? <span title={`Every payment is multiplied by ${stakes}`}>{` · ×${stakes} stakes`}</span> : null}
           {riichi && view.honba > 0 ? <span title={`Each honba adds ${(view.players.length - 1) * 100} points to the next win`}>{` · ${view.honba} honba`}</span> : null}
           {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${view.pot.toLocaleString('en-US')} in riichi sticks`}</span> : null}
         </span>
@@ -124,6 +126,12 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
   const view = s.view.value;
   return (
     <div class="drawer plaque" role="menu">
+      {view && !s.tutorial ? (
+        <p class="drawer-note" role="presentation">
+          <b>{`${formatOf(view.variant, view.config.opts)?.name ?? 'Custom'} match, hand ${view.handsPlayed + Number(!view.over)}`}</b>
+          {matchFacts(view.variant, view.config.opts).join(' · ')}
+        </p>
+      ) : null}
       <button class="btn quiet" role="menuitem" onClick={() => { onClose(); settingsOpen.value = true; }}>
         Settings
       </button>

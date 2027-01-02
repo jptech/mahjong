@@ -3,7 +3,7 @@ import {
   americanPlan, isBonusId, isJoker, JOKER, kindOf, kindToString, previewWin, tileToString, waitOutlook,
   type Action, type AmericanPlan, type Meld, type PlayerView, type TileId,
 } from '@mahjong/engine';
-import { seenCounts } from './analysis.ts';
+import { rulesOf, seenCounts } from './analysis.ts';
 import { lapses, wobble, type Persona } from './personas.ts';
 
 interface Advice {
@@ -164,7 +164,7 @@ export function americanAdvice(view: PlayerView): Advice {
       const kind = ck(tsumo ? view.drawn! : view.claimTile!);
       const score = previewWin(view, { concealed: view.hand, kind, tsumo });
       const payment = tsumo ? 'Everyone pays double for a self-draw.' : 'The discarder pays double.';
-      const win = score ? score.items[0]!.name + ' and collect ' + score.value + ' points' : 'this line';
+      const win = score ? score.items[0]!.name + ' and collect ' + (score.value * (rulesOf(view).stakes ?? 1)).toLocaleString('en-US') + ' points' : 'this line';
       return { say: 'Declare Mahjong for ' + win + '. ' + payment, action };
     }
     case 'exchange': {

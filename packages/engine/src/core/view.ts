@@ -154,7 +154,7 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
     variant: s.config.variant,
     config: { variant: s.config.variant, opts: { ...s.config.opts } },
     // The final acknowledgement increments the completed count without dealing again.
-    handLabel: game.variant.handLabel({ roundWind: h.roundWind, handNumber: h.handNumber, handsPlayed: s.handsPlayed - Number(s.over) }),
+    handLabel: game.variant.handLabel({ roundWind: h.roundWind, lap: h.lap, handNumber: h.handNumber, handsPlayed: s.handsPlayed - Number(s.over) }),
     roundWind: h.roundWind,
     handNumber: h.handNumber,
     handsPlayed: s.handsPlayed,

@@ -15,11 +15,11 @@ import type { GameState } from '../core/state.ts';
 import type { CoreRules, OptionDef, OptionValue, ScoreItem, Transfer, WinEvaluation } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { isDragon, isFlowerKind, isHonor, isSeasonKind, isWind, kindOf } from '../tiles.ts';
-import { simpleStandings, windRoundAdvance } from './hk.ts';
+import { simpleStandings } from './hk.ts';
+import { bust, matchRules, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
 import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface ShanghaiOpts {
-  length: 'east' | 'full';
   base: number;
   fence: number;
   requirement: 'qhp' | 'strict' | 'any';
@@ -166,19 +166,11 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
   return { transfers: [], notes: [], tenpai: [], reveal: [], dealerRepeats: o(game).dealerRepeatsOnDraw };
 }
 
-const WINDS = ['East', 'South', 'West', 'North'];
-
 const optionDefs: OptionDef[] = [
-  {
-    key: 'length',
-    label: 'Match length',
-    type: 'select',
-    default: 'full',
-    choices: [
-      { value: 'east', label: 'East round only' },
-      { value: 'full', label: 'Full game (four winds)' },
-    ],
-  },
+  windLength,
+  startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
+  stakes,
+  bust,
   { key: 'base', label: 'Base flowers (底花)', type: 'select', default: 2, choices: [1, 2, 5].map((v) => ({ value: v, label: `${v}` })) },
   { key: 'fence', label: 'Fence / limit (勒子)', type: 'select', default: 100, choices: [50, 100, 200].map((v) => ({ value: v, label: `${v} points` })) },
   {
@@ -195,7 +187,6 @@ const optionDefs: OptionDef[] = [
   { key: 'noFlowerBonus', label: 'No bonus tiles counts as 10 flowers (无花果)', type: 'bool', default: true },
   { key: 'robKongPaysAll', label: 'Robbed kong costs three shares', description: 'The player whose kong was robbed pays the full self-draw amount.', type: 'bool', default: false },
   { key: 'dealerRepeatsOnDraw', label: 'Dealer keeps the deal on a draw', type: 'bool', default: true },
-  { key: 'startingPoints', label: 'Starting points', type: 'select', default: 1000, choices: [500, 1000, 2000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
 
 export const shanghai: Variant = {
@@ -208,11 +199,12 @@ export const shanghai: Variant = {
   optionDefs,
   pointsLabel: 'pts',
   presets: [
-    { id: 'standard', name: 'Qing-Hun-Peng (Full game)', description: 'Four wind rounds; flush, All Pungs or Seven Pairs required.', opts: {} },
-    { id: 'quick', name: 'Quick (East round)', description: 'A single wind round.', opts: { length: 'east' } },
+    { id: 'standard', name: 'Qing-Hun-Peng', description: 'Win with a flush, All Pungs, Seven Pairs or a limit hand.', opts: {} },
     { id: 'strict', name: 'Strict', description: 'No Seven Pairs or Thirteen Orphans. A robbed kong costs three shares.', opts: { requirement: 'strict', robKongPaysAll: true } },
-    { id: 'open', name: 'Open hands', description: 'Any complete hand may win.', opts: { requirement: 'any', length: 'east' } },
+    { id: 'open', name: 'Open hands', description: 'Any complete hand may win.', opts: { requirement: 'any' } },
   ],
+  formats: windFormats({ high: 5000, knockout: { startingPoints: 1000, stakes: 5 } }),
+  matchHands: (opts) => roundHands(opts),
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as ShanghaiOpts;
     return {
@@ -239,13 +231,13 @@ export const shanghai: Variant = {
       bloodyBattle: false,
       missingSuit: false,
       exchangeThree: false,
-      startingPoints: Number(op.startingPoints),
+      ...matchRules(opts),
     };
   },
   evaluate,
   winTransfers,
   exhaustiveDraw,
-  advance: (game, result) => windRoundAdvance(game, result, o(game).length === 'east' ? 1 : 4),
+  advance: windRoundAdvance,
   standings: simpleStandings,
-  handLabel: (g) => `${WINDS[g.roundWind % 4]} ${g.handNumber + 1}`,
+  handLabel: windLabel,
 };

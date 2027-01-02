@@ -57,7 +57,7 @@ export function sanmaGuide(riichi: VariantGuide): VariantGuide {
       'Build your own sequences. You can call Pon and Kan.',
       'Kita sets aside [4z] for a bonus and a replacement draw.',
       'Every win needs a yaku.',
-      'Start at 35,000 and aim for 40,000.',
+      'Start at 35,000 and aim for 40,000 by default.',
     ],
     sections: [
       {
@@ -133,9 +133,9 @@ export function sanmaGuide(riichi: VariantGuide): VariantGuide {
       {
         id: 'game-end', title: 'Three deals per round',
         body: [
-          'East 1, East 2 and East 3 give everyone the deal once, plus repeats. Standard continues through South 3. Quick finishes with East. The no-red preset removes both red fives and uses +20 / 0 / −20 placement bonuses.',
-          'By default, going below zero ends play. On the final deal, a dealer who wins or finishes ready and leads outright at the target can finish immediately. If nobody reaches the target, play one more wind, stopping as soon as anyone qualifies.',
-          'Ties favor the earlier seat starting from the first dealer. The leader takes leftover deposits. Subtract the target from your points, divide by 1,000 and add the placement bonus (uma). First place also gets three times the difference between target and starting points, divided by 1,000.',
+          'East 1, East 2 and East 3 give everyone the deal once, plus repeats. A standard match continues through South 3. You can also play East alone, or four or eight rounds of three deals. The no-red preset removes both red fives and uses +20 / 0 / −20 placement bonuses.',
+          'By default, going below zero ends play. On the final deal, a dealer who wins or finishes ready and leads outright at the target can finish immediately. If nobody reaches the target, play one more wind, stopping as soon as anyone qualifies. Matches of four rounds or more have no extra wind.',
+          'Ties favor the earlier seat starting from the first dealer. The leader takes leftover deposits. Subtract the target from your points, divide by 1,000 and add the placement bonus (uma). First place also gets three times the difference between target and starting points, divided by 1,000. With 70,000 or 100,000 points to start, the target is the starting stack and there is no such bonus.',
           'At the defaults the uma is +15 / 0 / −15 and first place gets another 15. Finishing with 45,000 / 35,000 / 25,000 points gives +35 / −5 / −30.',
         ],
       },

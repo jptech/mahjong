@@ -2,6 +2,7 @@
 import type { ScoreItem } from '../core/types.ts';
 import type { Variant, WinContext } from '../core/variant.ts';
 import { countAll, GREEN_KINDS, isSetLike, item, nineGates, setHasTerminal, suitProfile, type Reading } from './shared.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
 import { bestReading, rounds, seats, total, traditionalRules } from './traditional.ts';
 
 function patterns(ctx: WinContext, r: Reading): ScoreItem[] {
@@ -32,16 +33,21 @@ export const guangdong: Variant = {
   tagline: 'Three suits, no chows, win by self-draw',
   description: 'Draw your own winning tile. You can still call pungs and kongs, and a kong pays straight away. By default you can also win by robbing an added kong.',
   optionDefs: [
-    { key: 'hands', label: 'Hands', type: 'select', default: 8, choices: [4, 8, 16].map(value => ({ value, label: String(value) })) },
+    handsLength(8, [4, 8, 16, 32]),
+    startingPoints(100, [50, 100, 200, 500, 1000, 10000]),
+    stakes,
+    bust,
     { key: 'robKong', label: 'Allow robbing an added kong', type: 'bool', default: true },
     { key: 'sevenPairs', label: 'Allow Seven Pairs', type: 'bool', default: true },
   ],
   presets: [
-    { id: 'standard', name: 'Standard', description: 'Eight hands. You may rob an added kong.', opts: {} },
-    { id: 'quick', name: 'Quick', description: 'Four hands, self-draw wins only.', opts: { hands: 4, robKong: false } },
+    { id: 'standard', name: 'Standard', description: 'Win by self-draw, or by robbing an added kong.', opts: {} },
+    { id: 'selfdraw', name: 'Self-draw only', description: 'Nobody can rob a kong. Every win comes from your own draw.', opts: { robKong: false } },
   ],
+  formats: handFormats({ high: 500, knockout: { startingPoints: 50, stakes: 5 } }),
+  matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
-    honors: false, chi: false, noDiscardWins: true, startingPoints: 100, deadWall: 0,
+    ...matchRules(o), honors: false, chi: false, noDiscardWins: true, deadWall: 0,
     forms: { sevenPairs: !!o.sevenPairs, sevenPairsAllowQuad: true, thirteenOrphans: false },
   }),
   evaluate(g, ctx) {

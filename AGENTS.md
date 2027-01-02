@@ -25,7 +25,7 @@ bun run dev                     # server + client with hot reload on :3000 (PORT
 bun run typecheck               # ~0.2 s (TypeScript 7)
 bun test                        # every package, or bun test packages/engine
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
-bun run sim presets 1           # full match per preset with point conservation and exact replay checks
+bun run sim presets 1           # full match per preset and match format with point conservation and exact replay checks (add a ruleset id for just that one)
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
@@ -49,7 +49,7 @@ packages/engine    rules only, no I/O
   core/last-copy.ts  public evidence for Last Tile
   core/deal.ts       shared deal order for the engine, prepared walls and animation
   core/variant.ts    the Variant interface every ruleset implements
-  variants/          one entry per ruleset, index.ts (registry), shared.ts and traditional.ts (helpers)
+  variants/          one entry per ruleset, index.ts (registry), match.ts (length, stakes, going broke, formats), shared.ts and traditional.ts (helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
 packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts (the cast and the difficulty levels)
 packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
@@ -57,7 +57,7 @@ packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
-  state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
+  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
@@ -122,6 +122,8 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma uses three seats and an 18-tile reserve. Extracted Norths sit in `flowers`.
 - American `exchange` includes passes, votes and offers. Use `options.charleston` and the supplied count. Card wins and exposures must match a Garden card line.
 - Competition Rules conceal all four tiles of another player’s concealed kong until settlement. The UI must not assume every meld has visible tile ids.
+- Stakes are applied once, in `Game.pay`. Variants, bots and `hand.transfers` work in single stakes; what a `HandResult` says was paid is at the table's stakes. Text that quotes points from a score must multiply by `stakesOf(view)`.
+- `hand.roundWind` is always 0–3. In a match that goes around the winds again, `hand.lap` counts the laps.
 - Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
 - Shanghai rules vary from table to table. This game plays one documented house ruleset (README, rule book).
 - The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`.

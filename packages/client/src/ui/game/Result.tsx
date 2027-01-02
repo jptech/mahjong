@@ -1,11 +1,12 @@
 /** The hand, scoring breakdown and settlement at the end of play. */
 import { useEffect, useState } from 'preact/hooks';
-import { doraFromIndicator, getVariant, kindOf, type Transfer, type HandResult, type Meld, type PlayerView, type WinRecord } from '@mahjong/engine';
+import { doraFromIndicator, getVariant, kindOf, type Transfer, type HandResult, type Meld, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
 import type { GameSession } from '../../state/session.ts';
 import { seatName } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { go, returnTo, rulesPage, screen } from '../../state/app.ts';
 import { settings } from '../../state/settings.ts';
+import { brokeSeats, stakesOf } from '../../state/match.ts';
 import { callWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
 import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
@@ -142,6 +143,7 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
   const v = getVariant(view.variant);
   const redFives = v.coreRules(view.config.opts).redFives;
   const [expanded, setExpanded] = useState(!!s.tutorial || settings.value.coach);
+  const stakes = stakesOf(view);
   const gained = w.transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
   const scores = w.evaluation.extra?.scores;
   const differences = w.transfers.filter(t => t.to !== w.seat);
@@ -165,7 +167,7 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
           <b class="num">
             <CountUp value={gained} from={0} ms={650 + w.evaluation.grade * 250} prefix="+" />
           </b>
-          <small>{w.evaluation.title}</small>
+          <small>{w.evaluation.title}{stakes > 1 ? ` · ×${stakes} stakes` : ''}</small>
         </div>
       </div>
       <WinHand view={view} w={w} redFives={redFives} />
@@ -256,6 +258,13 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
   );
 }
 
+/** "Lady Crane is below zero", "You and Lady Crane are below zero". */
+function goneBroke(s: GameSession, seats: Seat[]): string {
+  const names = seats.map((x) => seatName(s, x));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return `${list} ${names.length > 1 || names[0] === 'You' ? 'are' : 'is'} below zero`;
+}
+
 export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView }) {
   const result = view.phase === 'handEnd' ? view.lastResult : null;
   const lessonWin = s.tutorial?.complete.value ? s.tutorial.win : null;
@@ -294,6 +303,9 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
       </div>
     );
   }
+  const stakes = stakesOf(view);
+  const staked = stakes > 1 ? ` These amounts include the ×${stakes} stakes.` : '';
+  const broke = result ? brokeSeats(view, result.points) : [];
   const wins = result?.wins ?? (lessonWin ? [lessonWin] : []);
   const w = wins[Math.min(tab, wins.length - 1)];
   return (
@@ -341,7 +353,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
         {result?.kongPayments && (
           <div class="score-math">
             <h3>Kong payments</h3>
-            <p>Paid during play and included in the hand totals below.</p>
+            <p>Paid during play and included in the hand totals below.{staked}</p>
             <Transfers s={s} transfers={result.kongPayments} showRecipient />
           </div>
         )}
@@ -349,6 +361,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
           <div class="score-math">
             <h3>Draw payments</h3>
             {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
+            {staked ? <p>{staked.trim()}</p> : null}
             <Transfers s={s} transfers={result.transfers} showRecipient />
           </div>
         )}
@@ -360,7 +373,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
           </div>
         )}
         <div class="result-foot">
-          <span class="note">{result?.dealerRepeats ? 'The dealer keeps the deal.' : ''}</span>
+          <span class="note">{broke.length ? `${goneBroke(s, broke)}, so the match ends here.` : result?.dealerRepeats ? 'The dealer keeps the deal.' : ''}</span>
           <button class="btn quiet small" onClick={() => {
             rulesPage.value = view.variant;
             returnTo.value = 'game';
@@ -369,7 +382,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
           <button class="btn quiet small" onClick={() => setHidden(true)}>
             View table
           </button>
-          {s.tutorial ? null : <ContinueButton s={s} label={view.over ? 'See final standings' : 'Next hand'} />}
+          {s.tutorial ? null : <ContinueButton s={s} label={view.over || broke.length ? 'See final standings' : 'Next hand'} />}
         </div>
         {s.tutorial?.complete.value ? (
           <div class="result-lesson">
@@ -385,6 +398,7 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
   const st = view.standings;
   if (!st || view.phase !== 'gameEnd') return null;
   const rules = getVariant(view.variant).coreRules(view.config.opts);
+  const broke = brokeSeats(view, view.players.map((p) => p.points));
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Final standings">
       <div class="result plaque">
@@ -392,7 +406,8 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
           <div>
             <h2>Final standings</h2>
             <p>
-              {getVariant(view.variant).name}, {view.handsPlayed} hands played
+              {getVariant(view.variant).name}, {view.handsPlayed === 1 ? 'one hand' : `${view.handsPlayed} hands`} played.
+              {broke.length ? ` ${goneBroke(s, broke)}, which ended the match.` : ''}
             </p>
           </div>
         </div>

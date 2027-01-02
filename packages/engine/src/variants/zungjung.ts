@@ -3,7 +3,8 @@ import type { ScoreItem } from '../core/types.ts';
 import type { Variant, WinContext } from '../core/variant.ts';
 import { isDragon, isWind, isYaochu, kindOf } from '../tiles.ts';
 import { countAll, isClosedHand, isSetLike, item, nineGates, setHasYaochu, suitProfile, type Reading } from './shared.ts';
-import { bestReading, length, rounds, seats, total, traditionalRules } from './traditional.ts';
+import { bust, matchRules, roundHands, stakes, startingPoints, windFormats, windLength } from './match.ts';
+import { bestReading, rounds, seats, total, traditionalRules } from './traditional.ts';
 
 // Shared with the reference in the rule book to keep the point values in step.
 export const ZJ_PATTERNS = {
@@ -132,15 +133,20 @@ export const zungjung: Variant = {
   tagline: 'Add patterns together, rotate every hand',
   description: 'A point system by Alan Kwan. Combine scoring patterns and watch who discards each tile first. The dealer changes after every hand, even a draw.',
   optionDefs: [
-    length,
+    windLength,
+    startingPoints(2000, [1000, 2000, 5000, 10000, 20000, 50000]),
+    stakes,
+    bust,
     { key: 'minimum', type: 'bool', default: false, label: 'Require five points to win', description: 'A plain one-point hand cannot win with this option.' },
   ],
   presets: [
-    { id: 'standard', name: 'Standard', description: 'Sixteen hands and no minimum.', opts: {} },
-    { id: 'quick', name: 'Quick', description: 'Four hands and no minimum.', opts: { length: 'east' } },
-    { id: 'five', name: 'Five points', description: 'Sixteen hands with a five-point minimum.', opts: { minimum: true } },
+    { id: 'standard', name: 'Standard', description: 'Any complete hand can win, even for one point.', opts: {} },
+    { id: 'five', name: 'Five points', description: 'A hand needs at least five points to win.', opts: { minimum: true } },
   ],
-  coreRules: () => traditionalRules({
+  formats: windFormats({ high: 10000, knockout: { startingPoints: 1000, stakes: 5 } }),
+  matchHands: (opts) => roundHands(opts, 4, true),
+  coreRules: (opts) => traditionalRules({
+    ...matchRules(opts),
     forms: { sevenPairs: true, sevenPairsAllowQuad: true, thirteenOrphans: true },
     lastReplacementCounts: true,
   }),

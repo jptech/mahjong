@@ -209,6 +209,10 @@ describe('lobby', () => {
     expect(r.timing).toEqual(DEFAULT_TIMING);
     expect(r.seats[1]!.ready).toBe(false);
     expect(sanitizeConfig({ variant: 'nope' as 'hk', opts: {} })).toBeNull();
+    // the match options take only the values on offer, and only where the ruleset has them
+    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 10, startingPoints: 50000, bust: true, length: 'double' } })!.opts).toMatchObject({ stakes: 10, startingPoints: 50000, bust: true, length: 'double' });
+    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 1000, startingPoints: -5, bust: 1, length: 'forever' } })!.opts).toMatchObject({ stakes: 1, startingPoints: 2000, bust: false, length: 'full' });
+    expect(sanitizeConfig({ variant: 'riichi', opts: { stakes: 10 } })!.opts).not.toHaveProperty('stakes');
   });
 
   test('the host sets how hard the house plays; it reaches every bot, takeovers included', () => {
@@ -506,6 +510,39 @@ describe('persistence', () => {
     expect(back.room!.phase).toBe('finished');
     expect(store.rooms.has(code)).toBe(false); // finished matches are not kept
   });
+
+  test('a marathon at high stakes survives a restart late in the match and plays to its end', () => {
+    const store = new MemoryStore();
+    const env = setup({ store, persistDebounceMs: 1000 });
+    const host = env.conn('Hostess');
+    const opts = { length: 'double', stakes: 10, startingPoints: 50000, bust: false, minFaan: 0 };
+    host.send({ t: 'createRoom', config: { variant: 'hk', opts }, timing: UNTIMED });
+    expect(host.room!.config.opts).toMatchObject(opts);
+    const code = host.room!.code;
+    host.send({ t: 'start' });
+    /** Play on, forgetting old updates: thousands pass in a match this long. */
+    const until = (env: ReturnType<typeof setup>, c: TestConn, done: () => boolean) => play(env.clock, [c], () => {
+      if (c.msgs.length > 100) c.msgs = [c.msgs.findLast((m) => m.t === 'room')!, c.msgs.findLast((m) => m.t === 'welcome')!, ...c.msgs.filter((m) => m.t === 'game').slice(-5)];
+      return done();
+    });
+    const view = (c: TestConn) => c.last('game')!.update.view;
+    until(env, host, () => view(host).handsPlayed >= 20);
+    const { handsPlayed, players } = view(host);
+    expect(handsPlayed).toBe(20);
+    env.lobby.flushAll(true);
+    env.lobby.dispose();
+
+    const env2 = setup({ store });
+    expect(env2.lobby.restore()).toBe(1);
+    const back = env2.conn('Hostess', host.token);
+    expect(view(back)).toMatchObject({ handsPlayed, config: { opts } });
+    expect(view(back).players.map((p) => p.points)).toEqual(players.map((p) => p.points));
+    until(env2, back, () => back.room?.phase === 'finished');
+    expect(view(back).over).toBe(true);
+    expect(view(back).handsPlayed).toBeGreaterThanOrEqual(32);
+    expect(view(back).players.reduce((sum, p) => sum + p.points, 0)).toBe(200000);
+    expect(store.rooms.has(code)).toBe(false);
+  }, 20000);
 
   test('restored seats whose players never return go to bots; the empty room is deleted', () => {
     const store = new MemoryStore();

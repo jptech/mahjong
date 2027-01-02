@@ -11,7 +11,7 @@ export const CLASSICAL: VariantGuide = {
     'Four sets and a pair, or Thirteen Orphans',
     'No minimum score, no Seven Pairs and no furiten',
     'Add points, then apply doubles up to a 1,000-point limit',
-    '2,000 points each to start. Play continues below zero.',
+    '2,000 points each to start by default. Play continues below zero unless you choose otherwise.',
   ],
   sections: [
     {
@@ -20,7 +20,7 @@ export const CLASSICAL: VariantGuide = {
         'Each player starts with 13 tiles. East draws first. Set aside flowers and seasons immediately and draw replacements from the back of the wall. Keep a reserve of 14 tiles out of ordinary play.',
         'Chow the previous player’s discard, or pung, kong or win on any player’s discard. You may also win by drawing the tile yourself. When several players want to win, the first in turn order after the discarder wins.',
         'An added kong can be robbed for a win. Only Thirteen Orphans may rob a concealed kong. Once the live wall runs out, the final discard can only be claimed to win.',
-        'East deals again after winning or after a draw. Nobody pays on a draw. Otherwise the deal passes to the right. Play all four winds by default, or choose East only.',
+        'East deals again after winning or after a draw. Nobody pays on a draw. Otherwise the deal passes to the right. Play all four winds by default, or choose one, two or eight wind rounds.',
       ],
     },
     {
@@ -131,6 +131,6 @@ export const CLASSICAL: VariantGuide = {
     'This house table uses a 14-tile reserve. All replacements come from the back.',
     'Single Wait depends on the shape alone. Other players’ visible tiles do not change it.',
     'No rounding, first-turn ready declaration, dealer streak bonus or extra limit for successive kongs.',
-    'Quick plays East with a 500-point limit. No flowers uses 136 tiles and awards 20 points for winning.',
+    'Lower limit caps every hand at 500 points. No flowers uses 136 tiles and awards 20 points for winning.',
   ],
 };

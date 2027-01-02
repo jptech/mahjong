@@ -9,7 +9,8 @@
  * Tile notation inside square brackets (e.g. [123m], [555z], [0p], [1234f]) is rendered as small
  * tile images. `example` fields hold bare notation (no brackets) for a representative hand.
  */
-import type { VariantId } from '@mahjong/engine';
+import { getVariant, type VariantId } from '@mahjong/engine';
+import { matchFacts } from '../state/match.ts';
 import { TAIWAN } from './taiwan.ts';
 import { AMERICAN } from './american.ts';
 import { MCR } from './mcr.ts';
@@ -221,7 +222,7 @@ const RIICHI: VariantGuide = {
     'Scoring in han and fu, with limits from mangan to yakuman',
     'Furiten blocks wins on discards but allows self-draws',
     '14-tile dead wall; up to four kans per hand',
-    'East and South rounds by default, 25,000 points each',
+    'East and South rounds by default, 25,000 points each. Other matches are listed under Match formats.',
     'Up to two players can win on one discard',
   ],
   sections: [
@@ -238,8 +239,8 @@ const RIICHI: VariantGuide = {
       id: 'presets',
       title: 'Choosing a table',
       body: [
-        'Standard plays East and South with red fives and open All Simples. Quick plays East only, with a possible South extension. Classic removes red fives and double yakuman and rounds borderline hands up to mangan.',
-        'Tournament uses our house competition rules. Play out East and South, even if a player goes below zero. Start and return on 30,000 with +15 / +5 / −5 / −15 uma. The first winning claim in turn order takes the discard.',
+        'Standard plays with red fives and open All Simples. Classic removes red fives and double yakuman and rounds borderline hands up to mangan.',
+        'Tournament uses our house competition rules and brings its own match format. Play out East and South, even if a player goes below zero. Start and return on 30,000 with +15 / +5 / −5 / −15 uma. The first winning claim in turn order takes the discard.',
         'Tournament rounds up to mangan, counts Blessing of Man as a mangan and awards 2 fu for a double-wind pair. It turns off red fives, double yakuman, nagashi mangan, abortive draws, the early finish for a leading dealer and sudden death.',
       ],
     },
@@ -433,17 +434,18 @@ const RIICHI: VariantGuide = {
       title: 'Dealer rotation (連荘)',
       body: [
         'The dealer keeps the deal after winning (including as one of two winners on a double ron), after being ready at an exhaustive draw, and after any abortive draw. Otherwise the deal passes to the right.',
-        'Once all four players have dealt and lost the deal, the prevalent wind moves on: East round, then South round.',
+        'Once all four players have dealt and lost the deal, the prevalent wind moves on: East round, then South round, then West and North in a longer match.',
       ],
     },
     {
       id: 'game-end',
       title: 'End of the game',
       body: [
-        'A game is the East and South rounds (hanchan, 半荘) by default, or only the East round (tonpuusen, 東風戦). It ends at once if anyone’s points drop below zero (bust, on by default).',
+        'A game is the East and South rounds (hanchan, 半荘) by default, only the East round (tonpuusen, 東風戦), or four or eight wind rounds. It ends after a hand that leaves anyone’s points below zero (going broke, or bust, on by default). Exactly zero plays on.',
         'In the very last hand (all-last), if the dealer keeps the deal by winning or by being ready at an exhaustive draw while alone in first place with at least 30,000 points, the game ends there instead of continuing (agari-yame, on by default). After an abortive draw the hand is simply replayed.',
-        'If nobody has reached 30,000 when the last hand ends, play goes on into the next wind (sudden-death extension, on by default). It stops after the first hand that leaves anyone on 30,000 or more, or at the end of that wind.',
+        'If nobody has reached 30,000 when the last hand ends, play goes on into the next wind (sudden-death extension, on by default). It stops after the first hand that leaves anyone on 30,000 or more, or at the end of that wind. Sudden death never goes past North, so matches of four rounds or more have none.',
         'Final scores: leftover deposits go to first place. Each player scores (points − 30,000) ÷ 1,000 plus the uma for their place, and first place also takes the oka of 4 × (30,000 − 25,000) ÷ 1,000 = 20. Ties are broken by seat order starting from the first dealer.',
+        'With 50,000 or 100,000 points to start, the target is the starting stack instead of 30,000, and there is no oka.',
         'Example with the defaults: 42,300 / 28,000 / 20,700 / 9,000 points finish as +52.3 / +8.0 / −19.3 / −41.0.',
       ],
       table: {
@@ -626,9 +628,10 @@ const RIICHI: VariantGuide = {
     'Up to four kans per hand. Only Thirteen Orphans may rob a concealed kan.',
     'Liability (pao) applies to Big Three Dragons and Big Four Winds.',
     'Any ready shape counts as ready at an exhaustive draw, even without a yaku.',
-    'The game ends when a player goes below zero (bust), on by default. Exactly zero does not end it.',
+    'The match ends after a hand that leaves a player below zero (bust), on by default. Exactly zero does not end it.',
     'Agari-yame and sudden-death extension are on by default. The target is 30,000.',
-    'Starting points 25,000 and return points 30,000 by default; oka goes to first place.',
+    'Starting points 25,000 and return points 30,000 by default; oka goes to first place. A starting stack of 50,000 or more is its own target.',
+    'There is no stakes option: riichi deposits, honba and uma are fixed amounts. Choose a bigger stack instead.',
     'Variations elsewhere: some rule sets pay the honba only to the first of two winners, count Blessing of Man as a fixed mangan, or end the game at zero points.',
   ],
 };
@@ -693,7 +696,7 @@ const HK: VariantGuide = {
       id: 'faan-table',
       title: 'From faan to points',
       body: [
-        'Faan convert to points through a payout table, multiplied by a stake of 4. Faan above the limit (13 by default; 8 or 10 as options) count as the limit, and every limit hand scores exactly the limit.',
+        'Faan convert to points through a payout table, and each unit in the table pays 4 points. Faan above the limit (13 by default; 8 or 10 as options) count as the limit, and every limit hand scores exactly the limit.',
         'The half-spicy table (半辣, the default) doubles up to 4 faan, then rises alternately by a half and by a third (64, 96, 128, 192 and so on). The full-spicy table (全辣) doubles with every faan, so big hands pay far more.',
       ],
       table: {
@@ -724,7 +727,7 @@ const HK: VariantGuide = {
         'If you win on a discard, the discarder pays the full value from the table by default. With the “discarder pays half” option, the discarder pays half and the other two players a quarter each.',
         'If you self-draw, each of the other three players pays half the value, so you collect one and a half times the table value.',
         'The dealer pays and receives the same as everyone else. A 3-faan hand on the half-spicy table is worth 32. On a discard, the discarder usually pays 32. On a self-draw, each opponent usually pays 16.',
-        'There is no bust: points can go below zero and play continues.',
+        'Points can go below zero and play continues, unless the option to end the match when somebody goes broke is on.',
       ],
     },
     {
@@ -741,7 +744,7 @@ const HK: VariantGuide = {
       title: 'Dealer rotation and game length',
       body: [
         'The dealer keeps the deal after winning, and after a drawn hand (an option, on by default). Otherwise the deal passes to the next player in turn order.',
-        'When all four players have dealt and lost the deal, the prevailing wind moves on. A full game plays the East, South, West and North rounds; the quick option plays the East round only.',
+        'When all four players have dealt and lost the deal, the prevailing wind moves on. A standard match plays the East, South, West and North rounds. You can also play one, two or eight rounds.',
         'Everyone starts with 2,000 points by default, and the final ranking is by points. Ties are broken by seat order starting from the first dealer.',
       ],
     },
@@ -857,7 +860,8 @@ const HK: VariantGuide = {
     'Only one limit hand counts, and limit hands ignore flowers and other faan.',
     'There is no dead wall, no furiten and no swap-calling restriction.',
     'There are no false-win penalties, because the app only offers you a win when your hand qualifies.',
-    'Stake of 4 per table point; starting points 2,000; no bust.',
+    'Each unit in the payout table pays 4 points.',
+    'Starting points 2,000, ordinary stakes and no end for going broke: all defaults, and all options.',
     'Some other tables only award Common Hand without flowers, or let eight bonus tiles win at once.',
   ],
 };
@@ -982,7 +986,7 @@ const SICHUAN: VariantGuide = {
       title: 'Dealer and game length',
       body: [
         'The first player to win in a hand deals the next one. If that first win was several players winning on the same discard, the discarder deals next. If nobody won, the same dealer deals again.',
-        'A game is a fixed number of hands: 8 by default, or 4 or 16. Everyone starts with 1,000 points; there is no bust, and the final ranking is by points.',
+        'A game is a fixed number of hands: 8 by default, or 4, 16 or 32. Everyone starts with 1,000 points by default, and the final ranking is by points. Points can go below zero. An option ends the match when somebody goes broke.',
       ],
     },
   ],
@@ -1055,7 +1059,8 @@ const SICHUAN: VariantGuide = {
     'Earthly Hand means a non-dealer’s self-draw on their first draw.',
     'Temporary furiten applies: after passing a winning tile you must discard before you can win on a discard again.',
     'If nobody wins, the same dealer deals again.',
-    'Ten points per base, starting points 1,000, eight hands by default; no bust.',
+    'Ten points per base.',
+    'Starting points 1,000, eight hands, ordinary stakes and no end for going broke: all defaults, and all options.',
     'Variations elsewhere: many tables score 将对, 金钩钓 and dragon seven pairs higher, pay kongs at different rates, or use a higher cap.',
   ],
 };
@@ -1129,7 +1134,7 @@ const SHANGHAI: VariantGuide = {
       body: [
         'If you win on a discard, the discarder pays your score. If you self-draw, each of the other three players pays your score.',
         'Robbing a kong normally pays like a discard. The Strict preset turns on three-share payment. The player who added the tile pays three times your score after the fence is applied.',
-        'The dealer pays and receives the same as everyone else. Nobody pays on a drawn hand, and there is no bust: points can go below zero.',
+        'The dealer pays and receives the same as everyone else. Nobody pays on a drawn hand. Points can go below zero and play continues, unless the option to end the match when somebody goes broke is on.',
       ],
     },
     {
@@ -1137,7 +1142,7 @@ const SHANGHAI: VariantGuide = {
       title: 'Dealer rotation and game length',
       body: [
         'The dealer keeps the deal after winning, and after a drawn hand (an option, on by default). Otherwise the deal passes to the next player in turn order.',
-        'When all four players have dealt and lost the deal, the prevailing wind moves on. A full game plays all four wind rounds; the quick option plays the East round only. Everyone starts with 1,000 points, and the final ranking is by points.',
+        'When all four players have dealt and lost the deal, the prevailing wind moves on. A standard match plays all four wind rounds. You can also play one, two or eight. Everyone starts with 1,000 points by default, and the final ranking is by points.',
       ],
     },
   ],
@@ -1217,12 +1222,41 @@ const SHANGHAI: VariantGuide = {
     'There is no fan for a self-draw or for winning on the last discard; a self-draw is rewarded by all three opponents paying.',
     'Head bump: only one player can win on a discard.',
     'The dealer keeps the deal after a drawn hand (option, on by default). There is no dealer bonus.',
-    'Starting points 1,000; no bust.',
+    'Starting points 1,000, ordinary stakes and no end for going broke: all defaults, and all options.',
     'Variations elsewhere: other Shanghai tables count kongs, honor pungs and flowers differently, use other bases and fences, or add fan for self-draws.',
   ],
 };
 
-export const GUIDES: Record<VariantId, VariantGuide> = {
+/** The match options and formats, read from the engine so the numbers cannot drift from the game. */
+function matchSection(id: VariantId): RuleSection {
+  const v = getVariant(id);
+  const def = (...keys: string[]) => v.optionDefs.find((d) => d.group === 'match' && keys.includes(d.key));
+  /** "1,000, 2,000 or 5,000. Default: 2,000." */
+  const choices = (...keys: string[]) => {
+    const d = def(...keys)!;
+    const labels = d.choices!.map((c) => c.label);
+    return `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)}. Default: ${d.choices!.find((c) => c.value === d.default)!.label}.`;
+  };
+  const broke = def('bust', 'tobi');
+  const { exact } = v.matchHands(Object.fromEntries(v.optionDefs.map((d) => [d.key, d.default])));
+  return {
+    id: 'match',
+    title: 'Match formats',
+    body: [
+      `The format decides how long you play${def('startingPoints') ? ' and for how many points' : ''}. It never changes how a hand scores. Pick one below, or set each part yourself.`,
+      `Length: ${choices('length', 'hands')}${exact ? '' : ' A dealer who keeps the deal plays another hand, so the number of hands is a minimum.'}`,
+      ...(def('startingPoints') ? [`Starting points: ${choices('startingPoints')}`] : []),
+      ...(def('stakes') ? [`Stakes: ${choices('stakes')} Every payment between players is multiplied, for wins, kongs and draws alike. The values in this rule book are for ordinary stakes.`] : []),
+      ...(broke ? [`Going broke: if the option is on, the match ends after a hand that leaves anyone below zero. Exactly zero plays on, and so does a player who is below zero in the middle of a hand but recovers by the end. Payments are always made in full. It is ${broke.default ? 'on' : 'off'} by default.`] : []),
+    ],
+    table: {
+      head: ['Format', 'What you play', 'In numbers'],
+      rows: v.formats.map((f) => [f.name, f.description, matchFacts(id, f.opts).join(' · ')]),
+    },
+  };
+}
+
+const TEXTS: Record<VariantId, VariantGuide> = {
   riichi: RIICHI,
   sanma: sanmaGuide(RIICHI),
   mcr: MCR,
@@ -1235,6 +1269,10 @@ export const GUIDES: Record<VariantId, VariantGuide> = {
   guangdong: GUANGDONG,
   zungjung: ZUNGJUNG,
 };
+
+export const GUIDES = Object.fromEntries(
+  Object.values(TEXTS).map((g) => [g.id, { ...g, sections: [...g.sections, matchSection(g.id)] }]),
+) as Record<VariantId, VariantGuide>;
 
 // ───────────────────────────── Controls ─────────────────────────────
 

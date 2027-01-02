@@ -20,7 +20,7 @@ Eleven rulesets share one game loop. Each is a `Variant` object in `packages/eng
 
 ## Three-player Riichi
 
-The Sanma table uses the [Tenhou three-player rules](https://tenhou.net/man/) for the tile set, North timing and indicators. As in other Japanese three-player games, house settings vary. The defaults here are 35,000 starting points, a 40,000 target, +15 / 0 / −15 placement bonuses and tsumo loss. The +20 / 0 / −20 placement schedule is also available. Two opponents pay their regular self-draw shares. Ron retains the four-player multiplier. Honba add 200 to a win and the total ready-hand payment at a draw is 2,000.
+The Sanma table uses the [Tenhou three-player rules](https://tenhou.net/man/) for the tile set, North timing and indicators. As in other Japanese three-player games, house settings vary. The defaults here are 35,000 starting points, a 40,000 target (a starting stack above that is its own target), +15 / 0 / −15 placement bonuses and tsumo loss. The +20 / 0 / −20 placement schedule is also available. Two opponents pay their regular self-draw shares. Ron retains the four-player multiplier. Honba add 200 to a win and the total ready-hand payment at a draw is 2,000.
 
 - Use `seatCount(config)` for the table, room and host. In an active hand use the actual player or point array length. `dealOrder(dealer, size, players)` deals packets to that many players. Three deals make a wind before repeats.
 - `wallTiles(rules)` and `isValidWall` account for `excludedKinds`. Sanma removes kinds 1–7. The 18-tile reserve contains eight replacements and five pairs of indicators. The first indicator is at index 98. `doraFromIndicator(kind, rules.kita)` cycles 1 and 9 Characters.
@@ -35,19 +35,19 @@ The [American rules overview](https://www.ymimports.com/pages/how-to-play-americ
 - `Variant.card` supplies waits, progress and exposures. Card hands have exactly 14 tiles including exposures. The 34-kind conventional shanten calculation cannot evaluate a card. `packages/ai/src/american.ts` weighs compatible lines from the player's own rack and public information. A natural win doubles the card value except in Singles and pairs. The discarder pays twice, everyone else pays once. After a self-draw or winning exchange each opponent pays twice.
 - `AmericanPlan.neededJokers` counts the extra jokers a line requires even if every unseen natural arrives. The coach skips exhausted naturals and gives priority to singles and pairs that jokers cannot fill.
 - `core/card.ts` implements simultaneous passes, including blind forwarding on the last pass of each round. One vote to stop cancels the second round. Opposite players exchange the smaller of their two courtesy offers. No joker passes. `redeem` swaps a matching natural for a joker in any exposure and may give the player a win before discarding.
-- Try `scoreHand({ variant: 'american', hand: '333m333p333s12f11z', win: '1j', tsumo: true })`. Three bridges pays 25 doubled from each opponent. The default match lasts four hands. Straight to play skips the Charleston for a single hand.
+- Try `scoreHand({ variant: 'american', hand: '333m333p333s12f11z', win: '1j', tsumo: true })`. Three bridges pays 25 doubled from each opponent. The default match lasts four hands. Straight to play skips the Charleston.
 
 ## Mahjong Competition Rules
 
 The [World Mahjong Organization rules](https://www.mindmahjong.com/adobe/MCR2021.pdf) describe the 81 scoring patterns. `mcr-fan.ts` defines them, `mcr-shapes.ts` handles knitted hands and `mcr-combinations.ts` combines compatible groups. `mcr.ts` scores each reading separately. `core/last-copy.ts` counts the three exposed copies needed for Last Tile, including a proposed discard in hints. Concealed kongs remain hidden until settlement.
 
-The winning hand needs eight fan before flowers. Everyone pays eight base points. The discarder adds the full fan total including flowers, or all three add it on a self-draw. Quick plays four hands. Standard plays sixteen and awards [placement points shared by tied players](https://www.uppsalamahjong.se/tournaments/2018_Uppsala). Winds rotate at fixed seats. Flower replacement is automatic. This implementation omits tournament time penalties and physical reseating.
+The winning hand needs eight fan before flowers. Everyone pays eight base points. The discarder adds the full fan total including flowers, or all three add it on a self-draw. The default match plays sixteen hands. Matches that long or longer award [placement points shared by tied players](https://www.uppsalamahjong.se/tournaments/2018_Uppsala). Winds rotate at fixed seats. Flower replacement is automatic. This implementation omits tournament time penalties and physical reseating.
 
 ## The Variant interface (`core/variant.ts`)
 
 - **Identity:** `id`, `name`, `native` (e.g. 立直麻雀), `tagline`, `description`, `pointsLabel`.
-- **Options:** `optionDefs` (bool or select, each with a default) and `presets` (named option sets).
-- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, starting points.
+- **Options:** `optionDefs` (bool or select, each with a default), `presets` (named rules) and `formats` (named matches: how long and for how much). Options with `group: 'match'` belong to the match, the rest to the rules. `matchHands(opts)` says how many hands that makes, exactly or at least. See [Match formats](#match-formats-variantsmatchts).
+- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, starting points, `stakes`, `bust`.
 - **`evaluate(state, ctx)`:** score a complete hand. `ctx` is a `WinContext`: concealed tiles including the winning tile, melds, flowers, winds, and every situational flag (riichi, ippatsu, rinshan, chankan, haitei, …). Returns `null` if the tiles are not a complete hand, otherwise a `WinEvaluation`:
   - `valid` (+ `invalidReason`), for example no yaku, under the minimum faan, or holding the missing suit
   - `items: ScoreItem[]` with `key`, English `name`, `native`, `value` and `unit`
@@ -55,15 +55,28 @@ The winning hand needs eight fan before flowers. Everyone pays eight base points
   - `basePoints`, which settlement consumes, and `value`, which picks the best reading and helps the AI
   - `grade`: how big a win this is by the ruleset's own standards, 0 (everyday) to 3 (a limit hand or yakuman). It changes no points; the client sizes the celebration by it, so it never has to know what "Mangan" or "8 faan" mean
   - `groups`: the concealed tiles as the chosen reading split them (sets in tile order, then the pair, with the group the winning tile completed marked). Build it with `withGroups(ctx, reading)` from the reading you scored, so the result sheet shows the split that was paid for: `111222333` is three pungs in one hand and three runs in another. Thirteen Orphans has none.
-- **Settlement** uses `winTransfers` (payments per win, aware of simultaneous wins), `exhaustiveDraw`, optional `kanTransfers` (Sichuan and Guangdong), `dealerRepeatsAfterWin` for custom rotation, `advance` (dealer rotation, honba, pot, game over), `standings`, and `handLabel` ("East 1", "Hand 5").
+- **Settlement** works in single stakes; the game multiplies. It uses `winTransfers` (payments per win, aware of simultaneous wins), `exhaustiveDraw`, optional `kanTransfers` (Sichuan and Guangdong), `dealerRepeatsAfterWin` for custom rotation, `advance` (dealer rotation, honba, pot, game over), `standings`, and `handLabel` ("East 1", "Hand 5").
+
+## Match formats (`variants/match.ts`)
+
+The match options, their labels and most of the formats are built in one file, so they mean the same at every table. None of them changes how a hand scores.
+
+- **Length.** `length` counts wind rounds (1, 2, 4 or 8) and `hands` counts hands. In a second lap of the winds `hand.roundWind` stays 0–3, because scorers read it, and `hand.lap` counts the laps. `handCap` ends a match whose dealer never stops repeating. It allows 24 hands a round and never fewer than 96.
+- **Stakes.** `Game.pay` multiplies payments for wins, kongs and draws as it moves the points, and nothing else does. Scorers, bots and `hand.transfers` work in single stakes, so a multiplier cannot change a bot's plans, and kong income that is refunded or passed on is not multiplied twice. `WinRecord.transfers`, `kongPayments` and `payment` events carry what was really paid. `basePoints` and `value` do not, so text that quotes points from a score must multiply by `stakesOf(view)` or say that it is before stakes. Payments to and from the pot are never multiplied.
+- **Going broke.** With `bust`, a match ends after a hand that leaves anyone below zero. It is checked once the whole hand is settled, so a seat can dip below zero during a hand and recover. Exactly zero plays on. Riichi and Sanma keep their old key for it, `tobi`, on by default.
+- **Riichi and Sanma.** No stakes: riichi sticks and honba are fixed amounts, and placement bonuses are counted in thousands. A starting stack above 40,000 is its own target, without oka. Matches never go past North, so those of four rounds or more have no extra round.
+- **Competition Rules.** Length only. Scores start at zero, so there is no stack to lose.
+- **Knockout stacks** are tuned so that 80% or more of bot matches end with somebody broke before the cap. If you change payments or the bots, measure this again.
+
+The client's side is `state/match.ts`. It finds the preset and format that a table's options amount to and words the length and the stakes for setup, the lobby, the table menu and the rule book.
 
 ## Recipes
 
 ### Add or change an option
 
-1. Add an `OptionDef` to the variant's `optionDefs`, with a `default`. The setup screen builds its controls from `optionDefs`. Keys named `length` or `hands` are shown first.
+1. Add an `OptionDef` to the variant's `optionDefs`, with a `default`. The setup screen builds its controls from `optionDefs`. Give it `group: 'match'` if it is about the match and not the rules.
 2. Read it in `coreRules(opts)` (for flow) or in `evaluate`/settlement (for scoring). `defaultsOf(variant)` fills in missing values.
-3. Update any `presets` that should set it.
+3. Update any `presets` that should set it, or `formats` for a match option. A format may set only match options.
 4. Describe it, with its default, in the variant's guide in `packages/client/src/rules/content.ts`.
 5. Online, `sanitizeConfig` (server) keeps only defined keys with legal values, so no protocol change is needed.
 6. Test it: a `scoreHand` case for scoring, or a game-level test for flow (see below).
@@ -134,4 +147,4 @@ In Riichi and Sanma, `view.fourKansAbort` signals a pending restart when several
 
 When you change the bots, compare `bun run sim all 30` before and after (win rate, draws, calls, riichi, deltas per seat). It plays at Hard; `bun run sim all 30 '{}' easy` picks another level. This comparison uses East only where available. Thirty matches is a noisy sample. Watch for sustained increases in the draw rate. Check that the coach still reads well with `bun packages/client/test/advice-sample.ts 3`.
 
-`bun run sim presets 1` runs a full match with each preset’s actual options. Both modes check that the scores plus any deposits on the table balance after every action. Preset mode also replays each action log from its seed and compares the entire final state.
+`bun run sim presets 1` runs a full match with each preset’s and each format’s actual options, and checks that it ended the way the format promises. `bun run sim presets 1 hk` keeps to one ruleset, so several can run side by side. Both modes check that the scores plus any deposits on the table balance after every action. Preset mode also replays each action log from its seed and compares the entire final state.

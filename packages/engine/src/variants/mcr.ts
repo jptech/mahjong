@@ -8,7 +8,8 @@ import {
   countAll, GREEN_KINDS, handGroups, isClosedHand, isSetLike, item, meldSet, nineGates,
   readings, setHasYaochu, suitProfile, type SetInfo, type WaitShape,
 } from './shared.ts';
-import { length, rounds, seats, singleWait, traditionalRules } from './traditional.ts';
+import { roundHands, roundsOf, windLength } from './match.ts';
+import { rounds, seats, singleWait, traditionalRules } from './traditional.ts';
 import { combinations } from './mcr-combinations.ts';
 import { MCR_PATTERNS, type Fan } from './mcr-fan.ts';
 import { KNITS, distinctHonors, knittedCount } from './mcr-shapes.ts';
@@ -209,15 +210,22 @@ export const mcr: Variant = {
   id: 'mcr', name: 'Mahjong Competition Rules', native: '國標麻將',
   tagline: 'Combine 81 scoring patterns to reach eight fan',
   description: 'Build a hand worth at least eight fan before flowers. Plan a straight across three suits, collect pairs or weave a knitted hand. Everyone pays a base of eight points.',
-  optionDefs: [length],
+  optionDefs: [windLength],
   presets: [
-    { id: 'standard', name: 'Standard', description: 'Four wind rounds, sixteen hands.', opts: {} },
-    { id: 'quick', name: 'Quick', description: 'East round only, four hands.', opts: { length: 'east' } },
+    { id: 'standard', name: 'Standard', description: 'The World Mahjong Organization rules.', opts: {} },
   ],
+  formats: [
+    { id: 'quick', name: 'Quick', description: 'The East round alone. Totals only, no table points.', opts: { length: 'east' } },
+    { id: 'half', name: 'Half', description: 'East and South. Totals only, no table points.', opts: { length: 'south' } },
+    { id: 'standard', name: 'Standard', description: 'The full competition match, ranked by table points.', opts: {} },
+    { id: 'marathon', name: 'Marathon', description: 'Two full matches back to back, then one ranking.', opts: { length: 'double' } },
+  ],
+  matchHands: (opts) => roundHands(opts, 4, true),
   coreRules: opts => traditionalRules({
     forms: { sevenPairs: true, sevenPairsAllowQuad: true, thirteenOrphans: true, knitted: true },
     hiddenKongs: true, lastCopy: true, deadWall: 0, bonusTiles: true, startingPoints: 0,
-    ...(opts.length === 'east' ? {} : { placementPoints: [4, 2, 1, 0] }),
+    // A shorter match is a friendly one. Only a full game or more awards table points.
+    ...(roundsOf(opts) < 4 ? {} : { placementPoints: [4, 2, 1, 0] }),
   }),
   standings(g) {
     const ranked = rounds.standings(g);

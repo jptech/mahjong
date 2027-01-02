@@ -7,7 +7,8 @@ import type { Meld, ScoreItem, Transfer, WinEvaluation } from '../core/types.ts'
 import type { Variant, WinContext } from '../core/variant.ts';
 import { countIds, isDragon, isFlowerKind, isWind, isYaochu, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { countAll, GREEN_KINDS, isSetLike, item, meldSet, nineGates, readings, suitProfile, withGroups, type Reading, type SetInfo } from './shared.ts';
-import { length, rounds, seats, singleWait, total, traditionalRules } from './traditional.ts';
+import { bust, matchRules, stakes, startingPoints, windFormats, windLength } from './match.ts';
+import { rounds, seats, singleWait, total, traditionalRules } from './traditional.ts';
 
 interface Holding {
   melds: Meld[];
@@ -140,18 +141,22 @@ export const classical: Variant = {
   tagline: 'Every hand scores and East pays or collects double',
   description: 'Win with four sets and a pair or Thirteen Orphans. Each opponent pays your score, then the other three settle the differences between their hands. Even an unfinished hand can earn points.',
   optionDefs: [
-    length,
+    windLength,
+    startingPoints(2000, [1000, 2000, 5000, 10000, 20000, 50000]),
+    stakes,
+    bust,
     { key: 'limit', type: 'select', label: 'Hand limit', default: 1000, choices: [500, 1000].map(value => ({ value, label: String(value) })) },
     { key: 'winPoints', type: 'select', label: 'Points for winning', default: 10, choices: [10, 20].map(value => ({ value, label: String(value) })) },
     { key: 'flowers', type: 'bool', label: 'Flowers and seasons', default: true },
   ],
   presets: [
-    { id: 'standard', name: 'Standard', description: 'Four rounds with flowers. Each win starts at 10 points.', opts: {} },
-    { id: 'quick', name: 'Quick', description: 'East only, with a 500-point limit.', opts: { length: 'east', limit: 500 } },
-    { id: 'simple', name: 'No flowers', description: '136 tiles. Each win starts at 20 points.', opts: { flowers: false, winPoints: 20 } },
+    { id: 'standard', name: 'Standard', description: 'Flowers, and a 1,000-point limit on each hand. Winning is worth 10 points.', opts: {} },
+    { id: 'limit', name: 'Lower limit', description: 'No hand counts for more than 500 points.', opts: { limit: 500 } },
+    { id: 'simple', name: 'No flowers', description: '136 tiles. Winning is worth 20 points.', opts: { flowers: false, winPoints: 20 } },
   ],
+  formats: windFormats({ high: 10000, knockout: { startingPoints: 1000, stakes: 2 } }),
   coreRules: o => traditionalRules({
-    bonusTiles: !!o.flowers, forms: { sevenPairs: false, thirteenOrphans: true },
+    ...matchRules(o), bonusTiles: !!o.flowers, forms: { sevenPairs: false, thirteenOrphans: true },
     kokushiRobsAnkan: true, scoreAllHands: true, lastReplacementCounts: true,
   }),
   evaluate(g, ctx) {

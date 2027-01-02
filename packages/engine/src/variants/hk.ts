@@ -6,13 +6,13 @@
  * table. The discarder pays for a discard win; everyone pays half for a self-draw.
  */
 import type { GameState } from '../core/state.ts';
-import type { CoreRules, HandResult, Meld, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
+import type { CoreRules, Meld, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { bonusNumber, isDragon, isFlowerKind, isSeasonKind, isWind, kindOf } from '../tiles.ts';
+import { bust, matchRules, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
 import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface HkOpts {
-  length: 'east' | 'full';
   minFaan: number;
   maxFaan: number;
   table: 'half' | 'full';
@@ -22,12 +22,12 @@ interface HkOpts {
   honorLimits: boolean;
   sevenPairs: boolean;
   dealerRepeatsOnDraw: boolean;
-  startingPoints: number;
 }
 
 const o = (g: GameState) => g.config.opts as unknown as HkOpts;
 const F = 'faan';
-const STAKE = 4;
+/** Points for each unit of the payout table. */
+const UNIT = 4;
 
 const HALF_TABLE = [1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384];
 
@@ -152,7 +152,7 @@ function evaluate(game: GameState, ctx: WinContext): WinEvaluation | null {
   const b = best!;
   const faan = Math.min(op.maxFaan, b.raw + (b.limit ? 0 : flowerFaan));
   const valid = (op.flowers === 'bonus' ? b.raw : faan) >= op.minFaan;
-  const points = hkTableValue(faan, op.table) * STAKE;
+  const points = hkTableValue(faan, op.table) * UNIT;
   const liable = op.liability ? (ctx.chankan ? ctx.from : ctx.tsumo ? liableSeat(ctx.melds) : undefined) : undefined;
   return {
     valid,
@@ -191,44 +191,17 @@ function exhaustiveDraw(game: GameState): DrawSettlement {
   return { transfers: [], notes: [], tenpai: [], reveal: [], dealerRepeats: o(game).dealerRepeatsOnDraw };
 }
 
-/** Safety valve: no match runs forever, whatever the deal-repeat rules. */
-export const MAX_HANDS = 96;
-
-export function windRoundAdvance(game: GameState, result: HandResult, rounds: number): { over: boolean } {
-  if (game.handsPlayed + 1 >= MAX_HANDS) return { over: true };
-  if (result.dealerRepeats) {
-    game.honba++;
-    return { over: false };
-  }
-  game.honba = 0;
-  game.dealer = (game.dealer + 1) % 4;
-  game.handNumber++;
-  if (game.handNumber === 4) {
-    game.handNumber = 0;
-    game.roundWind++;
-  }
-  return { over: game.roundWind >= rounds };
-}
-
 export function simpleStandings(game: GameState): Standing[] {
   const order = [0, 1, 2, 3].map((i) => (game.initialDealer + i) % 4);
   const ranked = order.slice().sort((a, b) => game.points[b]! - game.points[a]! || order.indexOf(a) - order.indexOf(b));
   return ranked.map((seat, i) => ({ seat, rank: i + 1, points: game.points[seat]!, score: game.points[seat]! }));
 }
 
-const WINDS = ['East', 'South', 'West', 'North'];
-
 const optionDefs: OptionDef[] = [
-  {
-    key: 'length',
-    label: 'Match length',
-    type: 'select',
-    default: 'full',
-    choices: [
-      { value: 'east', label: 'East round only' },
-      { value: 'full', label: 'Full game (four winds)' },
-    ],
-  },
+  windLength,
+  startingPoints(2000, [1000, 2000, 5000, 10000, 20000, 50000]),
+  stakes,
+  bust,
   { key: 'minFaan', label: 'Minimum faan to win', type: 'select', default: 3, choices: [0, 1, 2, 3].map((v) => ({ value: v, label: `${v} faan` })) },
   { key: 'maxFaan', label: 'Faan limit', type: 'select', default: 13, choices: [8, 10, 13].map((v) => ({ value: v, label: `${v} faan` })) },
   {
@@ -272,7 +245,6 @@ const optionDefs: OptionDef[] = [
     default: false,
   },
   { key: 'dealerRepeatsOnDraw', label: 'Dealer keeps the deal on a draw', type: 'bool', default: true },
-  { key: 'startingPoints', label: 'Starting points', type: 'select', default: 2000, choices: [1000, 2000, 5000].map((v) => ({ value: v, label: v.toLocaleString('en-US') })) },
 ];
 
 export const hk: Variant = {
@@ -285,11 +257,12 @@ export const hk: Variant = {
   optionDefs,
   pointsLabel: 'pts',
   presets: [
-    { id: 'standard', name: 'Standard (Full game)', description: 'Four wind rounds, 3-faan minimum, half-spicy payouts.', opts: {} },
-    { id: 'quick', name: 'Quick (East round)', description: 'A single wind round.', opts: { length: 'east' } },
+    { id: 'standard', name: 'Standard', description: 'Flowers, a 3-faan minimum and half-spicy payouts.', opts: {} },
     { id: 'club', name: 'Club', description: 'No flowers, 10-faan limit and liability payments. The deal passes on a draw.', opts: { flowers: 'off', maxFaan: 10, liability: true, dealerRepeatsOnDraw: false } },
-    { id: 'casual', name: 'Casual', description: 'No minimum faan, Seven Pairs allowed.', opts: { minFaan: 0, sevenPairs: true, length: 'east' } },
+    { id: 'casual', name: 'Casual', description: 'No minimum faan, Seven Pairs allowed.', opts: { minFaan: 0, sevenPairs: true } },
   ],
+  formats: windFormats({ high: 10000, knockout: { startingPoints: 1000, stakes: 5 } }),
+  matchHands: (opts) => roundHands(opts),
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as HkOpts;
     return {
@@ -316,13 +289,13 @@ export const hk: Variant = {
       bloodyBattle: false,
       missingSuit: false,
       exchangeThree: false,
-      startingPoints: Number(op.startingPoints),
+      ...matchRules(opts),
     };
   },
   evaluate,
   winTransfers,
   exhaustiveDraw,
-  advance: (game, result) => windRoundAdvance(game, result, o(game).length === 'east' ? 1 : 4),
+  advance: windRoundAdvance,
   standings: simpleStandings,
-  handLabel: (g) => `${WINDS[g.roundWind % 4]} ${g.handNumber + 1}`,
+  handLabel: windLabel,
 };
