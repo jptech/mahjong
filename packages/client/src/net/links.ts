@@ -91,13 +91,21 @@ export class TableLink implements Link {
   }
 }
 
+interface SavedSeat {
+  code: string;
+  token: string;
+  /** The fingerprint of the table it is at. */
+  table?: string;
+}
+
 /** The seat kept at the last table joined by code. */
-function savedSeat(code: string): string | undefined {
+export function savedSeat(): SavedSeat | null {
   try {
-    const s = JSON.parse(read(KEYS.seat) ?? 'null') as { code?: unknown; token?: unknown } | null;
-    return s?.code === code && typeof s.token === 'string' ? s.token : undefined;
+    const s = JSON.parse(read(KEYS.seat) ?? 'null') as Record<string, unknown> | null;
+    if (typeof s?.code !== 'string' || typeof s.token !== 'string') return null;
+    return { code: s.code, token: s.token, ...(typeof s.table === 'string' ? { table: s.table } : {}) };
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -107,26 +115,37 @@ abstract class GuestLink implements Link {
   private mine: string | undefined;
   private letGo: (() => void) | null = null;
   private owner = false;
+  private closed = false;
   private readonly letSleep = keepScreenOn();
 
-  constructor(readonly code: string) {}
+  constructor(
+    readonly code: string,
+    /** The fingerprint of the table: from its link, or as it was the first time. */
+    public table?: string,
+  ) {}
 
   abstract open(signal: AbortSignal, onStep: (s: MeetStep) => void): Promise<Channel>;
 
   /** One tab at a time may use the remembered seat. Another is a player of its own. */
   protected async settle(): Promise<void> {
     if (this.owner) return;
-    this.letGo = await claim(`seat:${this.code}`, savedSeat(this.code) ? 4 : 1);
-    this.owner = this.letGo !== null;
-    if (this.owner) this.mine ??= savedSeat(this.code);
+    const saved = savedSeat(), seat = saved?.code === this.code && (!saved.table || !this.table || saved.table === this.table) ? saved : null;
+    this.table ??= seat?.table;
+    const letGo = await claim(`seat:${this.code}`, seat ? 4 : 1);
+    // given up in the meantime
+    if (this.closed) return letGo?.();
+    this.letGo = letGo;
+    this.owner = letGo !== null;
+    if (this.owner) this.mine ??= seat?.token;
   }
 
   token = () => this.mine;
   remember(token: string): void {
     this.mine = token;
-    if (this.owner) write(KEYS.seat, JSON.stringify({ code: this.code, token }));
+    if (this.owner) write(KEYS.seat, JSON.stringify({ code: this.code, token, table: this.table } satisfies Record<keyof SavedSeat, unknown>));
   }
   close(): void {
+    this.closed = true;
     this.letGo?.();
     this.letSleep();
   }
@@ -139,9 +158,10 @@ export class CodeLink extends GuestLink {
   async open(signal: AbortSignal, onStep: (s: MeetStep) => void): Promise<Channel> {
     if (!canSeal()) throw new MeetError('offline');
     await this.settle();
+    if (signal.aborted) throw new MeetError('stopped');
     const { bus, release } = useBus();
     const { ice, relayOnly } = netConfig();
-    return call(bus, this.code, { ice, clock: awakeClock(), ...(relayOnly ? { relayOnly } : {}), signal, onStep, done: release });
+    return call(bus, this.code, { ice, clock: awakeClock(), ...(relayOnly ? { relayOnly } : {}), ...(this.table ? { table: this.table } : {}), onTable: (x) => (this.table = x), signal, onStep, done: release });
   }
 }
 

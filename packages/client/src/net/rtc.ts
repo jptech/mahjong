@@ -86,7 +86,13 @@ export class DirectChannel implements Channel {
       this.sdp = this.pc.localDescription?.sdp ?? '';
       this.tell();
     })();
-    await this.met;
+    try {
+      await this.met;
+    } catch (e) {
+      // the next one may be better
+      this.met = null;
+      throw e;
+    }
     while (!this.closed && this.applied < this.theirs.length) {
       // one address the browser cannot use does not spoil the others
       await this.pc.addIceCandidate(this.theirs[this.applied++]!).catch(() => {});
@@ -123,10 +129,10 @@ export class DirectChannel implements Channel {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
-    const last = this.channel.readyState === 'open' && this.channel.bufferedAmount > 0;
+    const open = this.channel.readyState === 'open';
     this.channel.close();
     // closing the connection drops what is still on its way, such as why it is being closed
-    if (last) setTimeout(() => this.pc.close(), 500);
+    if (open) setTimeout(() => this.pc.close(), 500);
     else this.pc.close();
     this.onClose();
   }

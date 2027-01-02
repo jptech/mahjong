@@ -8,7 +8,7 @@ export function LanguageSwitch() {
         <path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M3 12h18M12 3q-8 9 0 18M12 3q8 9 0 18" />
       </svg>
       {LANGUAGES.map((l) => (
-        <button key={l.id} lang={l.tag} aria-pressed={lang.value === l.id} onClick={() => setLang(l.id)}>
+        <button key={l.id} type="button" lang={l.tag} aria-pressed={lang.value === l.id} onClick={() => setLang(l.id)}>
           {l.name}
         </button>
       ))}

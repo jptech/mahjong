@@ -18,11 +18,14 @@ export class Bus {
   readonly reach = signal<'connecting' | 'open' | 'offline'>('connecting');
   private readonly carriers: Carrier[] = [];
   private readonly listeners = new Map<string, Listener>();
-  private readonly seen = new Set<string>();
+  /** The latest notes, by the tag each ends in. */
+  private readonly seen = new Map<string, Bytes>();
   private readonly failed = new Set<Carrier>();
   private readonly opened = new Set<(c: Carrier) => void>();
   private readonly wasOpen = new Set<Carrier>();
   private readonly online = () => this.wake();
+  /** A page that slept may find its connections dead without having been told. */
+  private readonly visible = () => document.visibilityState === 'visible' && this.wake();
 
   constructor(config: NetConfig = netConfig(), clock: Scheduler = realScheduler) {
     const add = (make: (events: { note(topic: string, note: Bytes): void; change(): void }) => Carrier) => {
@@ -34,6 +37,7 @@ export class Bus {
     for (const url of config.trackers) add((events) => new Tracker(url, events, clock));
     if (!this.carriers.length) this.reach.value = 'offline';
     if (typeof window !== 'undefined') window.addEventListener('online', this.online);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visible);
   }
 
   private changed(c: Carrier): void {
@@ -53,11 +57,11 @@ export class Bus {
   private hear(topic: string, note: Bytes, via: Carrier): void {
     const fn = this.listeners.get(topic);
     if (!fn) return;
-    // a sealed note ends in a tag like no other
-    const tag = hex(note.subarray(-16));
-    if (this.seen.has(tag)) return;
-    this.seen.add(tag);
-    if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value!);
+    // a sealed note ends in a tag like no other, unless a stranger has copied it
+    const tag = hex(note.subarray(-16)), before = this.seen.get(tag);
+    if (before && before.length === note.length && before.every((b, i) => b === note[i])) return;
+    this.seen.set(tag, note);
+    if (this.seen.size > 500) this.seen.delete(this.seen.keys().next().value!);
     fn(note, via);
   }
 
@@ -96,13 +100,14 @@ export class Bus {
     return () => this.opened.delete(fn);
   }
 
-  /** Try the services that are down now rather than later. */
+  /** Try the services that are down now rather than later, and ask the others for a sign of life. */
   wake(): void {
     for (const c of this.carriers) c.wake();
   }
 
   close(): void {
     if (typeof window !== 'undefined') window.removeEventListener('online', this.online);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.visible);
     this.listeners.clear();
     this.opened.clear();
     for (const c of this.carriers) c.close();

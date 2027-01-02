@@ -14,6 +14,8 @@ export interface PersistedMember {
   token: string;
   name: string;
   avatar: string;
+  /** Seated and ready for the next match. */
+  ready?: boolean;
 }
 
 /** The table between matches. */

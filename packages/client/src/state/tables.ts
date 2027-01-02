@@ -6,7 +6,7 @@ import { effect, signal } from '@preact/signals';
 import { persona } from '@mahjong/ai';
 import { VARIANT_LIST } from '@mahjong/engine';
 import { DEFAULT_TIMING, UNTIMED, type RoomInfo, type SeatInfo } from '@mahjong/protocol';
-import { isValidCode, normalizeCode } from '@mahjong/server/util';
+import { CODE_LENGTH, isValidCode, normalizeCode } from '@mahjong/server/util';
 import { t } from '../i18n/index.ts';
 import { claim } from '../net/awake.ts';
 import type { Channel } from '../net/channel.ts';
@@ -26,7 +26,7 @@ export const TABLE_LINK = '#table=';
 
 /** Why there is no table, when the last attempt to get to one failed. */
 export const trouble = signal<string | null>(null);
-/** The code of a table this page was opened to join. */
+/** An invitation this page was opened with (`readInvitation`). */
 export const pendingTable = signal('');
 
 /** Where others find this server, when this page knows it only as localhost. */
@@ -43,16 +43,25 @@ async function findOrigin(): Promise<void> {
   }
 }
 
+/** The address of this page without what it was opened with: links for guests start with it. */
+export const pageAddress = (): string => `${location.origin}${location.pathname}${new URLSearchParams(location.search).has('p2p') ? '?p2p' : ''}`;
+
 export function inviteLink(code: string): string {
   if (serverEnabled) return `${origin.value}/?room=${code}`;
-  const dev = new URLSearchParams(location.search).has('p2p') ? '?p2p' : '';
-  return `${location.origin}${location.pathname}${dev}${TABLE_LINK}${code}`;
+  const link = online.value?.link;
+  const table = link instanceof TableLink ? link.host.fingerprint.value : link instanceof CodeLink ? link.table : undefined;
+  return `${pageAddress()}${TABLE_LINK}${code}${table ? `.${table}` : ''}`;
 }
 
-/** The code in the address this page was opened with, if it is an invitation. */
+/** What people type or paste to join: a code, or a whole link, which may name the table's key as well. */
+export function readInvitation(text: string): { code: string; table?: string } {
+  const [code = '', table = ''] = (text.trim().split(/[=#]/).at(-1) ?? '').split('.');
+  return { code: normalizeCode(code), ...(/^[0-9a-f]{16}$/.test(table) ? { table } : {}) };
+}
+
+/** The invitation in the address this page was opened with, or an empty string. */
 export function invitation(): string {
-  const from = location.hash.startsWith(TABLE_LINK) ? decodeURIComponent(location.hash.slice(TABLE_LINK.length)) : (new URLSearchParams(location.search).get('room') ?? '');
-  return normalizeCode(from);
+  return location.hash.startsWith(TABLE_LINK) ? location.hash.slice(TABLE_LINK.length) : (new URLSearchParams(location.search).get('room') ?? '');
 }
 /** Take the invitation out of the address once it is used: a reload should return to the seat, not join again. */
 export function usedInvitation(): void {
@@ -90,14 +99,17 @@ export function hosted(): TableHost | null {
 }
 
 let letGo: (() => void) | null = null;
+let claiming: Promise<(() => void) | null> | null = null;
 
 /** Only one tab of a browser can host: they share the place where the table is kept. */
 async function ownTable(tries?: number): Promise<boolean> {
-  letGo ??= await claim('table', tries);
+  if (letGo) return true;
+  letGo = await (claiming ??= claim('table', tries).finally(() => (claiming = null)));
   return letGo !== null;
 }
 
 export async function createTable(): Promise<void> {
+  trouble.value = null;
   const last = settings.value;
   const variant = VARIANT_LIST.find((v) => v.id === last.lastVariant)?.id ?? 'riichi';
   const config = { variant, opts: last.lastOpts?.[variant] ?? {} };
@@ -123,15 +135,26 @@ export async function reopenTable(tries?: number): Promise<boolean> {
   return true;
 }
 
+/** Whether this page is at that table, or on its way there. */
+function isHere(code: string): boolean {
+  const c = online.value;
+  return !!c && c.state.value !== 'closed' && (c.room.value?.code ?? c.link.code) === code;
+}
+
+/** Whether joining would close a table that runs in this page. */
+export const joiningEndsTable = (input: string): boolean => hosted() !== null && !isHere(readInvitation(input).code);
+
 export function joinTable(input: string): void {
-  // a whole link works as well as its code
-  const code = normalizeCode(input.split(/[=#]/).at(-1) ?? '');
-  if (!isValidCode(code)) {
+  trouble.value = null;
+  const { code, table } = readInvitation(input);
+  // the host may open the link to see whether it works
+  if (isHere(code)) return;
+  if (!isValidCode(code) || (!serverEnabled && code.length !== CODE_LENGTH)) {
     trouble.value = t('A table’s code has six letters and digits.');
     return;
   }
   if (serverEnabled) return server().joinRoom(code);
-  use(new CodeLink(code));
+  use(new CodeLink(code, table));
 }
 
 /** A guest's side of a connection made by hand. */
@@ -159,6 +182,9 @@ function savedTab(): Tab | null {
     return null;
   }
 }
+
+/** Whether an invitation is to the table this tab was at before it was loaded again. */
+export const invitedBack = (input: string): boolean => !serverEnabled && savedTab()?.code === readInvitation(input).code;
 
 /** On load: if this tab was at a table, go back to it. */
 export function resumeTable(): void {
@@ -248,7 +274,9 @@ function wire(client: OnlineClient): void {
       return;
     }
     if (room && client.hosted) rememberTab({ as: client.link.kind === 'table' ? 'host' : 'guest', code: room.code });
-    if (room?.phase === 'playing' && !s) {
+    // a match, or another one while someone still looks at the standings of the last
+    if (room?.phase === 'playing' && (!s || (playing && last && last.phase !== 'playing'))) {
+      playing?.close();
       session.value = new GameSession(client.match(), seatsOf(room));
       go('game');
     } else if (room && playing) {

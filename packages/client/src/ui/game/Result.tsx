@@ -453,8 +453,8 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
         </div>
         {record ? <p class="winnings">{t('{standing} after your first match for money against the house.|{standing} after {n} matches for money against the house.', { standing: standing(record), n: record.matches })}</p> : null}
         <div class="result-foot">
-          <button class="btn quiet" onClick={onLeave}>
-            {t('Back to the title')}
+          <button class={onRematch ? 'btn quiet' : 'btn primary'} onClick={onLeave}>
+            {s.transport.kind === 'online' ? t('Back to the table') : t('Back to the title')}
           </button>
           {onRematch ? (
             <button class="btn primary" onClick={onRematch}>

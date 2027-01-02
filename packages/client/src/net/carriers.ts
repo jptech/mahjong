@@ -36,6 +36,8 @@ abstract class Socket implements Carrier {
   private up = false;
   private tries = 0;
   private retry: unknown = null;
+  /** A blocked address can leave a socket hanging for minutes. */
+  private limit: unknown = null;
   private done = false;
 
   constructor(
@@ -53,6 +55,8 @@ abstract class Socket implements Carrier {
   abstract say(topic: string, note: Bytes): void;
   protected abstract joined(topic: string): void;
   protected abstract left(topic: string): void;
+  /** The network may have changed under an open socket: find out. */
+  protected abstract check(): void;
 
   get open(): boolean {
     return this.up;
@@ -68,8 +72,7 @@ abstract class Socket implements Carrier {
     }
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
-    // a blocked address can leave a socket hanging for minutes
-    const limit = this.clock.setTimeout(() => this.drop(), 12_000);
+    this.limit = this.clock.setTimeout(() => this.drop(), 12_000);
     ws.onopen = () => this.ws === ws && this.greet(ws);
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
@@ -78,12 +81,8 @@ abstract class Socket implements Carrier {
       } catch {
         this.drop();
       }
-      if (this.up) this.clock.clearTimeout(limit);
     };
-    ws.onclose = ws.onerror = () => {
-      this.clock.clearTimeout(limit);
-      if (this.ws === ws) this.drop();
-    };
+    ws.onclose = ws.onerror = () => this.ws === ws && this.drop();
   }
 
   /** The service said yes. */
@@ -91,6 +90,7 @@ abstract class Socket implements Carrier {
     if (this.up) return;
     this.up = true;
     this.tries = 0;
+    this.clock.clearTimeout(this.limit);
     for (const topic of this.topics) this.joined(topic);
     this.events.change();
   }
@@ -99,6 +99,7 @@ abstract class Socket implements Carrier {
   protected drop(): void {
     const ws = this.ws;
     this.ws = null;
+    this.clock.clearTimeout(this.limit);
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
       // closing one that is still connecting only adds a console warning, but it must not stay
@@ -119,7 +120,8 @@ abstract class Socket implements Carrier {
   }
 
   wake(): void {
-    if (this.ws || this.done) return;
+    if (this.done) return;
+    if (this.ws) return this.up ? this.check() : undefined;
     this.clock.clearTimeout(this.retry);
     this.tries = 0;
     this.dial();
@@ -181,11 +183,14 @@ export class Broker extends Socket {
     }
   }
 
-  private beat(): void {
+  private beat(patience = (KEEP_ALIVE * 1000) / 2): void {
     this.clock.clearTimeout(this.timer);
     this.heard = false;
     this.send(ping());
-    this.timer = this.clock.setTimeout(() => (this.heard ? this.beat() : this.drop()), (KEEP_ALIVE * 1000) / 2);
+    this.timer = this.clock.setTimeout(() => (this.heard ? this.beat() : this.drop()), patience);
+  }
+  protected check(): void {
+    this.beat(5000);
   }
 
   protected rest(): void {
@@ -259,9 +264,12 @@ export class Tracker extends Socket {
   private beat(seconds: number): void {
     this.clock.clearTimeout(this.timer);
     this.timer = this.clock.setTimeout(() => {
-      for (const topic of this.topics) this.announce(topic, { numwant: 0, offers: [] });
+      this.check();
       this.beat(seconds);
     }, seconds * 1000);
+  }
+  protected check(): void {
+    for (const topic of this.topics) this.announce(topic, { numwant: 0, offers: [] });
   }
 
   protected rest(): void {

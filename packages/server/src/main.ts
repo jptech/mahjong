@@ -15,6 +15,7 @@ import index from '../../client/index.html';
 import { FileStore } from './files.ts';
 import { Lobby } from './rooms.ts';
 import { createServer, type WsData } from './server.ts';
+import { errText } from './util.ts';
 import type { Server } from 'bun';
 
 const production = process.env.NODE_ENV === 'production';
@@ -81,6 +82,9 @@ const server = createServer({
 });
 const reloaded = state.server !== null;
 state.server = server;
+// Bun bundles the client at the first visit. After a restart nobody may visit: open pages only ask
+// for the images they still need, and would not get them.
+if (production) void fetch(server.url).catch((e) => log(`could not prepare the client: ${errText(e)}`));
 
 if (!reloaded) {
   log(`Mahjong server ${production ? '(production)' : '(development)'} listening on ${server.url.href}` + (state.restored ? ` — ${state.restored} match(es) restored` : ''));

@@ -68,6 +68,7 @@ function errorText(code: string, message: string): string {
     case 'room_not_found': return t('No table has that code. Check it with the host.');
     case 'room_full': return t('That table is full.');
     case 'seat_taken': return t('Someone else took that seat.');
+    case 'seen_hand': return t('You have seen another hand of this deal. You can sit here from the next hand on.');
     case 'too_many_players': return t('Four people are seated. Open a seat before switching to three-player rules.');
     case 'not_ready': return t('Everyone seated needs to be ready first.');
     case 'not_host': return t('Only the host can do that.');
@@ -99,12 +100,15 @@ const FINAL = new Set(['removed', 'room_closed', 'bad_protocol', 'session_replac
 const PING_EVERY = 8000;
 /** More of them at first, to know soon how far away the table is. */
 const FIRST_PINGS = [1200, 2400, 3600, 5000];
-/** Pings without any answer before the connection counts as lost. */
+/** This many pings in a row, over this long, without any answer: the connection counts as lost. */
 const PING_MISSES = 3;
+const SILENCE = 20_000;
 const WELCOME_WITHIN = 12_000;
 /** A host who reloads is back in seconds, one who walks to another room in minutes. */
 const GIVE_UP = 6 * 60_000;
 const RETRY_MAX = 15_000;
+/** A discard shown ahead is confirmed within a round trip. After this long besides, ask how things stand. */
+const UNCONFIRMED = 4000;
 /** From here on a discard is shown before the table has answered (ahead.ts). Below, nobody can tell. */
 const NOTICEABLE = 70;
 
@@ -115,7 +119,8 @@ export class OnlineClient {
   /** How the frames travel. */
   readonly path = signal<Channel['path'] | null>(null);
   readonly room = signal<RoomInfo | null>(null);
-  readonly tables = signal<TableInfo[]>([]);
+  /** Tables on this network, by the server's word. Null until it has given it. */
+  readonly tables = signal<TableInfo[] | null>(null);
   readonly chat = signal<ChatLine[]>([]);
   readonly error = signal<string | null>(null);
   readonly name = signal('');
@@ -129,6 +134,8 @@ export class OnlineClient {
   private welcomeTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private unanswered = 0;
+  /** When the first of those pings went out. */
+  private askedAt = 0;
   /** The last few round trips, ms. */
   private trips: number[] = [];
   private gameListeners = new Set<(u: GameUpdate) => void>();
@@ -188,9 +195,9 @@ export class OnlineClient {
     channel.onClose = (code) => {
       if (this.channel === channel) this.lost(code);
     };
+    this.welcomeTimer = setTimeout(() => this.hangUp(), WELCOME_WITHIN);
     const token = this.link.token();
     this.raw({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) });
-    this.welcomeTimer = setTimeout(() => this.hangUp(), WELCOME_WITHIN);
   }
 
   /** Drop the connection ourselves, as if it had been lost. */
@@ -246,10 +253,12 @@ export class OnlineClient {
   };
 
   private ping = (): void => {
-    if (this.unanswered >= PING_MISSES) return this.hangUp();
-    this.unanswered++;
+    const now = performance.now();
+    // by the clock as well: the first pings follow each other closely, and some lines stall for seconds
+    if (this.unanswered >= PING_MISSES && now - this.askedAt >= SILENCE) return this.hangUp();
+    if (!this.unanswered++) this.askedAt = now;
     const rtt = this.latency.value;
-    this.raw({ t: 'ping', at: performance.now(), ...(rtt !== null && this.link.kind !== 'table' ? { rtt } : {}) });
+    this.raw({ t: 'ping', at: now, ...(rtt !== null && this.link.kind !== 'table' ? { rtt } : {}) });
   };
 
   // ───────────────────────────── messages ─────────────────────────────
@@ -292,8 +301,9 @@ export class OnlineClient {
           this.joinRoom(this.link.code);
           break;
         }
+        // a rematch counts its updates from the beginning
+        if (!m.room || (m.room.phase === 'playing' && this.room.value && this.room.value.phase !== 'playing')) this.lastGame = null;
         this.room.value = m.room;
-        if (!m.room) this.lastGame = null;
         if (this.link.kind === 'server') {
           if (m.room) rememberRoom(m.room.code);
           else forgetRoom();
@@ -321,13 +331,9 @@ export class OnlineClient {
         break;
       }
       case 'error':
-        if (m.code === 'late' || m.code === 'rejected') this.shown = null;
-        if (m.code === 'late') {
-          // the clock ran out while the move was on its way; see what was played instead
-          this.send({ t: 'resync' });
-          break;
-        }
-        if (m.code === 'rejected') this.send({ t: 'resync' });
+        if (m.code === 'late' || m.code === 'rejected') this.send({ t: 'resync' });
+        // the clock ran out while the move was on its way, and the player will see what was played instead
+        if (m.code === 'late') break;
         if (FINAL.has(m.code) && (this.hosted || m.code !== 'removed')) {
           this.end(errorText(m.code, m.message), m.code === 'bad_protocol' ? 'outdated' : m.code === 'session_replaced' ? 'replaced' : 'closed');
           break;
@@ -359,6 +365,8 @@ export class OnlineClient {
 
   send(m: ClientMessage): void {
     if (this.ended) return;
+    // the answer is how things stand, whatever we have shown
+    if (m.t === 'resync') this.shown = null;
     if (this.greeted) return this.raw(m);
     // a move made while cut off is asked for again once the table is back
     if (m.t !== 'action' && m.t !== 'resync' && m.t !== 'browse') this.outbox.push(m);
@@ -398,8 +406,9 @@ export class OnlineClient {
         if (!self.greeted || last?.decisionId !== decisionId || (self.latency.value ?? 0) < NOTICEABLE) return;
         const next = ahead(last, action);
         if (!next || action.type !== 'discard') return;
-        self.shown = { decisionId, tile: action.tile };
+        const shown = (self.shown = { decisionId, tile: action.tile });
         self.publish(next);
+        setTimeout(() => self.shown === shown && self.send({ t: 'resync' }), UNCONFIRMED + 2 * (self.latency.value ?? 0));
       },
       resync() {
         self.send({ t: 'resync' });

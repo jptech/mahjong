@@ -137,6 +137,41 @@ describe('coming and going', () => {
     expect(p1.updates.at(-1)).toMatchObject({ snapshot: true, view: { seat: 1 } });
   });
 
+  test('whoever has seen a hand can sit nowhere else until the next deal', () => {
+    const env = setup({ pacing: slow() });
+    const { host, code, players } = room(env, ['P1']);
+    const p1 = players[0]!;
+    p1.send({ t: 'ready', ready: true });
+    host.send({ t: 'start' });
+    p1.send({ t: 'stand' });
+    p1.clear();
+    p1.send({ t: 'takeSeat', seat: 2 });
+    expect(p1.errors).toEqual(['seen_hand']);
+    expect(p1.updates).toEqual([]);
+    // leaving the table and coming back changes nothing
+    p1.send({ t: 'leaveRoom' });
+    p1.send({ t: 'joinRoom', code });
+    p1.send({ t: 'takeSeat', seat: 3 });
+    expect(p1.errors).toEqual(['seen_hand', 'seen_hand']);
+    p1.send({ t: 'takeSeat', seat: 1 });
+    expect(p1.updates.at(-1)!.view.seat).toBe(1);
+    p1.send({ t: 'stand' });
+    const match = env.lobby.room(code)!.match!, hand = match.game.state.handsPlayed;
+    play(env.clock, [host], () => match.game.state.handsPlayed > hand);
+    p1.send({ t: 'takeSeat', seat: 2 });
+    expect(p1.updates.at(-1)!.view.seat).toBe(2);
+  });
+
+  test('a connection that does not say hello is closed', () => {
+    const env = setup({ maxConnections: 2 });
+    const silent = env.conn(), friend = env.conn('Ada');
+    expect(env.lobby.canAccept).toBe(false);
+    env.clock.advance(16_000);
+    expect(silent.closed?.code).toBe(4003);
+    expect(friend.closed).toBeNull();
+    expect(env.lobby.canAccept).toBe(true);
+  });
+
   test('the host removes a player, who cannot come back', () => {
     const env = setup({ pacing: slow() });
     const { host, code, players } = room(env, ['P1', 'P2']);
@@ -179,6 +214,7 @@ test('a table that has not started survives a restart with its seats, rules and 
   host.send({ t: 'setSeat', seat: 2, kind: 'bot', persona: 'crane' });
   host.send({ t: 'setLevel', level: 'hard', seat: 2 });
   host.send({ t: 'setListed', listed: false });
+  players[0]!.send({ t: 'ready', ready: true });
   env.clock.advance(100);
   env.lobby.dispose();
   const env2 = setup({ store });
@@ -186,7 +222,8 @@ test('a table that has not started survives a restart with its seats, rules and 
   const back = env2.conn('Hostess', host.token), p1 = env2.conn('P1', players[0]!.token);
   expect(back.room).toMatchObject({ code, phase: 'lobby', youAreHost: true, listed: false, config: RIICHI_EAST, timing: UNTIMED });
   expect(back.room!.seats.map((s) => [s.kind, s.persona, s.level])).toEqual([['human', undefined, undefined], ['human', undefined, undefined], ['bot', 'crane', 'hard'], ['open', undefined, undefined]]);
-  p1.send({ t: 'ready', ready: true });
+  // P1 was ready before it
+  expect(back.room!.seats[1]!.ready).toBe(true);
   back.send({ t: 'start' });
   expect(p1.room!.phase).toBe('playing');
   // a record that does not add up is not taken

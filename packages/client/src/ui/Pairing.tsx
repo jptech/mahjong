@@ -8,7 +8,7 @@ import encodeQR from 'qr';
 import decodeQR from 'qr/decode.js';
 import { nonce, Peer, unpack, type PairDetails } from '../net/pairing.ts';
 import type { TableHost } from '../net/host.ts';
-import { joinPaired } from '../state/tables.ts';
+import { joinPaired, pageAddress } from '../state/tables.ts';
 import { copyText } from './copy.ts';
 
 function Scanner({ read, stop }: { read: (s: string) => void; stop: (error?: string) => void }) {
@@ -154,7 +154,7 @@ function Pair({ host, code, invite, done }: PairProps) {
     timeout.current = window.setTimeout(() => fail(t('Pairing expired. Ask for a fresh invite.')), 180000);
     const text = await peer.describe(details, offer);
     if (pending.current?.peer !== peer) return;
-    setShare(host ? location.origin + location.pathname + text : text);
+    setShare(host ? pageAddress() + text : text);
     setBusy(false);
     setInput('');
     root.current?.closest('.sheet-body')?.scrollTo(0, 0);

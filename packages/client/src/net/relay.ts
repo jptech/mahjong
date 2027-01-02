@@ -17,9 +17,13 @@ const RESEND_FIRST = 1200;
 const RESEND_MIN = 350;
 const RESEND_MAX = 6000;
 /** Something is said at least this often, so that silence means the other end is gone. */
-const BEAT = 10_000;
+const BEAT = 5000;
 const SILENT_BEATS = 4;
+/** When there is doubt, how long the other end has to show itself, at the least. */
+const DOUBT = 2500;
 const MAX_WAITING = 400;
+/** Bytes kept for frames whose turn has not come. They stay packed: a small one can hold a lot. */
+const MAX_HELD = 2 * 1024 * 1024;
 /** How long a goodbye waits for what was said before it. */
 const LAST_WORDS = 3000;
 
@@ -42,6 +46,16 @@ export async function inflate(data: Bytes, max: number): Promise<string> {
   }
 }
 
+/** The messages in a frame, or null if it is not one of ours. */
+async function unpack(body: Bytes): Promise<string[] | null> {
+  try {
+    const texts: unknown = JSON.parse(await inflate(body, MAX_FRAME * 8));
+    return Array.isArray(texts) && texts.every((t) => typeof t === 'string') ? texts : null;
+  } catch {
+    return null;
+  }
+}
+
 export class RelayChannel implements Channel {
   readonly path = 'relay' as const;
   onMessage: (text: string) => void = () => {};
@@ -52,15 +66,22 @@ export class RelayChannel implements Channel {
   private waiting = new Map<number, { frame: Promise<Bytes>; at: number; tries: number }>();
   /** Smoothed round trip, ms. */
   private trip: number | null = null;
+  /** The first number that has not come yet. */
   private nextIn = 1;
-  private early = new Map<number, string[]>();
-  private reading = new Set<number>();
+  /** Came before their turn. */
+  private early = new Map<number, Bytes>();
+  /** In their turn, to be unpacked one after the other. */
+  private ready: Bytes[] = [];
+  /** The size of both, in bytes. */
+  private held = 0;
+  private reading = false;
   /** The number of the other end's goodbye, once it has come. */
   private last = Infinity;
   private farewell: unknown = null;
   private resend: unknown = null;
   private beat: unknown;
   private silent = 0;
+  private doubt: unknown = null;
   private closed = false;
 
   constructor(
@@ -71,6 +92,11 @@ export class RelayChannel implements Channel {
     private readonly ended: () => void = () => {},
   ) {
     this.beat = clock.setTimeout(() => this.onBeat(), BEAT);
+  }
+
+  /** Bytes waiting for frames that have not come. */
+  get holds(): number {
+    return this.held;
   }
 
   send(text: string): void {
@@ -137,6 +163,8 @@ export class RelayChannel implements Channel {
   async receive(frame: Bytes): Promise<void> {
     if (this.closed || frame.length < HEAD) return;
     this.silent = 0;
+    this.clock.clearTimeout(this.doubt);
+    this.doubt = null;
     const view = new DataView(frame.buffer, frame.byteOffset);
     const flags = frame[0]!, seq = view.getUint32(1), arrived = view.getUint32(5);
     let news = false;
@@ -156,27 +184,37 @@ export class RelayChannel implements Channel {
       return this.deliver();
     }
     if (!(flags & DATA)) return;
-    if (seq < this.nextIn || this.early.has(seq) || this.reading.has(seq) || seq > this.nextIn + MAX_WAITING) return this.out(this.frame(0, 0), false);
-    this.reading.add(seq);
-    let texts: unknown;
-    try {
-      texts = JSON.parse(await inflate(frame.slice(HEAD), MAX_FRAME * 8));
-    } catch {
-      return this.close();
+    const room = this.held + frame.length <= MAX_HELD || (seq === this.nextIn && !this.ready.length);
+    if (room && seq >= this.nextIn && seq <= this.nextIn + MAX_WAITING && !this.early.has(seq)) {
+      this.held += frame.length;
+      this.early.set(seq, frame.slice(HEAD));
+      for (let next; (next = this.early.get(this.nextIn)); ) {
+        this.early.delete(this.nextIn++);
+        this.ready.push(next);
+      }
     }
-    if (!Array.isArray(texts) || !texts.every((t) => typeof t === 'string')) return this.close();
-    this.reading.delete(seq);
-    this.early.set(seq, texts);
-    this.deliver();
     this.out(this.frame(0, 0), false);
+    await this.deliver();
   }
 
-  private deliver(): void {
-    for (let next; !this.closed && (next = this.early.get(this.nextIn)); ) {
-      this.early.delete(this.nextIn++);
-      for (const t of next) if (!this.closed) this.onMessage(t);
+  private async deliver(): Promise<void> {
+    if (this.reading) return;
+    this.reading = true;
+    for (let next; !this.closed && (next = this.ready.shift()); ) {
+      this.held -= next.length + HEAD;
+      const texts = await unpack(next);
+      if (!texts) return this.close();
+      for (const t of texts) if (!this.closed) this.onMessage(t);
     }
+    this.reading = false;
     if (this.nextIn >= this.last) this.end();
+  }
+
+  /** Something suggests that the other end is gone: ask it. */
+  probe(): void {
+    if (this.closed || this.doubt !== null) return;
+    this.out(this.frame(PING, 0), true);
+    this.doubt = this.clock.setTimeout(() => this.close(), Math.max(DOUBT, this.patience * 3));
   }
 
   private onBeat(): void {
@@ -197,9 +235,10 @@ export class RelayChannel implements Channel {
   private end(): void {
     if (this.closed) return;
     this.closed = true;
-    for (const t of [this.gather, this.resend, this.beat, this.farewell]) this.clock.clearTimeout(t);
+    for (const t of [this.gather, this.resend, this.beat, this.farewell, this.doubt]) this.clock.clearTimeout(t);
     this.waiting.clear();
     this.early.clear();
+    this.ready = [];
     this.onClose();
     // the goodbye still has to get out
     this.clock.setTimeout(this.ended, LAST_WORDS);

@@ -89,7 +89,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{change(view, delta, roomy ? LONG : TIGHT)}</span> : null}
               </div>
             </div>
-            {said ? <div key={said.id} class="speech" role="status">{lineText(said)}</div> : null}
+            {said ? <div key={said.id} class="speech" role="status"><span>{lineText(said)}</span></div> : null}
             {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
             <div class="chips">
               {p.riichi ? <span class="chip riichi">{p.riichi.double ? t('Double riichi') : t('Riichi##declared')}</span> : null}

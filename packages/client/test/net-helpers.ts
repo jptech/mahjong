@@ -25,7 +25,7 @@ export function listen(c: Channel): { got: string[]; closed: () => boolean } {
   return { got, closed: () => closed };
 }
 
-const GLOBALS = ['window', 'document', 'localStorage', 'sessionStorage', 'RTCPeerConnection'] as const;
+const GLOBALS = ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'RTCPeerConnection'] as const;
 
 class Store {
   private m = new Map<string, string>();
@@ -90,8 +90,10 @@ export class FakeRtc {
     this.localDescription = d;
     for (const ms of [1, 30]) setTimeout(() => this.onicecandidate?.({ candidate: { candidate: `candidate:${ms}`, toJSON: () => ({ candidate: `candidate:${ms}`, sdpMid: '0' }) } }), ms);
   }
-  async setRemoteDescription(d: { sdp: string }) {
+  async setRemoteDescription(d: { type: string; sdp: string }) {
     if (!FakeRtc.all.has(d.sdp)) throw new Error('bad description');
+    // as in a browser, one's own offer is no answer to it
+    if (d.type === 'answer' && d.sdp === this.id) throw new Error('not an answer');
     this.remote = d.sdp;
   }
   async addIceCandidate() {

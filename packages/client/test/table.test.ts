@@ -9,7 +9,9 @@ import { Bus } from '../src/net/bus.ts';
 import type { Channel } from '../src/net/channel.ts';
 import { savedTable, TableHost } from '../src/net/host.ts';
 import { CodeLink, TableLink } from '../src/net/links.ts';
+import { Door } from '../src/net/meet.ts';
 import { OnlineClient } from '../src/net/online.ts';
+import { keyPair } from '../src/net/seal.ts';
 import { FakeRtc, hurried, pretendBrowser, until } from './net-helpers.ts';
 import { broker, type Service } from './services.ts';
 
@@ -259,4 +261,37 @@ describe('the client', () => {
     expect(guest.error.value).toBe('The host ended the table.');
     expect(savedTable()).toBeNull();
   }, 15_000);
+
+  test('a guest finds the same table again after the host’s reload, and takes no other for it', async () => {
+    const net = { brokers: [service.url], trackers: [], ice: [] };
+    const { th, code } = await table();
+    const guest = client(new CodeLink(code), 'Ben');
+    await until('at the table', () => guest.room.value);
+    const key = th.fingerprint.value!;
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    // met by the code alone, and known from now on
+    expect(JSON.parse(localStorage.getItem('mahjong:seat:v1')!)).toMatchObject({ code, table: key });
+
+    // someone else at the table has the code too, and answers knocks at once
+    const taken: string[] = [];
+    const eve = new Bus(net);
+    const trap = new Door(eve, (c) => (c.onMessage = (text) => taken.push(text)), { ice: [], relayOnly: true });
+    ends.push(() => eve.close(), () => trap.close());
+    await trap.open(code, await keyPair());
+    await until('the trap', () => eve.carries);
+
+    const keep = ['mahjong:table:v1', 'mahjong:table-key:v1'].map((k) => [k, () => localStorage.getItem(k)!] as const);
+    window.dispatchEvent(new Event('pagehide'));
+    const kept = keep.map(([k, get]) => [k, get()] as const);
+    th.close();
+    for (const [k, v] of kept) localStorage.setItem(k, v);
+    await until('the cut', () => guest.state.value === 'reconnecting');
+    const bus = new Bus(net);
+    const after = new TableHost({ net, bus, clock: hurried(20) }, true);
+    ends.push(() => bus.close(), () => after.close());
+    await until('the return', () => guest.state.value === 'open', 12_000);
+    expect(after.fingerprint.value).toBe(key);
+    expect(guest.room.value!.seats[1]).toMatchObject({ you: true, name: 'Ben', connected: true });
+    expect(taken).toEqual([]);
+  }, 20_000);
 });

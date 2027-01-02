@@ -56,12 +56,16 @@ async function networks(ice: RTCIceServer[]): Promise<string[]> {
 
 let here: { at: number; places: Promise<Meeting[]> } | null = null;
 /** Where people on this network meet. A laptop may have moved since the last time. */
-function places(ice: RTCIceServer[]): Promise<Meeting[]> {
+async function places(ice: RTCIceServer[]): Promise<Meeting[]> {
   if (!here || Date.now() - here.at > 60_000) {
     here = { at: Date.now(), places: canSeal() ? networks(ice).then((ns) => Promise.all(ns.slice(0, 3).map((n) => meeting('network', n)))) : Promise.resolve([]) };
   }
-  return here.places;
+  const now = here, all = await now.places;
+  // nobody could say what our address is: ask again the next time
+  if (!all.length && here === now) here = null;
+  return all;
 }
+const ASK_AGAIN = 20_000;
 
 const isVariant = (x: unknown): x is VariantId => typeof x === 'string' && Object.hasOwn(VARIANTS, x);
 
@@ -92,19 +96,27 @@ class Square {
   private stops: (() => void)[] = [];
   private places: Meeting[] = [];
   private closed = false;
+  private again: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly bus: Bus,
-    where: Promise<Meeting[]>,
+    private readonly where: () => Promise<Meeting[]>,
     private readonly heard: (w: Word) => void,
-    ready: () => void,
+    private readonly ready: () => void,
   ) {
-    void where.then((all) => {
-      if (this.closed) return;
-      this.places = all;
-      for (const p of all) this.stops.push(bus.listen(p.topic, (note) => void this.hear(p, note), true));
-      if (all.length) this.stops.push(bus.onOpen((c) => c.broadcast && ready()));
-    });
+    void this.settle();
+  }
+
+  private async settle(): Promise<void> {
+    const all = await this.where();
+    if (this.closed) return;
+    if (!all.length) {
+      this.again = setTimeout(() => void this.settle(), ASK_AGAIN);
+      return;
+    }
+    this.places = all;
+    for (const p of all) this.stops.push(this.bus.listen(p.topic, (note) => void this.hear(p, note), true));
+    this.stops.push(this.bus.onOpen((c) => c.broadcast && this.ready()));
   }
 
   private async hear(p: Meeting, note: Bytes): Promise<void> {
@@ -120,6 +132,7 @@ class Square {
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.again);
     for (const fn of this.stops) fn();
   }
 }
@@ -130,7 +143,7 @@ export class Beacon {
   private shown: string | null = null;
   private wait: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(bus: Bus, ice: RTCIceServer[], private readonly table: () => TableInfo | null, where = places(ice)) {
+  constructor(bus: Bus, ice: RTCIceServer[], private readonly table: () => TableInfo | null, where = () => places(ice)) {
     this.square = new Square(bus, where, (w) => w.t === 'seek' && this.answer(), () => this.answer());
   }
 
@@ -156,7 +169,7 @@ const ASK_EVERY = 8000;
 const FORGET_AFTER = 20_000;
 
 /** Keeps `show` up to date with the tables on this network, until stopped. */
-export function lookAround(bus: Bus, ice: RTCIceServer[], show: (tables: TableInfo[]) => void, where = places(ice), every = ASK_EVERY): () => void {
+export function lookAround(bus: Bus, ice: RTCIceServer[], show: (tables: TableInfo[]) => void, where = () => places(ice), every = ASK_EVERY): () => void {
   const seen = new Map<string, { table: TableInfo; at: number }>();
   const tell = () => show([...seen.values()].map((x) => x.table).sort((a, b) => a.code.localeCompare(b.code)));
   const square = new Square(bus, where, (w) => {

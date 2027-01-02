@@ -24,6 +24,8 @@ export interface Service {
   trouble: Trouble;
   /** Raw payloads, as the operator of the service sees them. */
   seen: Uint8Array[];
+  /** Told of every note and its topic, as someone subscribed to everything would be. */
+  onPass?: ((topic: string, note: Uint8Array) => void) | undefined;
   /** Cut every connection, as a restart would. */
   cut(): void;
   stop(): Promise<void>;
@@ -85,6 +87,7 @@ export function broker(port = 0): Service {
       service.topics.add(topic);
       service.passed++;
       service.seen.push(body.slice(end));
+      service.onPass?.(topic, body.slice(end));
       const head = [0x30];
       for (let n = body.length; ; ) {
         head.push(n > 127 ? (n & 127) | 128 : n);

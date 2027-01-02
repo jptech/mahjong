@@ -5,13 +5,24 @@ import { t } from '../i18n/index.ts';
 import type { ChatLine, OnlineClient } from '../net/online.ts';
 import { lineText, linkWords, phraseText, QUICK_PHRASES, wholeMs } from '../state/talk.ts';
 
-export function Chat({ c, focus }: { c: OnlineClient; focus?: boolean }) {
+export function Chat({ c, focus, errors }: { c: OnlineClient; focus?: boolean; /** Nothing else on the screen shows them. */ errors?: boolean }) {
   const [text, setText] = useState('');
+  /** Sent, and not yet seen in the log. */
+  const sent = useRef('');
+  const last = c.chat.value.at(-1), error = c.error.value;
+  useEffect(() => {
+    if (last?.you) sent.current = '';
+  }, [last?.id]);
+  useEffect(() => {
+    // refused: nobody should have to type it again
+    if (error && sent.current && !text) setText(sent.current);
+    if (error) sent.current = '';
+  }, [error]);
   const log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [c.chat.value.at(-1)?.id]);
+  }, [last?.id]);
   useEffect(() => {
     // a touch screen would cover the table with its keyboard
     if (focus && matchMedia('(pointer: fine)').matches) field.current?.focus();
@@ -27,6 +38,7 @@ export function Chat({ c, focus }: { c: OnlineClient; focus?: boolean }) {
           </p>
         ))}
       </div>
+      {errors && error ? <p class="seat-help" role="alert">{error}</p> : null}
       <div class="phrases" role="group" aria-label={t('Quick phrases')}>
         {QUICK_PHRASES.map((p) => (
           <button key={p} type="button" onClick={() => c.send({ t: 'quick', phrase: p })}>
@@ -38,7 +50,8 @@ export function Chat({ c, focus }: { c: OnlineClient; focus?: boolean }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          c.send({ t: 'chat', text: text.trim() });
+          sent.current = text.trim();
+          c.send({ t: 'chat', text: sent.current });
           setText('');
         }}
       >

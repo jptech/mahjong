@@ -7,7 +7,7 @@ import { signal } from '@preact/signals';
 import type { Scheduler } from '@mahjong/host';
 import { Lobby } from '@mahjong/server/lobby';
 import { isPersistedRoom, type MatchStore, type PersistedRoom } from '@mahjong/server/persist';
-import { randomCode, TABLE_CODE_LENGTH } from '@mahjong/server/util';
+import { randomCode } from '@mahjong/server/util';
 import { KEYS } from '../state/storage.ts';
 import { awakeClock, keepScreenOn } from './awake.ts';
 import { useBus, type Bus } from './bus.ts';
@@ -16,7 +16,7 @@ import { netConfig, type NetConfig } from './config.ts';
 import { Door } from './meet.ts';
 import { Beacon } from './neighbours.ts';
 import { nonce } from './pairing.ts';
-import { canSeal } from './seal.ts';
+import { canSeal, fingerprint, keyPair, packKeys, unpackKeys, type KeyPair } from './seal.ts';
 
 /** A table nobody has come back to for this long is not offered again. */
 const KEEP_FOR = 12 * 60 * 60 * 1000;
@@ -48,9 +48,27 @@ export function savedTable(): PersistedRoom | null {
 export function forgetTable(): void {
   try {
     store.remove('');
+    localStorage.removeItem(KEYS.tableKey);
   } catch {
     /* storage blocked: nothing was kept */
   }
+}
+
+/** The table's own key pair. It is kept with the table, so that guests know it again after a reload. */
+async function tableKeys(code: string): Promise<KeyPair> {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEYS.tableKey) ?? 'null') as { code?: unknown; key?: JsonWebKey } | null;
+    if (kept?.code === code && kept.key) return await unpackKeys(kept.key);
+  } catch {
+    /* a new one, then */
+  }
+  const keys = await keyPair(true);
+  try {
+    localStorage.setItem(KEYS.tableKey, JSON.stringify({ code, key: await packKeys(keys) }));
+  } catch {
+    /* storage blocked: then the table does not outlive the page either */
+  }
+  return keys;
 }
 
 /** Set apart so that tests can do without a network. */
@@ -64,6 +82,8 @@ export class TableHost {
   /** Names the table in hand-made invitations (pairing.ts). */
   readonly table = nonce();
   readonly code = signal<string | null>(null);
+  /** Names the table's key in invitations, so that nobody else can pass for the host. */
+  readonly fingerprint = signal<string | undefined>(undefined);
   /** Whether guests can find the table by its code. */
   readonly reach = signal<'connecting' | 'open' | 'offline'>('connecting');
   /** The host's own token, when the table was open before. */
@@ -87,7 +107,7 @@ export class TableHost {
       scheduler: this.clock,
       store,
       code: () => {
-        const code = randomCode(TABLE_CODE_LENGTH);
+        const code = randomCode();
         this.open(code);
         return code;
       },
@@ -101,8 +121,11 @@ export class TableHost {
     window.addEventListener('pagehide', this.flush);
   }
 
-  /** Write down the last moves before the page goes. */
-  private readonly flush = (): void => this.lobby.flushAll(true);
+  /** The page goes: write down the last moves, and let the guests know now rather than in half a minute. */
+  private readonly flush = (): void => {
+    this.lobby.flushAll(true);
+    for (const g of this.guests) g.close();
+  };
 
   /** Be there for guests. */
   private open(code: string): void {
@@ -114,8 +137,11 @@ export class TableHost {
     const own = this.o.bus ? { bus: this.o.bus, release: () => {} } : useBus();
     this.bus = own;
     this.unwatch = own.bus.reach.subscribe((r) => (this.reach.value = r));
-    this.door = new Door(own.bus, (c) => this.attach(c), { ice: this.net.ice, clock: this.clock, ...(this.net.relayOnly ? { relayOnly: true } : {}) });
-    void this.door.open(code);
+    const door = (this.door = new Door(own.bus, (c) => this.attach(c), { ice: this.net.ice, clock: this.clock, ...(this.net.relayOnly ? { relayOnly: true } : {}) }));
+    void tableKeys(code).then(async (keys) => {
+      await door.open(code, keys);
+      this.fingerprint.value = await fingerprint(keys.pub);
+    });
     this.beacon = new Beacon(own.bus, this.net.ice, () => {
       const room = this.lobby.room(code);
       return room?.listed ? this.lobby.tableInfo(room) : null;

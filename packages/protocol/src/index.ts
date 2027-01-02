@@ -180,6 +180,7 @@ export type ErrorCode =
   | 'not_host'
   | 'not_seated'
   | 'seat_taken'
+  | 'seen_hand'
   | 'too_many_players'
   | 'not_ready'
   | 'bad_phase'

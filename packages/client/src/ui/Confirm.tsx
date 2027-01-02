@@ -3,7 +3,12 @@ import { useEffect, useRef } from 'preact/hooks';
 
 export function Confirm({ title, text, yes, no, onYes, onNo }: { title: string; text: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    // closing gives the focus back to what opened it
+    return () => dialog?.close();
+  }, []);
   return (
     <dialog ref={ref} class="plaque confirm" aria-labelledby="confirm-title" onClose={onNo} onKeyDown={(e) => e.stopPropagation()}>
       <h3 id="confirm-title">{title}</h3>

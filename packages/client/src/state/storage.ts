@@ -9,6 +9,8 @@ export const KEYS = {
   room: 'mahjong:room',
   /** The table this browser hosts, to open it again after a reload. */
   table: 'mahjong:table:v1',
+  /** That table's key pair, by which its guests know it. */
+  tableKey: 'mahjong:table-key:v1',
   /** The seat at the last table joined by its code, to return to it. */
   seat: 'mahjong:seat:v1',
   /** sessionStorage: what this tab was doing at a table, so that a reload goes straight back. */

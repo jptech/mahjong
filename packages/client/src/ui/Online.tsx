@@ -1,18 +1,19 @@
 /** Play with friends: open a table, find one, and the room around it (Room.tsx). */
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { signal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { effect, signal } from '@preact/signals';
 import { getVariant } from '@mahjong/engine';
 import type { RoomInfo, TableInfo } from '@mahjong/protocol';
 import { t, tr } from '../i18n/index.ts';
 import { useBus } from '../net/bus.ts';
 import { netConfig, serverEnabled } from '../net/config.ts';
 import { forgetTable, savedTable } from '../net/host.ts';
+import { savedSeat } from '../net/links.ts';
 import { lookAround } from '../net/neighbours.ts';
 import type { OnlineClient } from '../net/online.ts';
-import { go, online, session } from '../state/app.ts';
+import { go, online, screen, session, settingsOpen } from '../state/app.ts';
 import { settings, updateSettings } from '../state/settings.ts';
-import { createTable, hosted, joinTable, pendingTable, reopenTable, server, trouble, usedInvitation } from '../state/tables.ts';
-import { BACKDROP, portrait } from './art.ts';
+import { createTable, hosted, joiningEndsTable, joinTable, pendingTable, reopenTable, server, trouble, usedInvitation } from '../state/tables.ts';
+import { AVATAR_IDS, BACKDROP, portrait } from './art.ts';
 import { Confirm } from './Confirm.tsx';
 import { LanguageSwitch } from './LanguageSwitch.tsx';
 import { Pairing } from './Pairing.tsx';
@@ -20,6 +21,8 @@ import { Room, spaced } from './Room.tsx';
 
 /** An invitation made by hand (net/pairing.ts) that this page was opened with. */
 export const pendingInvite = signal('');
+/** What is in the code field. It stays there when a table was not found: one letter may be wrong. */
+const typed = signal('');
 
 function NameGate({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(settings.value.name);
@@ -30,7 +33,9 @@ function NameGate({ onDone }: { onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!name.trim()) return;
-        updateSettings({ name: name.trim() });
+        // friends who have just arrived should not all look alike
+        const avatar = settings.value.name ? settings.value.avatar : AVATAR_IDS[Math.floor(Math.random() * AVATAR_IDS.length)]!;
+        updateSettings({ name: name.trim(), avatar });
         onDone();
       }}
     >
@@ -52,26 +57,34 @@ function NameGate({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Tables on this network, while the screen is open. Null until there has been time for an answer. */
-function useNeighbours(): TableInfo[] | null {
+/** Tables on this network, while the screen is open. Null until there has been time for an answer. `cut`: nobody can be asked. */
+function useNeighbours(): { tables: TableInfo[] | null; cut: boolean } {
   const [found, setFound] = useState<TableInfo[] | null>(null);
+  const [cut, setCut] = useState(false);
   useEffect(() => {
     if (serverEnabled) {
       const ask = () => server().send({ t: 'browse' });
-      ask();
+      server();
+      // nothing can be asked before the server has answered
+      const stop = effect(() => void (online.value?.state.value === 'open' && ask()));
       const timer = setInterval(ask, 4000);
-      return () => clearInterval(timer);
+      return () => {
+        stop();
+        clearInterval(timer);
+      };
     }
     const quiet = setTimeout(() => setFound((f) => f ?? []), 7000);
     const { bus, release } = useBus();
     const stop = lookAround(bus, netConfig().ice, setFound);
+    const watch = bus.reach.subscribe((r) => setCut(r === 'offline'));
     return () => {
       clearTimeout(quiet);
       stop();
+      watch();
       release();
     };
   }, []);
-  return serverEnabled ? (online.value?.tables.value ?? null) : found;
+  return { tables: serverEnabled ? (online.value?.tables.value ?? null) : found, cut };
 }
 
 function tableNote(x: TableInfo): string {
@@ -81,9 +94,10 @@ function tableNote(x: TableInfo): string {
 }
 
 function Home({ pair }: { pair: () => void }) {
-  const [code, setCode] = useState('');
+  const code = typed.value;
   const [kept, setKept] = useState(() => (serverEnabled ? null : savedTable()));
-  const tables = useNeighbours();
+  const { tables, cut } = useNeighbours();
+  const mine = serverEnabled ? undefined : savedSeat()?.code;
   return (
     <div class="lobby friends">
       {trouble.value ? <p class="seat-help" role="alert">{trouble.value}</p> : null}
@@ -122,7 +136,7 @@ function Home({ pair }: { pair: () => void }) {
                 autoCapitalize="characters"
                 spellcheck={false}
                 enterkeyhint="go"
-                onInput={(e) => setCode(e.currentTarget.value)}
+                onInput={(e) => (typed.value = e.currentTarget.value)}
               />
             </label>
             <button class="btn" type="submit" disabled={!code.trim()}>{t('Join')}</button>
@@ -134,12 +148,15 @@ function Home({ pair }: { pair: () => void }) {
                 <li key={x.code}>
                   <img src={portrait(x.avatar)} alt="" />
                   <span><b>{t('{name}’s table', { name: x.host })}</b><small>{tableNote(x)}</small></span>
-                  <button class="btn small primary" aria-label={t('Join {name}’s table', { name: x.host })} onClick={() => joinTable(x.code)}>{x.phase === 'playing' || !x.open ? t('Watch') : t('Join')}</button>
+                  {x.code === mine ? <button class="btn small primary" aria-label={t('Return to {name}’s table', { name: x.host })} onClick={() => joinTable(x.code)}>{t('Return##table')}</button>
+                    : x.phase === 'playing' || !x.open ? <button class="btn small" aria-label={t('Watch {name}’s table', { name: x.host })} onClick={() => joinTable(x.code)}>{t('Watch')}</button>
+                    : <button class="btn small primary" aria-label={t('Join {name}’s table', { name: x.host })} onClick={() => joinTable(x.code)}>{t('Join')}</button>}
                 </li>
               ))}
             </ul>
           ) : (
-            <p class="faint" role="status">{tables
+            <p class="faint" role="status">{cut ? t('The services that connect players cannot be reached. Check your internet connection.')
+              : tables
               ? t('No table yet. One opened on this Wi-Fi shows up here by itself.')
               : t('Looking for tables on this network…')}</p>
           )}
@@ -171,27 +188,29 @@ function Connecting({ c, cancel }: { c: OnlineClient; cancel: () => void }) {
 
 /** Leaving ends a table that runs in this page, so that is asked first. */
 export function LeaveTable({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
-  return <Confirm title={t('End the table?')} text={t('This page runs the table. If you leave, the game ends for everyone.')} yes={t('End the table')} no={t('Stay')} onYes={onYes} onNo={onNo} />;
+  return <Confirm title={t('End the table?')} text={t('This page runs the table. If you leave, it closes for everyone and its code stops working.')} yes={t('End the table')} no={t('Stay')} onYes={onYes} onNo={onNo} />;
 }
-/** Whether others would lose a game or a place at the table. */
-export const leavingEndsIt = (c: OnlineClient): boolean =>
-  c.link.kind === 'table' && (c.room.value?.phase === 'playing' || !!c.room.value?.seats.some((s) => s.kind === 'human' && !s.you) || !!c.room.value?.spectators.some((s) => !s.you));
+/** Whether others would lose their table, or the link they have been sent. */
+export const leavingEndsIt = (c: OnlineClient): boolean => c.link.kind === 'table' && c.room.value !== null;
 
 export function Online() {
   const [named, setNamed] = useState(!!settings.value.name);
   const [pairing, setPairing] = useState(!!pendingInvite.value);
   const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    const code = pendingTable.value;
-    if (!named || !code) return;
-    pendingTable.value = '';
-    usedInvitation();
-    joinTable(code);
-  }, [named, pendingTable.value]);
+  const title = useRef<HTMLHeadingElement>(null);
   const c = named && online.value?.state.value !== 'closed' ? online.value : null;
   const room = c?.room.value ?? null;
   const state = c?.state.value;
   const host = useMemo(hosted, [c]);
+  useEffect(() => {
+    const invite = pendingTable.value;
+    if (!named || !invite) return;
+    // opened in the tab of a host: their own table comes first
+    if (joiningEndsTable(invite)) return setLeaving(true);
+    pendingTable.value = '';
+    usedInvitation();
+    joinTable(invite);
+  }, [named, pendingTable.value, host]);
   const cancelPairing = () => {
     if (pendingInvite.value) usedInvitation();
     pendingInvite.value = '';
@@ -200,6 +219,12 @@ export function Online() {
   const leave = () => {
     setLeaving(false);
     c?.leaveRoom();
+  };
+  const stay = () => {
+    setLeaving(false);
+    if (!pendingTable.value) return;
+    pendingTable.value = '';
+    usedInvitation();
   };
   const back = () => {
     if (pairing && named) return cancelPairing();
@@ -212,6 +237,22 @@ export function Online() {
     online.value = null;
     go('title');
   };
+  const view = !named ? 'name' : pairing ? 'pair' : room ? 'room' : c?.hosted ? 'way' : 'home';
+  useEffect(() => {
+    if (view === 'room') typed.value = '';
+    // what had the focus went with the last view
+    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+  }, [view]);
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen.value || screen.value !== 'online') return;
+      e.preventDefault();
+      if (view === 'way') c?.close();
+      else back();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const status = state === 'open' && c?.link.kind === 'server' ? t('Connected as {name}', { name: c.name.value })
     : state === 'reconnecting' ? t('Reconnecting…')
     : state === 'connecting' && c?.link.kind === 'server' ? t('Connecting…')
@@ -221,21 +262,21 @@ export function Online() {
       <div class="backdrop" style={{ backgroundImage: `url(${BACKDROP})` }} />
       <div class="sheet plaque online" role="dialog" aria-labelledby="online-title">
         <div class="sheet-head">
-          <h2 id="online-title">{pairing ? t('Pair devices') : room ? (room.youAreHost ? t('Your table') : hostName(room) ? t('{name}’s table', { name: hostName(room) }) : t('Table {code}', { code: spaced(room.code) })) : t('Play with friends')}</h2>
+          <h2 id="online-title" ref={title} tabIndex={-1}>{pairing ? t('Pair devices') : room ? (room.youAreHost ? t('Your table') : hostName(room) ? t('{name}’s table', { name: hostName(room) }) : t('Table {code}', { code: spaced(room.code) })) : t('Play with friends')}</h2>
           <span class="spacer" />
-          <span class="faint">{status}</span>
+          <span class="faint status">{status}</span>
           <button class="btn quiet small" onClick={back}>{t('Back')}</button>
         </div>
         <div class="sheet-body">
-          {!named ? <NameGate onDone={() => setNamed(true)} />
-            : pairing ? <Pairing host={host} code={room?.code} invite={pendingInvite.value} done={cancelPairing} />
+          {view === 'name' ? <NameGate onDone={() => setNamed(true)} />
+            : view === 'pair' ? <Pairing host={host} code={room?.code} invite={pendingInvite.value} done={cancelPairing} />
             : c && room ? <Room c={c} room={room} pair={() => setPairing(true)} leave={() => (leavingEndsIt(c) ? setLeaving(true) : leave())} />
             : c?.hosted ? <Connecting c={c} cancel={() => c.close()} />
             : <Home pair={() => setPairing(true)} />}
         </div>
         {c?.error.value ? <div class="toast plaque" role="alert">{c.error.value}</div> : null}
       </div>
-      {leaving ? <LeaveTable onYes={leave} onNo={() => setLeaving(false)} /> : null}
+      {leaving ? <LeaveTable onYes={leave} onNo={stay} /> : null}
     </div>
   );
 }

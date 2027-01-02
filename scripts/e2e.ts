@@ -3,8 +3,10 @@
  *
  * Plays the static build under /mahjong/, as GitHub Pages serves it, in headless Chrome with real
  * WebRTC. The public services are stand-ins on this machine (packages/client/test/services.ts), so
- * nothing leaves it. `bun run e2e --public` uses the real ones instead, to see whether they still
- * answer. `--shots <dir>` keeps pictures, `--only <words>` plays the scenes named so. Fails on any error or warning in a console.
+ * nothing leaves it. One scene plays on the Bun server instead. `bun run e2e --public` uses the real
+ * services, to see whether they still answer. `--shots <dir>` keeps pictures, `--only <words>` plays
+ * the scenes named so. `--soft` is for a computer without graphics, such as a CI runner: the
+ * processor draws, and the scenes take turns. Fails on any error or warning in a console.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +17,7 @@ import { withChrome, type Browser, type Page, type PageOptions } from './chrome.
 const root = resolve(import.meta.dir, '..');
 const PUBLIC = process.argv.includes('--public');
 const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : undefined;
+const SOFT = process.argv.includes('--soft');
 /** Only the scenes with this in their name. */
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : undefined;
 const out = mkdtempSync(join(tmpdir(), 'mahjong-e2e-'));
@@ -39,12 +42,14 @@ far.trouble = { delay: 260 };
 type Net = { brokers?: string[]; trackers?: string[]; ice?: { urls: string }[]; relayOnly?: boolean };
 const [HOME, WORK] = addresses.map((a): Net => ({ brokers: [mqtt.url], trackers: [torrent.url], ice: [{ urls: a.url }] })) as [Net, Net];
 
+const NOWHERE: Net = { brokers: [], trackers: [], ice: [] };
+
 /** One person: a browser profile with a name, and the pages it opens. */
 class Friend {
   readonly pages: Page[] = [];
   constructor(private readonly b: Browser, private readonly profile: string, private readonly name: string, private readonly net: Net, private readonly screen: PageOptions) {}
 
-  async open(hash = '', query = '?debug&autoplay'): Promise<Page> {
+  async open(hash = '', query = '?debug&autoplay', site = SITE): Promise<Page> {
     const page = await this.b.open({
       ...this.screen,
       profile: this.profile,
@@ -52,13 +57,54 @@ class Friend {
         if (!localStorage.getItem('mahjong:settings:v1')) localStorage.setItem('mahjong:settings:v1', JSON.stringify({ name: '${this.name}', speed: 4, quality: 'low', ambience: false }));`,
     });
     this.pages.push(page);
-    await page.go(SITE + query + hash);
+    await page.go(site + query + hash);
     return page;
+  }
+}
+
+/** The Bun server as `bun run start` runs it, on a port of its own. */
+class House {
+  private readonly data = mkdtempSync(join(tmpdir(), 'mahjong-server-'));
+  private readonly port: number;
+  private proc: Bun.Subprocess | null = null;
+  constructor() {
+    const free = Bun.serve({ port: 0, fetch: () => new Response() });
+    this.port = free.port!;
+    void free.stop(true);
+  }
+
+  get url(): string {
+    return `http://localhost:${this.port}/`;
+  }
+
+  async start(): Promise<void> {
+    this.proc = Bun.spawn([process.execPath, join(root, 'packages/server/src/main.ts')], { env: { ...process.env, NODE_ENV: 'production', PORT: String(this.port), DATA_DIR: this.data }, stdout: 'ignore', stderr: 'inherit' });
+    for (let i = 0; i < 100; i++, await Bun.sleep(100)) if (await fetch(`${this.url}health`).then((r) => r.ok, () => false)) return;
+    throw new Error('the server did not start');
+  }
+
+  async stop(): Promise<void> {
+    this.proc?.kill();
+    await this.proc?.exited;
+  }
+
+  async close(): Promise<void> {
+    await this.stop();
+    rmSync(this.data, { recursive: true, force: true });
   }
 }
 
 const SEATED = "document.querySelector('.room-code')";
 const code = (p: Page) => p.until(SEATED).then(() => p.eval<string>(`${SEATED}.textContent.replace(' ', '')`));
+/** What the button gives to paste to a friend: the link, which names the table's key as well. */
+async function invite(p: Page): Promise<string> {
+  await p.until(SEATED);
+  await p.eval("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x) => void (globalThis.__copied = x) }, configurable: true })");
+  await p.until("__mj.online.value.link.host.fingerprint.value");
+  await p.press('Copy invite link');
+  await p.until('globalThis.__copied');
+  return p.eval<string>('__copied');
+}
 /** The discards of everyone, as this page shows them. */
 const table = (p: Page) => p.eval<string>('JSON.stringify(__mj.session.value?.view.value?.players.map((x) => x.discards.map((d) => d.tile)) ?? null)');
 const played = (p: Page) => p.eval<number>('(__mj.session.value?.view.value?.players ?? []).reduce((n, x) => n + x.discards.length, 0) + 1000 * (__mj.session.value?.view.value?.handsPlayed ?? 0)');
@@ -88,7 +134,13 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     s.note(`seated after ${Math.round(performance.now() - t0)} ms`);
     await guest.until("document.querySelector('.path')?.textContent.startsWith('Connected through a relay')");
     await host.press('Start the game');
-    await guest.until("__mj.session.value?.options.value?.kind === 'turn'", 30_000);
+    // nobody plays for this one: wave everything by until its own turn
+    await guest.until(`(() => {
+      const s = __mj.session.value, o = s?.options.value;
+      if (o?.kind === 'claim') s.act({ type: 'pass' });
+      else if (o?.kind === 'continue') s.act({ type: 'continue' });
+      return o?.kind === 'turn';
+    })()`);
     // the discard leaves the hand before any answer could have come
     const ms = await guest.eval<number>(`(async () => {
       const s = __mj.session.value, tile = s.options.value.discard.at(-1), t = performance.now();
@@ -104,8 +156,9 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
 
   /** Two laptops and a phone: by the network list, by link, and by typing the code. */
   async 'same room, direct connections'(s) {
-    const [ada, ben, cho] = await Promise.all([s.friend('Ada', HOME), s.friend('Ben', HOME), s.friend('Cho', HOME, { width: 390, height: 844, mobile: true })]);
-    const host = await ada.open();
+    // by IPv6 the other scenes are on this network too, so this host has a name of their own
+    const [dora, ben, cho] = await Promise.all([s.friend('Dora', HOME), s.friend('Ben', HOME), s.friend('Cho', HOME, { width: 390, height: 844, mobile: true })]);
+    const host = await dora.open();
     await host.press('Play with friends');
     await host.press('Open a table');
     const key = await code(host);
@@ -113,9 +166,14 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     const guest = await ben.open();
     await guest.press('Play with friends');
     const t0 = performance.now();
-    await guest.press('Join Ada’s table', 20_000);
+    await guest.press('Join Dora’s table', 20_000);
     await guest.until(SEATED);
     s.note(`on the network list and seated after ${Math.round(performance.now() - t0)} ms`);
+
+    // trying one's own link does no harm
+    await host.eval(`void (location.hash = ${JSON.stringify(new URL(await invite(host)).hash)})`);
+    await Bun.sleep(200);
+    check((await code(host)) === key, 'the host’s own link ended the table');
 
     const phone = await cho.open();
     await phone.press('Play with friends');
@@ -158,7 +216,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     const host = await ada.open();
     await host.press('Play with friends');
     await host.press('Open a table');
-    const guest = await ben.open(`#table=${await code(host)}`);
+    const guest = await ben.open(new URL(await invite(host)).hash);
     await guest.until(SEATED);
     await host.press('Start the game');
     await Promise.all([host, guest].map((p) => p.until('__mj.session.value?.view.value')));
@@ -186,6 +244,70 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
       same = a === b && a !== 'null';
     }
     check(same, 'host and guest show different tables');
+  },
+
+  /** No services at all: two devices show each other a code. */
+  async 'paired by hand, without internet'(s) {
+    const [ada, ben] = await Promise.all([s.friend('Ada', NOWHERE), s.friend('Ben', NOWHERE)]);
+    const host = await ada.open();
+    await host.press('Play with friends');
+    await host.press('Open a table');
+    await host.press('Pair devices by hand');
+    const shown = "document.querySelector('.pair-copy input')?.value";
+    await host.until(shown);
+    const guest = await ben.open(new URL(await host.eval<string>(shown)).hash);
+    await guest.press('Create reply');
+    await guest.until(shown);
+    await host.type('.pair-step textarea', await guest.eval<string>(shown));
+    await host.press('Connect player');
+    await guest.until(SEATED);
+    await host.press('Start the game');
+    await Promise.all([host, guest].map((p) => p.until('__mj.session.value?.view.value')));
+    await goesOn([host, guest]);
+  },
+
+  /** The same screens on the Bun server, which restarts in the middle and outlives its host. */
+  async 'on the Bun server'(s) {
+    const house = new House();
+    try {
+      await house.start();
+      const [ada, ben] = await Promise.all([s.friend('Ada'), s.friend('Ben')]);
+      const host = await ada.open('', undefined, house.url);
+      await host.press('Play with friends');
+      await host.press('Open a table');
+      await host.until(SEATED);
+      const guest = await ben.open('', undefined, house.url);
+      await guest.press('Play with friends');
+      const t1 = performance.now();
+      await guest.press('Join Ada’s table', 20_000);
+      await guest.until(SEATED);
+      s.note(`on the network list and seated after ${Math.round(performance.now() - t1)} ms`);
+      const key = await code(host);
+      const cho = await (await s.friend('Cho')).open('', `?debug&autoplay&room=${key}`, house.url);
+      await cho.until(SEATED);
+      if (SHOTS) await host.screenshot(join(SHOTS, 'server-room.png'));
+      await host.press('Start the game');
+      const all = [host, guest, cho];
+      await Promise.all(all.map((p) => p.until('__mj.session.value?.view.value')));
+      await goesOn(all, 2);
+
+      await house.stop();
+      await guest.until("__mj.session.value?.connection.value === 'reconnecting'");
+      const t0 = performance.now();
+      await house.start();
+      await Promise.all(all.map((p) => p.until("__mj.session.value?.connection.value === 'ok'")));
+      s.note(`all back ${Math.round(performance.now() - t0)} ms after the server starts again`);
+      await goesOn(all, 2);
+      // the browser says so itself when a socket is refused
+      for (const p of all) p.complaints.splice(0, Infinity, ...p.complaints.filter((x) => !x.includes('WebSocket connection to')));
+
+      await host.press('Menu');
+      await host.press('Leave the table');
+      await guest.until('__mj.online.value?.room.value?.youAreHost');
+      await goesOn([guest, cho], 2);
+    } finally {
+      await house.close();
+    }
   },
 };
 /** What can be asked of services that belong to others: one short visit. */
@@ -216,7 +338,7 @@ let failed = 0;
 const begun = performance.now();
 try {
   // addresses in plain sight: machines without multicast cannot look up the names Chrome hides them behind
-  await withChrome([...(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), ...(PUBLIC ? [] : ['--disable-features=WebRtcHideLocalIpsWithMdns'])], async (b) => {
+  await withChrome([...(SOFT ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : process.platform === 'darwin' ? ['--use-angle=metal'] : []), ...(PUBLIC ? [] : ['--disable-features=WebRtcHideLocalIpsWithMdns'])], async (b) => {
     const perform = async (name: string, play: (s: Scene) => Promise<void>) => {
       const notes: string[] = [], friends: Friend[] = [], t0 = performance.now();
       const scene: Scene = {
@@ -243,7 +365,8 @@ try {
     const [first, ...rest] = Object.entries(PUBLIC ? visit : scenes).filter(([name]) => !ONLY || name.includes(ONLY));
     // the first one measures time, so it has the machine to itself
     if (first) await perform(...first);
-    await Promise.all(rest.map((x) => perform(...x)));
+    if (SOFT) for (const x of rest) await perform(...x);
+    else await Promise.all(rest.map((x) => perform(...x)));
   });
 } finally {
   await Promise.all([site.stop(true), mqtt.stop(), far.stop(), torrent.stop()]);

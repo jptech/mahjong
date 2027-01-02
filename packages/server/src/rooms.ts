@@ -45,7 +45,8 @@
  * 4. Match end ⇒ the final `game` update (view.over, standings), then `room` (phase 'finished',
  *    all ready flags reset). Seats are kept (players who left are bots now); the host may change
  *    seats/config and `start` again for a rematch.
- *    While it runs, someone watching may `takeSeat` from a house player and play on from there.
+ *    While it runs, someone watching may `takeSeat` from a house player and play on from there, but
+ *    not at a second seat in the same hand, whose tiles they would then know (error `seen_hand`).
  * Any time after hello: `resync` ⇒ room + snapshot (if a match exists); `chat {text}` or
  * `quick {phrase}` ⇒ `chat {from, seat|null, text, phrase?, at, you}` to the whole room;
  * `browse` ⇒ `tables {tables}`, the listed tables whose host is on your network; `ping {at, rtt?}`
@@ -56,8 +57,9 @@
  * (default 90 s; the seat shows connected:false). Mid-match the seat is auto-played meanwhile;
  * reconnecting with the token restores it: welcome → room → snapshot. After the grace period the
  * session leaves the room (mid-match a bot takes the seat). `leaveRoom` mid-match also hands the
- * seat to a bot; coming back with `joinRoom {sit}` reclaims it. If the host leaves, host passes to the next seated human (connected first), else
- * to a spectator. Opening the same token on a second socket closes the first one (error
+ * seat to a bot; coming back with `joinRoom {sit}` reclaims it. If the host leaves, host passes to
+ * the next seated human (connected first), else to a spectator. A socket that does not say hello in
+ * time is closed (4003). Opening the same token on a second socket closes the first one (error
  * session_replaced, close code 4001). Flooding closes with 4008; a full server closes with 1013.
  * Empty rooms are deleted shortly after the last member leaves. `close()` ends every room for good
  * (a browser host closing the table): members get error room_closed.
@@ -124,6 +126,8 @@ export interface LobbyOptions {
   pacing?: Pacing;
   /** How long a disconnected member keeps their seat / room membership (ms). */
   graceMs?: number;
+  /** How long a new connection may take to say hello (ms). */
+  helloMs?: number;
   /** Delay before an empty room is deleted (ms). */
   emptyRoomMs?: number;
   /** How long a disconnected session outside any room stays resumable (ms). */
@@ -145,7 +149,7 @@ export interface LobbyOptions {
   persistDebounceMs?: number;
   /** Match seed generator (tests); random when absent. */
   seed?: () => string;
-  /** Room code generator; five random letters and digits when absent. */
+  /** Room code generator; six random letters and digits when absent. */
   code?: () => string;
   log?: (msg: string) => void;
 }
@@ -157,6 +161,7 @@ export const CLOSE = {
   rateLimit: 4008,
   serverFull: 1013,
   ended: 4002,
+  silent: 4003,
 } as const;
 
 /** Persona used to auto-play a disconnected human (before the grace period runs out). */
@@ -175,6 +180,7 @@ type RoomSeat = { kind: 'human'; session: Session; ready: boolean } | { kind: 'b
 export class Client {
   session: Session | null = null;
   closed = false;
+  helloTimer: unknown = null;
   dropped = 0;
   lastRateError = -Infinity;
   constructor(
@@ -213,6 +219,8 @@ export class Room {
   match: MatchHost | null = null;
   /** Seats the house took over mid-match, by the token of the player who may have them back. */
   readonly vacated = new Map<string, Seat>();
+  /** The last seat each player gave up mid-match, and in which hand: they know its tiles. */
+  readonly knows = new Map<string, { seat: Seat; hand: number }>();
   /** Tokens of members the host removed. */
   readonly removed = new Set<string>();
   deleteTimer: unknown = null;
@@ -294,6 +302,7 @@ export class Lobby {
     this.o = {
       pacing: opts.pacing ?? DEFAULT_PACING,
       graceMs: opts.graceMs ?? 90_000,
+      helloMs: opts.helloMs ?? 15_000,
       emptyRoomMs: opts.emptyRoomMs ?? 30_000,
       sessionTtlMs: opts.sessionTtlMs ?? 30 * 60_000,
       maxRooms: opts.maxRooms ?? 1000,
@@ -327,6 +336,8 @@ export class Lobby {
       return client;
     }
     this.clients.add(client);
+    // one that says nothing would keep its place from somebody else
+    client.helloTimer = this.sched.setTimeout(() => this.safeClose(client, CLOSE.silent, 'no hello'), this.o.helloMs);
     return client;
   }
 
@@ -367,6 +378,7 @@ export class Lobby {
   disconnect(client: Client): void {
     try {
       client.closed = true;
+      this.clearTimer(client.helloTimer);
       this.clients.delete(client);
       const s = client.session;
       client.session = null;
@@ -447,6 +459,7 @@ export class Lobby {
       this.clearTimer(s.graceTimer);
       this.clearTimer(s.expiryTimer);
     }
+    for (const c of this.clients) this.clearTimer(c.helloTimer);
     this.rooms.clear();
     this.sessions.clear();
   }
@@ -555,6 +568,7 @@ export class Lobby {
       }
       s = this.newSession(newToken(), name, avatar);
     }
+    this.clearTimer(client.helloTimer);
     s.client = client;
     client.session = s;
     this.send(s, { t: 'welcome', protocol: PROTOCOL_VERSION, token: s.token, name: s.name, serverTime: this.sched.now() });
@@ -612,7 +626,7 @@ export class Lobby {
       return;
     }
     const mine = room.vacated.get(s.token);
-    if (mine !== undefined && room.seats[mine]?.kind === 'bot') this.humanTakeover(room, mine, s);
+    if (mine !== undefined && room.seats[mine]?.kind === 'bot' && !this.knowsAnother(room, mine, s)) this.humanTakeover(room, mine, s);
   }
 
   private setConfig(s: Session, config: RulesetConfig, timing: TimingConfig | undefined): void {
@@ -686,6 +700,7 @@ export class Lobby {
     if (room.phase === 'playing') {
       if (current >= 0) return fail('bad_phase', 'a match is in progress');
       if (room.seats[seat]?.kind !== 'bot') return fail('seat_taken', 'that seat is not free');
+      if (this.knowsAnother(room, seat, s)) return fail('seen_hand', 'you have seen another hand of this deal');
       this.humanTakeover(room, seat, s);
       this.broadcastRoom(room);
       this.sendSnapshot(s, room);
@@ -705,10 +720,8 @@ export class Lobby {
     const room = this.requireRoom(s);
     const seat = room.seatOf(s);
     if (seat < 0) return fail('not_seated', 'you are not seated');
-    if (room.phase === 'playing') {
-      room.vacated.set(s.token, seat);
-      this.botTakeover(room, seat);
-    } else room.seats[seat] = { kind: 'open' };
+    if (room.phase === 'playing') this.vacate(room, seat, s);
+    else room.seats[seat] = { kind: 'open' };
     this.broadcastRoom(room);
     if (room.match) this.sendSnapshot(s, room);
   }
@@ -813,6 +826,7 @@ export class Lobby {
       room.seats[i] = { kind: 'bot', persona: p, level: room.level };
     });
     room.vacated.clear();
+    room.knows.clear();
     const seats: SeatSetup[] = room.seats.map((x) => {
       if (x.kind === 'human') return humanSetup(x.session);
       return x.kind === 'bot' ? botSetup(x.persona, x.level) : botSetup(AUTOPLAY_PERSONA, room.level);
@@ -873,6 +887,19 @@ export class Lobby {
     }
   }
 
+  /** A player gives up their seat in the running match, and may have it back. */
+  private vacate(room: Room, seat: Seat, s: Session): void {
+    room.vacated.set(s.token, seat);
+    if (room.match) room.knows.set(s.token, { seat, hand: room.match.game.state.handsPlayed });
+    this.botTakeover(room, seat);
+  }
+
+  /** Whether they have seen the tiles of a different seat in the hand being played. */
+  private knowsAnother(room: Room, seat: Seat, s: Session): boolean {
+    const known = room.knows.get(s.token);
+    return known !== undefined && known.seat !== seat && known.hand === room.match?.game.state.handsPlayed;
+  }
+
   /** Hand a seat in the running match to a bot. */
   private botTakeover(room: Room, seat: Seat): void {
     const p = pickPersona(room.personas());
@@ -895,10 +922,8 @@ export class Lobby {
     s.graceTimer = null;
     const seat = room.seatOf(s);
     if (seat >= 0) {
-      if (room.phase === 'playing' && room.match) {
-        room.vacated.set(s.token, seat);
-        this.botTakeover(room, seat);
-      } else room.seats[seat] = { kind: 'open' };
+      if (room.phase === 'playing' && room.match) this.vacate(room, seat, s);
+      else room.seats[seat] = { kind: 'open' };
     }
     room.members.delete(s);
     s.room = null;
@@ -1005,7 +1030,7 @@ export class Lobby {
       timing: room.timing,
       seats: room.seats.map((x) => (x.kind === 'bot' ? { kind: 'bot', persona: x.persona, level: x.level } : { kind: x.kind })),
     };
-    const member = (s: Session): PersistedMember => ({ token: s.token, name: s.name, avatar: s.avatar });
+    const member = (s: Session, ready = false): PersistedMember => ({ token: s.token, name: s.name, avatar: s.avatar, ...(ready ? { ready } : {}) });
     const data: PersistedRoom = {
       version: 1,
       code: room.code,
@@ -1014,8 +1039,8 @@ export class Lobby {
       ...(running ? {} : { table }),
       level: room.level,
       listed: room.listed,
-      humans: room.seats.map((x) => (x.kind === 'human' ? member(x.session) : null)),
-      spectators: room.spectators().map(member),
+      humans: room.seats.map((x) => (x.kind === 'human' ? member(x.session, x.ready) : null)),
+      spectators: room.spectators().map((s) => member(s)),
       hostToken: room.host?.token ?? null,
     };
     try {
@@ -1058,7 +1083,7 @@ export class Lobby {
     laid.seats.forEach((x, i) => {
       const h = data.humans[i];
       const s = x.kind === 'human' && h ? claim(h) : null;
-      if (s) room.seats[i] = { kind: 'human', session: s, ready: saved !== null };
+      if (s) room.seats[i] = { kind: 'human', session: s, ready: saved !== null || h?.ready === true };
       else if (x.kind === 'bot' && x.persona && isPersona(x.persona)) room.seats[i] = { kind: 'bot', persona: x.persona, level: x.level ?? room.level };
       else if (saved) orphaned.push(i);
     });

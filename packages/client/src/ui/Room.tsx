@@ -13,6 +13,7 @@ import { settings, updateSettings } from '../state/settings.ts';
 import { hosted, inviteLink } from '../state/tables.ts';
 import { portrait } from './art.ts';
 import { Chat, Signal } from './Chat.tsx';
+import { Confirm } from './Confirm.tsx';
 import { copyText } from './copy.ts';
 import { LevelPicker, RulesetEditor, VariantList } from './Setup.tsx';
 
@@ -89,7 +90,10 @@ function seatNote(room: RoomInfo, s: SeatInfo): string {
   return s.ready ? t('Ready##seat') : t('Not ready##seat');
 }
 
-function SeatRow({ c, room, s }: { c: OnlineClient; room: RoomInfo; s: SeatInfo }) {
+/** Someone the host may want gone. */
+interface Member { member: number; name: string }
+
+function SeatRow({ c, room, s, remove }: { c: OnlineClient; room: RoomInfo; s: SeatInfo; remove: (m: Member) => void }) {
   const playing = room.phase === 'playing';
   const host = room.youAreHost;
   const seated = room.seats.some((x) => x.you);
@@ -138,7 +142,7 @@ function SeatRow({ c, room, s }: { c: OnlineClient; room: RoomInfo; s: SeatInfo 
           </select>
         ) : null}
         {host && s.kind === 'human' && !s.you && s.member !== undefined ? (
-          <button class="btn small quiet" onClick={() => c.send({ t: 'kick', member: s.member! })} aria-label={t('Remove {name}', { name: s.name })}>{t('Remove')}</button>
+          <button class="btn small quiet" onClick={() => remove({ member: s.member!, name: s.name })} aria-label={t('Remove {name}', { name: s.name })}>{t('Remove')}</button>
         ) : null}
       </span>
     </div>
@@ -209,6 +213,14 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
   const format = formatOf(room.config.variant, room.config.opts);
   const waiting = room.seats.filter((s) => s.kind === 'human' && !s.ready && s.seat !== room.hostSeat).map((s) => s.name);
   const level = commonLevel(room);
+  const [removing, setRemoving] = useState<Member | null>(null);
+  // a guest who was ready is no longer, and should know why
+  const rules = JSON.stringify([room.config, room.timing]);
+  const [agreed, setAgreed] = useState(rules);
+  const changed = !host && !playing && !!me && !me.ready && agreed !== rules;
+  useEffect(() => {
+    if (me?.ready || playing) setAgreed(rules);
+  }, [me?.ready, playing, rules]);
   useEffect(() => {
     // the browser asks before the page that runs the table closes on other people
     if (c.link.kind !== 'table' || !room.seats.some((s) => s.kind === 'human' && !s.you && s.connected)) return;
@@ -232,6 +244,7 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
           ...matchFacts(room.config.variant, room.config.opts),
         ].join(' · ')}
       </div>
+      {changed ? <p class="seat-help" role="status">{t('The host has changed the rules. Look them over and say when you are ready.')}</p> : null}
       {host && !playing ? <Rules c={c} room={room} /> : null}
       <div class="lobby-cols">
         <section>
@@ -244,8 +257,12 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
                   : t('You’re watching. The host can open a seat for you.')}
             </p>
           ) : null}
-          {room.seats.map((s) => <SeatRow key={s.seat} c={c} room={room} s={s} />)}
-          {room.spectators.length ? <p class="faint">{t('Watching: {names}', { names: listed(room.spectators.map((x) => x.name)) })}</p> : null}
+          {room.seats.map((s) => <SeatRow key={s.seat} c={c} room={room} s={s} remove={setRemoving} />)}
+          {/* who is here, for those who cannot see the seats change */}
+          <p class="sr-only" role="status">{t('At the table: {names}', { names: listed(room.seats.filter((s) => s.kind === 'human').map((s) => s.name)) })}</p>
+          {room.spectators.length ? <p class="faint watchers">{t('Watching: {names}', { names: listed(room.spectators.map((x) => x.name)) })}
+            {host ? room.spectators.filter((x) => !x.you).map((x) => <button key={x.member} class="link" onClick={() => setRemoving(x)}>{t('Remove {name}', { name: x.name })}</button>) : null}
+          </p> : null}
           {me && !host ? (
             <button class="link stand" onClick={() => c.send({ t: 'stand' })}>{playing ? t('Hand your seat to the house and watch') : t('Stand up and watch')}</button>
           ) : null}
@@ -266,7 +283,7 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
         <button class="btn quiet" onClick={leave}>{host && c.hosted ? t('End the table') : t('Leave the table')}</button>
         {me && !host && !playing ? (
           <button class={`btn${me.ready ? '' : ' primary'}`} onClick={() => c.send({ t: 'ready', ready: !me.ready })}>
-            {me.ready ? t('Not ready##button') : t('I’m ready')}
+            {me.ready ? t('I’m not ready') : t('I’m ready')}
           </button>
         ) : null}
         {host && !playing ? <>
@@ -277,6 +294,17 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
         </> : null}
         {playing ? <button class="btn primary" onClick={() => go('game')}>{t('Return to the table')}</button> : null}
       </div>
+      {removing ? <Confirm
+        title={t('Remove {name}?', { name: removing.name })}
+        text={t('They cannot come back to this table.')}
+        yes={t('Remove')}
+        no={t('Cancel')}
+        onYes={() => {
+          c.send({ t: 'kick', member: removing.member });
+          setRemoving(null);
+        }}
+        onNo={() => setRemoving(null)}
+      /> : null}
     </div>
   );
 }

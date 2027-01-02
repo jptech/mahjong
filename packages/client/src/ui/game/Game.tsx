@@ -107,7 +107,7 @@ function TalkButton({ open, onToggle }: { open: boolean; onToggle: () => void })
   }, [open, last]);
   const unread = !open && last > read;
   return (
-    <button class={`icon-btn${unread ? ' unread' : ''}`} aria-label={unread ? t('Chat, new messages') : t('Chat')} aria-expanded={open} onClick={onToggle}>
+    <button class={`icon-btn talk-btn${unread ? ' unread' : ''}`} aria-label={unread ? t('Chat, new messages') : t('Chat')} aria-expanded={open} onClick={onToggle}>
       <TalkIcon />
     </button>
   );
@@ -297,6 +297,19 @@ export function Game() {
     return () => window.removeEventListener('keydown', onKey);
   }, [s, focus, menu]);
   useEffect(() => setFocus(-1), [o]);
+  useEffect(() => {
+    if (!talk) return;
+    // ahead of the game's own keys, where Escape passes on a call
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTalk(false);
+      document.querySelector<HTMLElement>('.topbar .talk-btn')?.focus();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [talk]);
 
   if (!s) return null;
   const room = roomById(settings.value.room);
@@ -326,7 +339,13 @@ export function Game() {
             ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
           ]);
         }
-      : undefined;
+      : friends && friends.room.value?.youAreHost === false && friends.room.value.seats.some((x) => x.you)
+        ? () => {
+            // the host starts it, once everyone has said this much
+            friends.send({ t: 'ready', ready: true });
+            leaveToTitle();
+          }
+        : undefined;
 
   return (
     <div class="game-screen" style={{ '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back }}>
@@ -356,8 +375,8 @@ export function Game() {
           <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
           {friends && talk ? (
-            <div class="drawer talk plaque" role="dialog" aria-label={t('Chat')} onKeyDown={(e) => e.key === 'Escape' && setTalk(false)}>
-              <Chat c={friends} focus />
+            <div class="drawer talk plaque" role="dialog" aria-label={t('Chat')}>
+              <Chat c={friends} focus errors />
             </div>
           ) : null}
           {s.connection.value !== 'ok' ? <div class="banner plaque">{t('Reconnecting to the table…')}</div> : null}

@@ -28,10 +28,9 @@ export class TokenBucket {
 
 /** Room-code alphabet: uppercase, without look-alikes (no I, L, O, 0, 1). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const CODE_LENGTH = 5;
-/** Tables in a browser are found by their code alone, so it is longer and harder to guess. */
-export const TABLE_CODE_LENGTH = 6;
-const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH},${TABLE_CODE_LENGTH}}$`);
+export const CODE_LENGTH = 6;
+/** Rooms kept from earlier versions may have five. */
+const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{5,${CODE_LENGTH}}$`);
 
 /** Uniformly random code (rejection sampling avoids modulo bias). */
 export function randomCode(len = CODE_LENGTH): string {

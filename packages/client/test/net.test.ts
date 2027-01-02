@@ -8,8 +8,8 @@ import { Bus } from '../src/net/bus.ts';
 import type { Channel } from '../src/net/channel.ts';
 import { call, Door, MeetError, type MeetStep } from '../src/net/meet.ts';
 import { PacketReader, ping, publish, subscribe, type Packet } from '../src/net/mqtt.ts';
-import { RelayChannel } from '../src/net/relay.ts';
-import { agree, hex, keyPair, meeting, seal, unseal, type Bytes } from '../src/net/seal.ts';
+import { deflate, RelayChannel } from '../src/net/relay.ts';
+import { agree, concat, fingerprint, hex, keyPair, meeting, packKeys, seal, unpackKeys, unseal, type Bytes, type KeyPair } from '../src/net/seal.ts';
 import { FakeRtc, hurried, listen, pretendBrowser, until } from './net-helpers.ts';
 import { broker, tracker, type Service } from './services.ts';
 
@@ -70,11 +70,28 @@ describe('seals', () => {
     expect(await unseal(a.key, new Uint8Array(5))).toBeNull();
   });
 
-  test('host and guest agree on a key that a listener with the code does not have', async () => {
-    const [g, h, other] = await Promise.all([keyPair(), keyPair(), keyPair()]);
-    const box = await seal(await agree(g.secret, h.pub, g.pub, h.pub), utf8('tiles'));
-    expect(words((await unseal(await agree(h.secret, g.pub, g.pub, h.pub), box))!)).toBe('tiles');
-    expect(await unseal(await agree(other.secret, g.pub, g.pub, h.pub), box)).toBeNull();
+  test('host and guest agree on keys that a listener with the code does not have, one for each direction', async () => {
+    const [table, h, g, other] = await Promise.all([keyPair(), keyPair(), keyPair(), keyPair()]);
+    const said = [g.pub, table.pub, h.pub];
+    const guest = await agree([[g.secret, table.pub], [g.secret, h.pub]], said);
+    const host = await agree([[table.secret, g.pub], [h.secret, g.pub]], said);
+    const up = await seal(guest.toHost, utf8('tiles')), down = await seal(host.toGuest, utf8('hands'));
+    expect(words((await unseal(host.toHost, up))!)).toBe('tiles');
+    expect(words((await unseal(guest.toGuest, down))!)).toBe('hands');
+    expect(await unseal(host.toHost, down)).toBeNull();
+    // the table's own secret is needed, and so is the one made for this guest
+    for (const [a, b] of [[other, h], [table, other]] as const) expect(await unseal((await agree([[a.secret, g.pub], [b.secret, g.pub]], said)).toHost, up)).toBeNull();
+  });
+
+  test('a table’s key survives being written down, and has a name of its own', async () => {
+    const [a, b, g] = await Promise.all([keyPair(true), keyPair(true), keyPair()]);
+    const kept = await unpackKeys(JSON.parse(JSON.stringify(await packKeys(a))));
+    expect(hex(kept.pub)).toBe(hex(a.pub));
+    const box = await seal((await agree([[g.secret, a.pub]], [g.pub])).toHost, utf8('hello'));
+    expect(words((await unseal((await agree([[kept.secret, g.pub]], [g.pub])).toHost, box))!)).toBe('hello');
+    expect(await fingerprint(a.pub)).toMatch(/^[0-9a-f]{16}$/);
+    expect(await fingerprint(a.pub)).not.toBe(await fingerprint(b.pub));
+    await expect(unpackKeys({ kty: 'EC' })).rejects.toThrow();
   });
 });
 
@@ -111,6 +128,32 @@ describe('the bus', () => {
     x.say('t', note('hi'));
     await until('heard', () => heard.length);
     expect(heard).toEqual(['hi']);
+  });
+
+  test('a connection that works is left alone, also after one that was refused', async () => {
+    let logins = 0, closed = 0;
+    const picky = Bun.serve({
+      port: 0,
+      fetch: (req, srv) => (srv.upgrade(req, { headers: { 'Sec-WebSocket-Protocol': 'mqtt' } }) ? undefined : new Response('')),
+      websocket: {
+        message(ws, data) {
+          const type = (data as Buffer)[0]! >> 4;
+          if (type === 1) ws.send(new Uint8Array([0x20, 2, 0, logins++ ? 0 : 3]));
+          else if (type === 12) ws.send(new Uint8Array([0xd0, 0]));
+        },
+        close: () => void closed++,
+      },
+    });
+    open.push(() => picky.stop(true));
+    const t = keep(tracker());
+    const k = 100;
+    const x = keep(new Bus({ brokers: [`ws://localhost:${picky.port}/`], trackers: [], ice: [] }, hurried(k)));
+    const y = keep(new Bus({ brokers: [], trackers: [t.url], ice: [] }, hurried(k)));
+    const reach: string[] = [];
+    y.reach.subscribe((r) => void reach.push(r));
+    await Bun.sleep(60_000 / k);
+    expect([logins, closed, x.reach.value]).toEqual([2, 1, 'open']);
+    expect(reach).toEqual(['connecting', 'open']);
   });
 
   test('with no service in reach it says so', async () => {
@@ -176,6 +219,37 @@ describe('the relay', () => {
     await until('closed', () => a.closed() && b.closed());
   });
 
+  test('a guest cannot make the host hold more than a little for frames that never get their turn', async () => {
+    const { a } = pair(0);
+    const end = listen(a);
+    const body = await deflate(JSON.stringify(['x'.repeat(500_000)])), noise = crypto.getRandomValues(new Uint8Array(40_000));
+    const frame = (seq: number, b: Uint8Array) => {
+      const f = concat([[1], new Uint8Array(8), b]);
+      new DataView(f.buffer).setUint32(1, seq);
+      return f;
+    };
+    // small on the wire, large once unpacked: kept as they came
+    for (let seq = 2; seq <= 300; seq++) await a.receive(frame(seq, body));
+    expect(a.holds).toBeLessThan(300 * (body.length + 20));
+    for (let seq = 301; seq <= 400; seq++) await a.receive(frame(seq, noise));
+    expect(a.holds).toBeLessThan(2_100_000);
+    expect([end.got.length, end.closed()]).toEqual([0, false]);
+  });
+
+  test('asked whether anyone is there, a live line answers and a dead one closes soon', async () => {
+    const p = pair(0, 100);
+    const a = listen(p.a), b = listen(p.b);
+    p.a.probe();
+    await Bun.sleep(80); // 8 s, past the doubt
+    expect(a.closed()).toBe(false);
+    p.mute();
+    const t0 = performance.now();
+    p.a.probe();
+    await until('closed', a.closed);
+    expect((performance.now() - t0) * 100).toBeLessThan(10_000);
+    expect(b.closed()).toBe(false);
+  });
+
   test('a frame that is not ours ends it', async () => {
     const { a } = pair(0);
     const end = listen(a);
@@ -194,7 +268,7 @@ describe('meeting', () => {
   afterAll(() => undo());
 
   /** A host answering with an echo, and a guest's call to it. */
-  const scene = async (services: { brokers?: Service[]; trackers?: Service[] }, o: { code?: string; relayOnly?: boolean; k?: number } = {}) => {
+  const scene = async (services: { brokers?: Service[]; trackers?: Service[] }, o: { code?: string; relayOnly?: boolean; k?: number; keys?: KeyPair } = {}) => {
     const net = { brokers: (services.brokers ?? []).map((s) => s.url), trackers: (services.trackers ?? []).map((s) => s.url), ice: [] };
     const clock = hurried(o.k ?? 1);
     const hostBus = keep(new Bus(net, clock)), guestBus = keep(new Bus(net, clock));
@@ -203,10 +277,10 @@ describe('meeting', () => {
       arrived.push(c);
       c.onMessage = (t) => c.send(`echo ${t}`);
     }, { ice: [], clock }));
-    await door.open('ABC234');
+    await door.open('ABC234', o.keys ?? (await keyPair()));
     const steps: MeetStep[] = [];
-    const ring = (code = o.code ?? 'ABC234', signal?: AbortSignal) => call(guestBus, code, { ice: [], clock, onStep: (s) => steps.push(s), ...(o.relayOnly ? { relayOnly: true } : {}), ...(signal ? { signal } : {}) });
-    return { ring, arrived, steps, hostBus, guestBus };
+    const ring = (code = o.code ?? 'ABC234', more: Partial<Parameters<typeof call>[2]> = {}) => call(guestBus, code, { ice: [], clock, onStep: (s) => steps.push(s), ...(o.relayOnly ? { relayOnly: true } : {}), ...more });
+    return { ring, arrived, steps, hostBus, guestBus, net, clock };
   };
   const works = async (c: Channel) => {
     const end = listen(c);
@@ -298,7 +372,7 @@ describe('meeting', () => {
     const s = await scene({ brokers: [b] }, { k: 20 });
     expect(await why(s.ring('ZZZ999'))).toBe('nobody');
     const gone = new AbortController();
-    const p = why(s.ring('ZZZ999', gone.signal));
+    const p = why(s.ring('ZZZ999', { signal: gone.signal }));
     setTimeout(() => gone.abort(), 20);
     expect(await p).toBe('stopped');
     const nowhere = keep(new Bus({ brokers: ['ws://localhost:1/'], trackers: [], ice: [] }, hurried(20)));
@@ -314,5 +388,119 @@ describe('meeting', () => {
     const c = await s.ring();
     await works(keep(c));
     expect(hex(new Uint8Array([0, 255]))).toBe('00ff');
+  });
+
+  /** What a stranger on the same broker can do: hear every note with its topic, and say anything. */
+  const stranger = (b: Service, net: ConstructorParameters<typeof Bus>[0]) => {
+    const bus = keep(new Bus(net));
+    const heard: { topic: string; note: Uint8Array }[] = [];
+    let react: (topic: string, note: Uint8Array) => void = () => {};
+    b.onPass = (topic, note) => {
+      heard.push({ topic, note });
+      react(topic, note);
+    };
+    return { bus, heard, on: (fn: typeof react) => (react = fn) };
+  };
+
+  test('notes sent back to where they came from change nothing', async () => {
+    for (const relayOnly of [true, false]) {
+      const b = keep(broker());
+      const s = await scene({ brokers: [b] }, { relayOnly });
+      const eve = stranger(b, s.net);
+      await until('open', () => eve.bus.carries && s.guestBus.carries);
+      let sent = 0;
+      eve.on((topic, note) => {
+        const [x, table, id] = topic.split('/');
+        // the host’s words, dressed up as the guest’s, and the other way round
+        if (id && (note[0] === 2 || note[0] === 3)) eve.bus.say(`${x}/${table}`, concat([[1], Uint8Array.fromHex(id), note.slice(note[0] === 2 ? 131 : 1)]));
+        else if (!id && note[0] === 1) eve.bus.say(`${topic}/${hex(note.slice(1, 9))}`, concat([[3], note.slice(9)]));
+        else return;
+        sent++;
+      });
+      const c = keep(await s.ring());
+      expect(c.path).toBe(relayOnly ? 'relay' : 'direct');
+      const end = listen(c);
+      const say = ['one', 'two', 'three', 'four', 'five'];
+      for (const t of say) {
+        c.send(t);
+        await Bun.sleep(25);
+      }
+      await until('every echo', () => end.got.length >= 5, 8000);
+      expect(end.got).toEqual(say.map((t) => `echo ${t}`));
+      expect(sent).toBeGreaterThan(0);
+      b.onPass = undefined;
+    }
+  }, 20_000);
+
+  test('a knock heard again after its guest has gone opens nothing', async () => {
+    const b = keep(broker());
+    const s = await scene({ brokers: [b] });
+    const eve = stranger(b, s.net);
+    const c = await s.ring();
+    await works(c);
+    c.close();
+    await Bun.sleep(30);
+    const made = FakeRtc.all.size;
+    const knocks = eve.heard.filter((n) => n.note[0] === 0);
+    expect(knocks.length).toBeGreaterThan(0);
+    for (const k of knocks) eve.bus.say(k.topic, new Uint8Array(k.note));
+    // heard, or the test shows nothing
+    await until('heard again', () => eve.heard.filter((n) => n.note[0] === 0).length >= knocks.length * 2);
+    await Bun.sleep(60);
+    expect(FakeRtc.all.size).toBe(made);
+  });
+
+  test('someone else who knows the code cannot pass for the host', async () => {
+    const b = keep(broker());
+    const keys = await keyPair();
+    const s = await scene({ brokers: [b] }, { keys });
+    const taken: string[] = [];
+    const eve = keep(new Bus(s.net));
+    // quicker than the host: it makes no offer first
+    const trap = keep(new Door(eve, (c) => (c.onMessage = (t) => taken.push(t)), { ice: [], relayOnly: true }));
+    await trap.open('ABC234', await keyPair());
+    await until('open', () => eve.carries);
+    let met = '';
+    for (let i = 0; i < 3; i++) {
+      const c = keep(await s.ring('ABC234', { table: await fingerprint(keys.pub), onTable: (x) => (met = x) }));
+      expect(c.path).toBe('direct');
+      await works(c);
+    }
+    expect(met).toBe(await fingerprint(keys.pub));
+    expect(taken).toEqual([]);
+    // the real host is away: nobody is better than the wrong one
+    s.hostBus.close();
+    expect(await why(call(keep(new Bus(s.net)), 'ABC234', { ice: [], clock: hurried(20), table: met }))).toBe('nobody');
+  }, 15_000);
+
+  test('the guest’s choice of the relay stands, even if the direct way opened for the host', async () => {
+    const b = keep(broker());
+    const s = await scene({ brokers: [b] }, { k: 20 });
+    const before = new Set(FakeRtc.all.keys());
+    const ringing = s.ring();
+    // the guest never hears that its end has opened
+    await until('the guest’s end', () => [...FakeRtc.all.keys()].some((id) => !before.has(id)));
+    const guest = [...FakeRtc.all.values()].find((r) => !before.has(r.id))!;
+    const deaf = setInterval(() => (guest.dc.onopen = null));
+    const c = keep(await ringing);
+    clearInterval(deaf);
+    expect(c.path).toBe('relay');
+    await works(c);
+    expect(s.arrived.map((x) => x.path)).toEqual(['direct', 'relay']);
+  }, 15_000);
+
+  test('a guest on the relay learns at once that the host has reloaded', async () => {
+    const b = keep(broker());
+    const keys = await keyPair();
+    const s = await scene({ brokers: [b] }, { relayOnly: true, k: 10, keys });
+    const c = keep(await s.ring());
+    await works(c);
+    const end = listen(c);
+    s.hostBus.close();
+    const bus = keep(new Bus(s.net, s.clock));
+    await keep(new Door(bus, () => {}, { ice: [], clock: s.clock })).open('ABC234', keys);
+    const t0 = s.clock.now();
+    await until('noticed', end.closed);
+    expect(s.clock.now() - t0).toBeLessThan(13_000);
   });
 });

@@ -93,7 +93,7 @@ describe('lobby', () => {
     const host = env.conn('Hostess');
     host.send({ t: 'createRoom', config: RIICHI_EAST, timing: UNTIMED });
     const r = host.room!;
-    expect(r.code).toMatch(new RegExp(`^[${CODE_ALPHABET}]{5}$`));
+    expect(r.code).toMatch(new RegExp(`^[${CODE_ALPHABET}]{6}$`));
     expect(r).toMatchObject({ hostSeat: 0, phase: 'lobby', youAreHost: true, timing: UNTIMED });
     expect(r.config.opts['length']).toBe('east');
     expect(r.config.opts['redFives']).toBe(true); // defaults filled in

@@ -11,7 +11,8 @@ import { roomById } from './scene/rooms.ts';
 import { stageRef } from './ui/game/Game.tsx';
 import { pendingInvite } from './ui/Online.tsx';
 import { INVITE } from './net/pairing.ts';
-import { invitation, pendingTable, resumeTable } from './state/tables.ts';
+import { t } from './i18n/index.ts';
+import { invitation, invitedBack, pendingTable, resumeTable, usedInvitation } from './state/tables.ts';
 
 render(<App />, document.getElementById('app')!);
 
@@ -55,15 +56,26 @@ async function boot() {
     resumeTable();
   }
   // a link opened in a tab that already has the game changes only what follows the #
-  window.addEventListener('hashchange', () => session.value === null && openInvitation());
+  window.addEventListener('hashchange', () => {
+    if (!invitation() && !location.hash.startsWith(INVITE)) return;
+    if (session.value === null) openInvitation();
+    else {
+      session.value.news(t('You are in a game. Leave it first, then open the invitation again.'));
+      usedInvitation();
+    }
+  });
 }
 
 /** The page was opened from an invitation: go to that table. */
 function openInvitation(): boolean {
-  const code = invitation();
+  const table = invitation();
   if (location.hash.startsWith(INVITE)) pendingInvite.value = location.hash;
-  else if (code) pendingTable.value = code;
-  else return false;
+  else if (!table) return false;
+  else if (invitedBack(table)) {
+    // its own seat is waiting, or the table itself
+    usedInvitation();
+    return false;
+  } else pendingTable.value = table;
   screen.value = 'online';
   return true;
 }
