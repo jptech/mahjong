@@ -56,7 +56,7 @@ Competition rules set `hiddenKongs`. Other seats and spectators see four hidden 
 - `submit(seat, decisionId, action)` checks the id (a stale id gets `late`), applies the action, and broadcasts the resulting updates synchronously, before returning.
 - Bots act through a `Scheduler` after a think time from `Pacing` (`DEFAULT_PACING`; `INSTANT_PACING` in tests). The bot's random choices come from a host RNG seeded from the match seed.
 - Disconnected humans are played by their persona after `pacing.autoplay`. With timing on, each decision has a base time plus a per-hand time bank. The clock starts once the deal has been watched (`DEAL_MS`), and runs longer for a seat on a slow connection (`HostOptions.lag`). On timeout, `timeoutAction` plays a plain default: it takes a win that is on offer; otherwise on a turn it discards the drawn tile, on a claim it passes, and for setup choices it asks the AI.
-- A bot seat has a `persona` and a `level` (Easy, Normal or Hard; see [rulesets.md](rulesets.md)). Online, the host sends `setLevel` for one seat or for all of them, also in the middle of a match. A house player who takes over a seat gets the room's level.
+- A bot seat has a `persona` and a `level` (Easy, Normal or Hard; see [rulesets.md](rulesets.md)). Online, the host sends `setLevel` for one seat or for all of them, also in the middle of a match. A house player who takes over a seat gets the room's level, which is also what `setLevel` changes when the seat is still open.
 - `botPolicy(seat, view)` can override the AI for any automatic move (lessons script the other players with it). `create` is passed through to `Game.create` (prepared walls).
 - `serialize()` returns a `SavedMatch` (config, seed, seats, timing, action log, create options). `MatchHost.restore(saved, opts)` replays it. This one format is both the browser save (`mahjong:save:v1`) and the server's crash-safe persistence.
 
@@ -92,7 +92,7 @@ A room can shrink only if everyone seated still fits. Switching to four seats ad
 `GameSession` sits between a transport, the `Stage` and the HUD.
 
 - Updates are processed strictly in order. Each one goes to `stage.update(view, events, snapshot)`, which starts the tile motion and returns its duration plus cues (sounds, call stamps) to fire on time.
-- The HUD's signals (`view`, `decisionId`, `options`, …) update only once the motion has landed, so a "Pung?" prompt never appears before the discard does.
+- The HUD's signals (`view`, `decisionId`, `options`, …) update only once the motion has landed, so a "Pung?" prompt never appears before the discard does. At the start of a hand they show everybody at the table with no tiles yet (`undealt` in `scene/bare.ts`, while `dealing` is true) until the deal has landed.
 - A `snapshot` update clears the queue and jumps without animation. When more than a few updates are queued (for example, after the tab slept), the session also jumps ahead.
 - A decision's countdown (`Countdown`) is measured from when its update arrived, by this page's clock.
 - At a distant table `OnlineClient` shows your own discard before the answer comes (`net/ahead.ts`), then lets the real update fill in the rest.

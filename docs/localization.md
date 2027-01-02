@@ -30,7 +30,7 @@ Rules to keep:
 
 1. Add it to `LANGUAGES` in `i18n/detect.ts` and give it a folder like `i18n/zh/`. `index.ts` exports a `Pack`, and the compiler lists what is missing. `PACKS` in `i18n/index.ts` takes it in.
 2. If its script needs a font for headings, add one in `scripts/assets/fetch-fonts.ts` and point `--display` at it under `html[lang=…]` in `styles.css`.
-3. Look at every screen at the three sizes. Buttons, plates and the result sheet are the tight places.
+3. Look at every screen at the three sizes. Buttons, the players' cards, the table's facts and the result sheet are the tight places.
 
 ## Style of the Chinese
 

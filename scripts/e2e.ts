@@ -157,6 +157,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     await guest.until(SEATED);
     s.note(`seated after ${Math.round(performance.now() - t0)} ms`);
     await guest.until("document.querySelector('.path')?.textContent.includes('Through a relay')");
+    const rtt = await guest.eval<number>("Number(/\\d+/.exec(document.querySelector('.path .signal').title)[0])");
     await host.press('Start the game');
     // nobody plays for this one: wave everything by until its own turn
     await guest.until(`(() => {
@@ -172,7 +173,6 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
       while (!s.latest.view.players[s.view.value.seat].discards.some((d) => d.tile === tile)) await new Promise((r) => setTimeout(r, 1));
       return performance.now() - t;
     })()`);
-    const rtt = await guest.eval<number>("Number(/\\d+/.exec(document.querySelector('.plate .signal')?.title ?? '0')[0])");
     s.note(`a discard shows after ${ms.toFixed(0)} ms on a connection of ${rtt} ms`);
     check(rtt > 70 && ms < 40, 'the discard waited for the table');
     await goesOn([host], 3);

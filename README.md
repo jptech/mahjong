@@ -27,7 +27,7 @@ Open the rule book from setup to check the table’s conventions and worked scor
 
 ## Choosing a match
 
-Setup asks two things apart: which rules to play, and how long and for how much. Pick a ready-made match, or set each part yourself. Before you start, setup says how many hands to expect and what everyone begins with. A table can count points or play money.
+You set up a game at the table itself, with the people you will play around it. Pick any seat to change who sits there and how well they play. *Change* asks two things apart: which rules to play, and how long and for how much. Take a ready-made match, or set each part yourself. The table always says how many hands to expect and what everyone begins with, and next time it is set up as you left it. A table can count points or play money.
 
 | Rulesets | Matches (the usual one in bold) |
 | --- | --- |
@@ -47,12 +47,12 @@ Setup asks two things apart: which rules to play, and how long and for how much.
 
 - **Learn to play** offers 27 short hands in three parts. *The basics* covers tiles, turns, calls and winning. *Play well* teaches judgement: which tile to throw, which waits are worth having, when to call and when to play safe. You make the decisions, and the coach explains what each answer leads to and lets you try again. It ends with a hand you play entirely by yourself. Then there is at least one lesson for every ruleset, from reading a riichi to making a fifth set in Taiwan. The other players follow a script and finished lessons are ticked off.
 - **Drills** are endless short exercises: find every tile that completes a hand, or choose the best discard. Each has three steps of difficulty, shows the reason straight after your answer, and remembers your best streak.
-- **Coached game**. A normal game against the house, where the coach suggests a move at every decision and explains why. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on in Settings, from the in-game menu, or with *Coached game* on the Learn screen.
+- **Coached game**. A normal game against the house, where the coach suggests a move at every decision and explains why. The reason might be "it doesn't fit the hand you're building, Mixed One Suit (bamboo and honors only)", or that a tile is safe against a player close to winning, or which tiles you would then be waiting on. Turn it on where you set up the table, from the in-game menu, or with *Coached game* on the Learn screen.
 - **Tile names and hints** appear when you hover. On a touch screen, hold a tile in your hand to inspect it, slide across the rack to compare discards and lift to finish. Tap a tile to play it. Turn on *Confirm discards* in Settings to require a second tap. You can also tap tiles on the table, result sheet or rule book to see their names.
 
 ## At the table
 
-- **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends, pausing for a joker exchange or North extraction. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
+- **Automatic play**. The switches under *Auto*, beside your hand, play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends, pausing for a joker exchange or North extraction. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
 - **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
 - **Reading the discards**. A shaded discard was drawn and thrown straight back; an unshaded one came out of the hand. Turn the shading off with *Shade drawn discards* in Settings.
 - **Two languages**. Everything is in English and Simplified Chinese: menus, table talk, the rule book, lessons, the coach and the result sheets, in the terms players of each ruleset use. Switch on the title screen or in Settings, even in the middle of a hand. Players at one online table can each use their own.
@@ -82,11 +82,12 @@ Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson hea
 
 ## Playing with friends
 
-Open [the game](https://jptech.github.io/mahjong/) and choose **Play with friends → Open a table**. You get a code, a link and a QR code.
+Open [the game](https://jptech.github.io/mahjong/) and choose **Host a table for friends**. You get a code, a link and a QR code.
 
 - **Anywhere.** Friends open the link or type the code and are seated. No account, no install, no server to run. The browsers connect directly, and through a relay when a network will not let them.
-- **On the same Wi-Fi.** Your table shows up by itself under *Play with friends* on the other devices. Without internet, two devices can still pair by showing each other a QR code.
+- **On the same Wi-Fi.** Your table shows up by itself under *Join a table* on the other devices. Without internet, two devices can still pair by showing each other a QR code.
 - **The house fills empty seats**, each player at a level you choose: a beginner, an expert and two friends at one table.
+- **Everyone sees the same table.** Who sits where, who is ready and what you play are in one place, and a change of rules is pointed out to those who had already agreed.
 - **Come and go.** Friends can join a running match, take over a seat from the house, or watch. Someone who drops out gets their seat back. If the host's page reloads, the table comes back with the game as it was.
 - **Made for distance.** Your own discards never wait for the connection, slow lines get extra time, and a signal shows who is far away. Quick phrases and chat work across languages.
 
@@ -151,7 +152,7 @@ Rules were checked against these references. Where traditions disagree, the rule
 
 ## Assets
 
-- **Artwork** (title key art, backdrop, the four rooms, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
+- **Artwork** (title key art, backdrop, the four rooms, the eight characters and their portraits, the empty chair, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
 - **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), with [Noto Serif SC](https://fonts.google.com/specimen/Noto+Serif+SC) for Chinese headings, all SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
 - **Sound**, the rooms' own sounds included, is synthesized at runtime with WebAudio. There are no audio files.
 

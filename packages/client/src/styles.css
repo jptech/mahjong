@@ -268,6 +268,7 @@ button {
 .input:focus {
   border-color: var(--brass-hi);
   outline: none;
+  box-shadow: 0 0 0 1px var(--brass-hi);
 }
 
 /* segmented control */
@@ -973,7 +974,7 @@ input[role='switch']:checked::after {
 .topbar > * { pointer-events: auto; }
 .topbar :is(.btn, .plaque) { border-color: var(--line-2); border-radius: 11px; background: var(--panel); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34); }
 .topbar .btn:hover { background: var(--panel-3); }
-.round-card, .dora-card, .crowd { display: flex; align-items: center; min-height: 46px; padding: 5px 14px; }
+.round-card, .dora-card, .watchers { display: flex; align-items: center; min-height: 46px; padding: 5px 14px; }
 .round-card { flex-wrap: wrap; align-content: center; gap: 0 10px; min-width: 0; }
 .round-card b { font: 500 20px/1.15 var(--display); white-space: nowrap; }
 .round-card > span { color: var(--soft); font-size: 16px; line-height: 1.2; }
@@ -983,8 +984,8 @@ input[role='switch']:checked::after {
 .dora-card .tiles { display: inline-flex; align-items: center; gap: 4px; }
 .wild-card .next { color: var(--soft); }
 .garden-open { font-weight: 700; }
-.crowd { gap: 8px; color: var(--soft); font-size: 16px; }
-.crowd span { overflow: hidden; max-width: 130px; text-overflow: ellipsis; white-space: nowrap; }
+.watchers { gap: 8px; color: var(--soft); font-size: 16px; }
+.watchers span { overflow: hidden; max-width: 130px; text-overflow: ellipsis; white-space: nowrap; }
 [data-seats='phone'] .topbar, [data-seats='side'] .topbar { gap: 8px; }
 [data-seats='phone'] .with-friends .topbar { right: calc(var(--edge) + 54px); }
 [data-seats='phone'] .round-card { flex: 1; padding-inline: 12px; }
@@ -995,7 +996,7 @@ input[role='switch']:checked::after {
 [data-seats='phone'] .dora-card .tile { --w: 26px !important; }
 [data-seats='phone'] .dora-card .tiles { gap: 3px; }
 [data-seats='phone'] .dora-card:has(.tile:nth-child(3)) .tile { --w: 22px !important; }
-:is([data-seats='phone'], [data-seats='side']) :is(.crowd, .dora-card small, .garden-open .tile) { display: none; }
+:is([data-seats='phone'], [data-seats='side']) :is(.watchers, .dora-card small, .garden-open .tile) { display: none; }
 [data-seats='side'] .topbar { flex-wrap: wrap; right: auto; width: 136px; }
 [data-seats='side'] .topbar .btn { width: 40px; min-height: 42px; }
 [data-seats='side'] .round-card { flex: 1 0 84px; min-height: 42px; padding: 3px 9px; }
@@ -1746,7 +1747,7 @@ html[lang='zh-Hans'] [data-seats='side'] .coach-verdict > b::after { content: 'ã
   background: #120b09a8;
   border: 1px solid var(--brass-line);
 }
-.book-search:focus-within { border-color: var(--brass-hi); }
+.book-search:focus-within { border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi); }
 .book-search svg { width: 18px; flex: none; color: var(--brass-hi); }
 .book-search input { background: none; border: none; outline: none; width: 190px; min-width: 0; }
 .book-search input::placeholder { color: var(--ivory-2); }
@@ -2070,7 +2071,7 @@ p.faint { margin: 0; }
   white-space: nowrap;
   text-shadow: 0 2px 14px #000;
 }
-.table-head h1:focus { outline: none; }
+:is(.table-head h1, .choose-game h2):focus { outline: none; }
 .chip-btn { background: var(--panel); border-color: var(--line); font-weight: 500; }
 .chat-btn { position: relative; }
 .chat-btn .count {
@@ -2236,7 +2237,7 @@ button.seat-card:hover, button.small-seat:hover { background: var(--panel-2); bo
   .ticket-qr { width: 104px; height: 104px; }
 }
 .invite-link { width: 100%; margin-top: 10px; font-size: 16px; }
-.toggle { display: flex; align-items: center; gap: 11px; cursor: pointer; line-height: 1.25; }
+.toggle { display: flex; align-items: center; gap: 11px; min-height: 34px; cursor: pointer; line-height: 1.25; }
 .toggle > span { flex: 1; }
 .toggle > span small { display: block; margin-top: 2px; color: var(--soft); font-size: 15px; }
 .toggle > .icon { color: var(--brass-hi); }
@@ -2309,7 +2310,7 @@ button.seat-card:hover, button.small-seat:hover { background: var(--panel-2); bo
   border-radius: 12px;
   background: #150b08;
 }
-.talk-entry form:focus-within { border-color: var(--brass-hi); }
+.talk-entry form:focus-within { border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi); }
 .talk-entry input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; outline: none; }
 .talk-entry input::placeholder { color: var(--soft); opacity: 1; }
 .talk-entry button { border: 0; background: none; }
@@ -2606,6 +2607,10 @@ button.seat-card:hover, button.small-seat:hover { background: var(--panel-2); bo
   .ticket .show-qr { width: 54px; height: 54px; }
   .seat-face { height: 74px; }
   .table-part { padding: 11px 16px 13px; }
+  /* the code beside what to do with it, and phrases in fewer lines */
+  .qr-sheet .sheet-card-in { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; column-gap: 26px; text-align: left; }
+  .qr-sheet header { grid-column: 1 / -1; }
+  .phrases { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
   /* above the panel, not over its corner */
   .with-panel .title-panel { margin-top: 48px; }
   .choose-game header { padding-block: 8px; }

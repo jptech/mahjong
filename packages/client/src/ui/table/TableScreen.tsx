@@ -66,6 +66,8 @@ export function TableScreen({ title, onBack, places, view, said, aside, children
   const roomy = useMedia(ROOMY);
   const room = roomById(settings.value.room);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** What is chosen lies over the whole of a small screen. */
+  const covered = !!over && !roomy;
   useEffect(() => {
     // what had the focus went with the last screen
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
@@ -74,13 +76,13 @@ export function TableScreen({ title, onBack, places, view, said, aside, children
     <main class={`table-screen${over ? ' choosing' : ''}`} aria-labelledby="table-title">
       <div class="backdrop" style={{ backgroundImage: `url(${ROOM_ART[room.id]})` }} />
       {roomy ? <Around places={places} view={view} said={said} away={!!over} /> : null}
-      <header class="table-head">
+      <header class="table-head" inert={covered}>
         <button class="btn icon-only" aria-label={t('Back')} onClick={onBack}><Icon name="back" /></button>
         <h1 id="table-title" ref={heading} tabIndex={-1}>{title}</h1>
         {aside}
       </header>
       {over}
-      <aside class="table-panel">
+      <aside class="table-panel" inert={covered}>
         <div class="table-body">
           {roomy ? null : (
             <div class="places" style={{ '--places': places.length }}>

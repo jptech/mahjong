@@ -102,7 +102,7 @@ function Crowd({ c }: { c: OnlineClient }) {
   const names = (c.room.value?.spectators ?? []).filter((x) => !x.you).map((x) => x.name);
   if (!names.length) return null;
   const words = t('Watching: {names}', { names: listed(names) });
-  return <span class="crowd plaque" role="img" aria-label={words} title={words}><Icon name="eye" /><span>{names.length === 1 ? names[0] : names.length}</span></span>;
+  return <span class="watchers plaque" role="img" aria-label={words} title={words}><Icon name="eye" /><span>{names.length === 1 ? names[0] : names.length}</span></span>;
 }
 
 function TopBar({ view, menu, onMenu, small, children }: { view: PlayerView; menu: boolean; onMenu: () => void; small: boolean; children: ComponentChildren }) {

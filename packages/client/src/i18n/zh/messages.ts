@@ -1031,7 +1031,6 @@ export const MESSAGES = {
   '{n} second left|{n} seconds left': '还有 {n} 秒',
   '{name}, {wind} seat, {sum}': '{name}，{wind}家，{sum}',
   'Dealer': '庄家',
-  'thinking': '思考中',
   'Thinking': '思考中',
   'Choosing': '选择中',
   'Chosen': '已选好',

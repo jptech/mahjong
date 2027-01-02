@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { LEVELS } from '@mahjong/ai';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
+import { linkQuality } from '@mahjong/protocol';
 import { pack, t, tr } from '../../i18n/index.ts';
 import type { Seats } from '../../scene/framing.ts';
 import { relSeat } from '../../scene/layout.ts';
@@ -37,7 +38,13 @@ function useCountdown(deadline: Countdown | null): { seconds: number; part: numb
   return { seconds: Math.ceil(left / 1000), part: reserve ? left / Math.max(1, bank) : (base - used) / Math.max(1, base), reserve };
 }
 
-const Thinking = ({ words }: { words: string }) => <span class="thinking" role="img" aria-label={words}><i /><i /><i /></span>;
+/** Three dots at work, with the word beside them where there is room for it. */
+const Busy = ({ words, roomy }: { words: string; roomy: boolean }) => (
+  <>
+    <span class="thinking" {...(roomy ? { 'aria-hidden': true } : { role: 'img', 'aria-label': words })}><i /><i /><i /></span>
+    {roomy ? words : null}
+  </>
+);
 
 /** Things that stay true of a player for the rest of the hand. */
 function chipsOf(view: PlayerView, seat: Seat, you: boolean): ComponentChildren[] {
@@ -81,18 +88,21 @@ export function Plates({ s, view, seats: arranged, seen }: { s: GameSession; vie
   /** What somebody is up to, or else who they are. */
   const status = (d: SeatDisplay | undefined, seat: Seat, you: boolean, active: boolean): ComponentChildren => {
     if (d?.kind === 'human' && !d.connected) return <span class="warn">{t('Reconnecting…')}</span>;
-    if (you && deciding && asked !== 'turn') return t('Your choice');
-    if (you && active && view.phase === 'turn') return t('Your turn');
+    // a table that runs in this page is as near as can be
+    const rtt = !friends || (you && friends.link.kind === 'table') ? undefined : you ? friends.latency.value : d?.rtt;
+    // what they are waited for may be the connection
+    const lag = typeof rtt === 'number' && linkQuality(rtt) !== 'good' ? <Signal rtt={rtt} /> : null;
+    if (you && deciding && asked !== 'turn') return <>{t('Your choice')}{lag}</>;
+    if (you && active && view.phase === 'turn') return <>{t('Your turn')}{lag}</>;
     if (view.phase === 'exchange' || view.phase === 'dingque') {
-      return view.players[seat]!.ready ? <span class="yes"><Icon name="check" size={16} />{t('Chosen')}</span> : you ? null : <><Thinking words={t('Choosing')} />{roomy ? t('Choosing') : null}</>;
+      if (view.players[seat]!.ready) return <span class="yes"><Icon name="check" size={16} />{t('Chosen')}</span>;
+      return you ? null : <><Busy words={t('Choosing')} roomy={roomy} />{lag}</>;
     }
-    if (active && view.phase === 'turn') return <><Thinking words={t('thinking')} />{roomy ? t('Thinking') : null}</>;
+    if (active && view.phase === 'turn') return <><Busy words={t('Thinking')} roomy={roomy} />{lag}</>;
     if (d?.kind === 'bot') {
       const level = LEVELS.find((l) => l.id === d.level);
       return !level ? arranged === 'phone' ? t('House') : t('House player') : roomy ? t('House player · {level}', { level: tr(level.name) }) : tr(level.name);
     }
-    // a table that runs in this page is as near as can be
-    const rtt = !friends || (you && friends.link.kind === 'table') ? undefined : you ? friends.latency.value : d?.rtt;
     if (typeof rtt === 'number') return <Signal rtt={rtt} number />;
     if (friends?.room.value?.hostSeat === seat) return t('Host');
     return you ? seatTitle(view.players[seat]!.wind) : null;

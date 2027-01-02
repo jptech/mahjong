@@ -59,8 +59,14 @@ test('a deal delivered before mounting waits for its last landing, then remounts
   session.attach(stage);
   expect(draws.map(d => d.snapshot)).toEqual([false]);
   expect(session.options.value).toBeNull();
+  // everybody is at the table already, and nothing of the hand is given away
+  const waiting = session.view.value!;
+  expect([session.dealing.value, waiting.hand.length, waiting.drawn, waiting.turn]).toEqual([true, 0, null, null]);
+  expect(waiting.players.map((p) => p.points)).toEqual(u.view.players.map((p) => p.points));
+  expect(waiting.players.every((p) => p.handCount === 0 && p.flowers.length === 0)).toBe(true);
   while (clock.step() && clock.now() < 2300) expect(session.options.value).toBeNull();
   expect(clock.now()).toBe(2300);
+  expect(session.dealing.value).toBe(false);
   expect(session.options.value?.kind).toBe('turn');
   session.detach();
   session.attach(stage);

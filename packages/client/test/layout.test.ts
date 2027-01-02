@@ -4,9 +4,10 @@
  * in a bloody battle keeps the right number of tiles.
  */
 import { describe, expect, test } from 'bun:test';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { decide, persona } from '@mahjong/ai';
 import { Game, kindOf, projectView, Rng, VARIANT_LIST, defaultsOf, type PlayerView, type Seat, type VariantId } from '@mahjong/engine';
+import { rackFor } from '../src/scene/framing.ts';
 import { layout, STICK_Z, TH, TW, wallGeometry, wallSlot, type Placement } from '../src/scene/layout.ts';
 
 /** Play the first hands of some bot games and hand the views of finished hands, from every seat, to `check`. */
@@ -85,6 +86,30 @@ describe('the table at the end of a hand', () => {
       if (variant === 'riichi' || variant === 'sichuan') expect(draws).toBeGreaterThan(0);
       if (variant === 'sichuan') expect(playingOn).toBeGreaterThan(0);
     });
+  }
+});
+
+test('every tile of your hand has a place of its own on a phone’s rack, in every ruleset', () => {
+  for (const table of VARIANT_LIST) {
+    const tiles = (table.coreRules(defaultsOf(table)).forms.sets ?? 4) * 3 + 2;
+    const g = Game.create({ variant: table.id, opts: {} }, `rack-${table.id}`);
+    g.start();
+    const rng = new Rng('rack');
+    for (let step = 0; !g.state.over && g.state.handsPlayed < 2; step++) {
+      const view = projectView(g, 0);
+      if (step % 5 === 0) for (const [w, h] of [[390, 844], [844, 390]] as const) {
+        const { columns, rows } = rackFor(w, h, tiles)!;
+        const slot = (row: number, column: number, last: boolean) => ({ pos: new Vector3(column + (last ? 0.28 : 0), 50, row), quat: new Quaternion(), scale: 1 });
+        const mine = layout({ view, rack: { columns, slot, lift: new Vector3() } }).filter((p) => p.seat === 0 && p.pos.y === 50);
+        const places = new Set(mine.map((p) => `${p.pos.z}:${Math.floor(p.pos.x)}`));
+        expect(places.size).toBe(mine.length);
+        for (const p of mine) expect([p.pos.z < rows, Math.floor(p.pos.x) < columns]).toEqual([true, true]);
+        // the drawn tile comes last, a little apart
+        expect(mine.filter((p) => p.pos.x % 1 > 0).map((p) => p.id)).toEqual(mine.some((p) => p.region === 'drawn') ? [view.drawn] : []);
+      }
+      const d = g.decisions()[0]!;
+      g.act(d.seat, decide(projectView(g, d.seat), persona('owl'), () => rng.next()));
+    }
   }
 });
 

@@ -990,7 +990,7 @@ export class Stage {
         // near enough to the eye to stand in front of everything on the table
         const depth = this.pose.distance * RACK_DEPTH;
         const px = (2 * depth * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
-        const width = Math.min(r.columns, 99) * r.tile * 1.045 + r.tile * 0.28;
+        const width = r.columns * r.tile * 1.045 + r.tile * 0.28;
         const at = (x: number, y: number) =>
           this.camera.position.clone().addScaledVector(forward, depth).addScaledVector(right, (x - w / 2 - this.pose.x) * px).addScaledVector(up, (h / 2 - y + this.pose.y) * px);
         // the top of a tile leans back a little, which shows its thickness

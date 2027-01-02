@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { defaultsOf, Game, getVariant, projectView, Rng, seatCount, VARIANT_LIST, type HandResult, type OptionValue, type VariantId } from '@mahjong/engine';
 import { decide, PERSONAS } from '@mahjong/ai';
-import { brokeSeats, formatOf, lengthNote, matchFacts, presetOf, withFormat, withPreset } from '../src/state/match.ts';
+import { brokeSeats, changesSince, formatOf, lengthNote, matchFacts, presetOf, sameGame, tableFacts, withFormat, withPreset } from '../src/state/match.ts';
 import { explainWin } from '../src/rules/scoring.ts';
 import { guide } from '../src/rules/local.ts';
 import { americanAdvice } from '../src/tutorial/american.ts';
@@ -48,6 +48,36 @@ test('a match is described by what it really comes to', () => {
   expect(lengthNote('hk', {})).not.toBeNull();
   expect(lengthNote('zungjung', {})).toBeNull();
   expect(lengthNote('hk', format('hk', 'knockout').opts)).toContain('nobody goes broke');
+});
+
+test('a table says what it plays line by line, and only what there is to say', () => {
+  const lines = (id: VariantId, opts: Opts) => tableFacts(id, opts).map((f) => `${f.label}: ${f.value}`);
+  expect(lines('riichi', {})).toEqual(['Table rules: Standard', 'Length: East and South, 8+ hands', 'Starting points: 25,000 each', 'Going broke: Ends the match']);
+  expect(lines('hk', format('hk', 'high').opts)).toEqual(['Table rules: Standard', 'Length: All four winds, 16+ hands', 'Starting money: $1,000,000 each', 'A point is worth: $500', 'Stakes: ×5', 'Going broke: Ends the match']);
+  for (const v of VARIANT_LIST) for (const f of v.formats) {
+    const facts = tableFacts(v.id, f.opts, { enabled: true, turn: 20, claim: 8, bank: 60 });
+    expect(new Set(facts.map((x) => x.id)).size).toBe(facts.length);
+    for (const x of facts) expect(x.label && x.value).toBeTruthy();
+    expect(facts.at(-1)).toEqual({ id: 'timer', label: 'Turn timer', value: '20 seconds' });
+  }
+});
+
+test('what has changed since you said yes is named, and nothing else', () => {
+  const clock = { enabled: true, turn: 20, claim: 8, bank: 60 };
+  const since = (a: [VariantId, Opts], b: [VariantId, Opts]) => changesSince({ id: a[0], opts: a[1] }, { id: b[0], opts: b[1] }).map((c) => `${c.label}: ${c.was} > ${c.value}`);
+  for (const v of VARIANT_LIST) {
+    expect(since([v.id, {}], [v.id, defaultsOf(v)])).toEqual([]);
+    expect(sameGame({ variant: v.id, opts: {} }, { variant: v.id, opts: defaultsOf(v) })).toBe(true);
+    // every option of every ruleset leaves a trace
+    for (const d of v.optionDefs) for (const x of d.type === 'bool' ? [!d.default] : d.choices!.map((c) => c.value).filter((c) => c !== d.default)) {
+      expect(sameGame({ variant: v.id, opts: {} }, { variant: v.id, opts: { [d.key]: x } })).toBe(false);
+      expect(since([v.id, {}], [v.id, { [d.key]: x }]).length).toBeGreaterThan(0);
+    }
+  }
+  expect(since(['riichi', {}], ['hk', {}])).toEqual(['Ruleset: Riichi > Hong Kong Old Style']);
+  expect(since(['riichi', {}], ['riichi', { length: 'east' }])).toEqual(['Length: East and South, 8+ hands > East only, 4+ hands']);
+  expect(changesSince({ id: 'mcr', opts: {}, timing: clock }, { id: 'mcr', opts: {}, timing: { ...clock, enabled: false } })).toEqual([{ id: 'timer', label: 'Turn timer', value: 'Off', was: '20 seconds' }]);
+  expect(sameGame({ variant: 'riichi', opts: {} }, { variant: 'hk', opts: {} })).toBe(false);
 });
 
 test('the rule book lists every format and every match option with its default', () => {

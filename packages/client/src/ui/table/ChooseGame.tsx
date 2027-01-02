@@ -75,6 +75,13 @@ export function ChooseGame({ config, onConfig, timing, onTiming, onDone, note }:
   /** On a phone the list of games takes the place of the one chosen. */
   const [listing, setListing] = useState(false);
   const [all, setAll] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    // in, and back to where you came from once the screen behind this can be used again
+    const from = document.activeElement;
+    heading.current?.focus({ preventScroll: true });
+    return () => queueMicrotask(() => from instanceof HTMLElement && from.focus({ preventScroll: true }));
+  }, []);
   const list = useRef<HTMLDivElement>(null), detail = useRef<HTMLDivElement>(null);
   useEscape(true, onDone);
   useLayoutEffect(() => {
@@ -87,7 +94,7 @@ export function ChooseGame({ config, onConfig, timing, onTiming, onDone, note }:
   return (
     <section class={`choose-game${listing ? ' listing' : ''}`} aria-labelledby="choose-title">
       <header>
-        <h2 id="choose-title">{t('Choose the game')}</h2>
+        <h2 id="choose-title" ref={heading} tabIndex={-1}>{t('Choose the game')}</h2>
         {note ? <p class="soft">{note}</p> : null}
         <button class="btn primary" onClick={onDone}>{t('Done')}</button>
       </header>

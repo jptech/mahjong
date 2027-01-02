@@ -31,7 +31,7 @@ After a deployment:
 - **Run exactly one.** Rooms live in its memory.
 - **Keep `DATA_DIR` on a disk that survives,** and running matches survive a restart. Players reconnect by themselves.
 - **Stop it with SIGTERM,** which saves every match first. Start Bun directly, so that the signal reaches it.
-- **Set `TRUST_PROXY=1` behind a proxy,** as at every host below. The proxy then says where each player comes from. Without it *On your network* stays empty.
+- **Set `TRUST_PROXY=1` behind a proxy,** as at every host below. The proxy then says where each player comes from. Without it *On your Wi-Fi* stays empty.
 - `/health` answers with JSON for health checks. The other variables are in the [README](../README.md#running-it).
 
 ### Which to pick

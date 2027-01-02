@@ -16,9 +16,11 @@ What a server of our own, or other services, would add is in [multiplayer-opport
 
 ## For players
 
-1. Choose **Play with friends → Open a table**. The table gets a six-character code, a link and a QR code.
-2. Friends open the link, scan the square, or type the code. On the same Wi-Fi they see the table by itself under **On your network** and press **Join**. They are seated and ready at once.
-3. Set each house player's level, or all of them, pick the rules, and start.
+1. Choose **Host a table for friends**. The table gets a six-character code, a link and a QR code. A table you have set up to play the house can be opened too, with **Open the table**.
+2. Friends open the link, scan the square, or type the code under **Join a table**. On the same Wi-Fi they see the table there by itself and press **Join**. They are seated and ready at once.
+3. Pick any seat to choose who of the house plays there and how well. **Change** picks the rules and the length. Then start.
+
+Everyone sees the same table: who sits where, who is ready, and what is played. If the host changes the rules after somebody said yes, the lines that changed are marked and that person is asked again. After the last hand everyone is back at this table with the standings, one button away from another match.
 
 The host's page runs the table, so it has to stay open. Another tab in front is fine. A computer or phone that sleeps is not; the page asks the screen to stay on. After a reload or a crash, the same browser offers the table again, and guests return by themselves.
 
@@ -31,8 +33,8 @@ The host's page runs the table, so it has to stay open. Another tab in front is 
 | No table answers to that code | The host's page is closed or asleep, or the code is wrong. |
 | The services that connect players cannot be reached | A firewall or an ad blocker stops `broker.emqx.io`, `test.mosquitto.org` and the trackers, or there is no internet. Pair by hand on one Wi-Fi, or use another network. |
 | Your networks would not let the two browsers connect | No direct way and no broker to relay. A phone hotspot for one side usually solves it. |
-| The signal says *relay* | It works, with a little more delay. The direct way was blocked, often by company or mobile networks. |
-| The table is not under *On your network* | The devices have different public addresses (a VPN, mobile data, separate IPv4 and IPv6 routes), or the host turned the listing off. The code works regardless. |
+| *Connection* says *Through a relay* | It works, with a little more delay. The direct way was blocked, often by company or mobile networks. |
+| The table is not under *On your Wi-Fi* | The devices have different public addresses (a VPN, mobile data, separate IPv4 and IPv6 routes), or the host turned the listing off. The code works regardless. |
 | A friend has an older version | Both reload the page. The protocol version must match. |
 
 ## How two browsers find each other
@@ -84,7 +86,7 @@ Left out on purpose: HiveMQ's public broker (its terms forbid this), `broker-cn.
 - **Nobody sees two hands of one deal.** Someone who leaves a seat, or watches from one, cannot take another seat until the next hand (`seen_hand`).
 - **What a stranger on a broker can do** is slow things down. They see topics and sealed notes, and can send any of them again. An old knock costs the host one answer. When 24 callers are at the door, the one who has waited longest without proving itself makes room. A note too large to be ours is passed over (`PacketReader`).
 - Players who connect directly learn each other's IP address, as in any WebRTC call.
-- **A listed table can be found by anyone with the same public address**: the household, but also strangers on a mobile network, in an office or a dormitory, and anyone who knows that address and goes to some trouble. They see the host's name, the ruleset and the open seats, and they can join. *Show on this network* turns it off, and the choice is remembered.
+- **A listed table can be found by anyone with the same public address**: the household, but also strangers on a mobile network, in an office or a dormitory, and anyone who knows that address and goes to some trouble. They see the host's name, the ruleset and the open seats, and they can join. *Friends on your Wi-Fi can see this table* turns it off, and the choice is remembered.
 
 ## Far apart: China to the US, coast to coast
 
@@ -130,7 +132,8 @@ Only one tab can host, and only one can sit in a remembered seat (Web Locks).
 | `net/awake.ts` | Timers in the background, the wake lock, one tab at a time |
 | `net/pairing.ts`, `ui/Pairing.tsx` | Pairing by hand |
 | `state/tables.ts` | What the screens call: open, join, reopen, resume, invite links |
-| `ui/Online.tsx`, `Room.tsx`, `Chat.tsx` | The screens |
+| `ui/Online.tsx`, `Join.tsx` | Getting to a table: your name, hosting, a code, tables nearby |
+| `ui/table/Friends.tsx`, `Invite.tsx`, `ui/Chat.tsx` | The table before, between and after matches ([client.md](client.md#the-table-screen-uitable)) |
 
 The browser may import only `@mahjong/server/lobby`, `/persist` and `/util`. Files belong in `files.ts`, which the browser never loads.
 

@@ -58,6 +58,15 @@ describe('house players', () => {
     expect(env2.conn('Hostess', host.token).room!.seats.map((s) => s.level)).toEqual([undefined, undefined, 'easy', 'hard']);
   });
 
+  test('whoever fills an open seat plays at the level set there', () => {
+    const { host } = room(setup());
+    host.send({ t: 'setSeat', seat: 1, kind: 'bot' });
+    host.send({ t: 'setLevel', level: 'hard', seat: 3 });
+    expect([host.room!.level, host.room!.seats[1]!.level]).toEqual(['hard', 'normal']);
+    host.send({ t: 'start' });
+    expect(host.room!.seats.map((s) => s.level)).toEqual([undefined, 'normal', 'hard', 'hard']);
+  });
+
   test('a choice for everyone replaces the single ones', () => {
     const { host } = room(setup());
     for (const seat of [1, 2]) host.send({ t: 'setSeat', seat, kind: 'bot' });

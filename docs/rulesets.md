@@ -118,7 +118,7 @@ The client's side is `state/match.ts`. It finds the preset and format that a tab
 
 ### Add or change an option
 
-1. Add an `OptionDef` to the variant's `optionDefs`, with a `default`. The setup screen builds its controls from `optionDefs`. Give it `group: 'match'` if it is about the match and not the rules.
+1. Add an `OptionDef` to the variant's `optionDefs`, with a `default`. The setup screen (`ui/table/ChooseGame.tsx`) builds its controls from `optionDefs`. Give it `group: 'match'` if it is about the match and not the rules.
 2. Read it in `coreRules(opts)` (for flow) or in `evaluate`/settlement (for scoring). `defaultsOf(variant)` fills in missing values.
 3. Update any `presets` that should set it, or `formats` for a match option. A format may set only match options.
 4. Describe it, with its default, in the variant's guide in `packages/client/src/rules/content.ts`.
@@ -158,7 +158,7 @@ Touch points, in order:
 8. scoring tests, the digests in `match.test.ts`, and the simulation
 9. new CJK for headings in `UI_CJK`, and the lists in the README and here
 
-The Setup and Online screens list `VARIANT_LIST` automatically.
+The setup screen lists `VARIANT_LIST` automatically, for games with the house and with friends.
 
 ## What a hand could win on (`core/outlook.ts`)
 
