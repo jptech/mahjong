@@ -11,7 +11,7 @@ import type { DrawHand, DrawSettlement, DrawStatus, Format, Variant, WinContext,
 import { countDora } from '../core/game.ts';
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isDragon, isHonor, isRedId, isSimple, isWind, isYaochu, kindOf, type Kind } from '../tiles.ts';
-import { bust, handCap, matchRules, roundHands, roundsOf, startingPoints, windLabel, windLength } from './match.ts';
+import { bust, handCap, HIGH, matchRules, money, roundHands, roundsOf, startingPoints, windLabel, windLength } from './match.ts';
 import {
   allTiles,
   ceil100,
@@ -533,6 +533,7 @@ const optionDefs: OptionDef[] = [
   },
   startingPoints(25000, [25000, 30000, 50000, 100000]),
   { ...bust, key: 'tobi', default: true },
+  money,
   { key: 'returnPoints', label: 'Target / return points', description: 'With 50,000 points or more to start, the target is the starting stack.', type: 'select', default: 30000, choices: [{ value: 30000, label: '30,000' }, { value: 25000, label: '25,000' }] },
   {
     key: 'uma',
@@ -586,6 +587,7 @@ const RIICHI_FORMATS: Format[] = [
   { id: 'standard', name: 'Standard', description: 'East and South, the usual hanchan.', opts: {} },
   { id: 'long', name: 'Long', description: 'All four winds, with a stack big enough to last.', opts: { length: 'full', startingPoints: 50000 } },
   { id: 'big', name: 'Big stacks', description: 'East and South. Deep enough to push a hand without fear of going broke.', opts: { startingPoints: 100000 } },
+  { id: 'high', name: 'High stakes', description: HIGH, opts: { money: 1_000_000 } },
   { id: 'knockout', name: 'Knockout', description: 'Play until somebody goes broke, or for eight wind rounds at most.', opts: { length: 'double' } },
   { id: 'tournament', name: 'Tournament', description: 'East and South on even terms. A player below zero plays on.', opts: { startingPoints: 30000, tobi: false } },
 ];
@@ -614,6 +616,7 @@ export const riichi: Variant = {
       opts: {
         length: 'south',
         startingPoints: 30000,
+        money: 0,
         returnPoints: 30000,
         uma: '5-15',
         redFives: false,

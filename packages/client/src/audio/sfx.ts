@@ -6,7 +6,7 @@ import { LOOPS, makeLoop, type Ambience } from './ambience.ts';
 
 export type Sfx =
   | 'draw' | 'discard' | 'clack' | 'call' | 'riichi' | 'win' | 'lose' | 'slam' | 'reveal' | 'dice'
-  | 'shuffle' | 'tick' | 'turn' | 'select' | 'deny' | 'end';
+  | 'shuffle' | 'tick' | 'turn' | 'select' | 'deny' | 'end' | 'cash';
 
 interface SfxOptions {
   /** Left (−1) to right (1): where at the table the sound is. */
@@ -172,6 +172,16 @@ class Sound {
       case 'deny':
         this.bell(t, 220, 0.12, 0.25);
         break;
+      case 'cash': {
+        // a handful of coins poured onto the table: bright, uneven, thinning out
+        const coins = 9 + grade * 5;
+        for (let i = 0; i < coins; i++) {
+          const at = t + i * 0.05 + Math.random() * 0.035;
+          this.bell(at, 2300 + Math.random() * 1700, 0.05 * (1 - i / (coins * 1.5)), 0.35);
+          this.clack(at, 4200 + Math.random() * 1600, 0.05, 0.018);
+        }
+        break;
+      }
       case 'end':
         [392, 523.3, 659.3].forEach((f, i) => this.bell(t + i * 0.16, f, 0.2, 2.6));
         break;

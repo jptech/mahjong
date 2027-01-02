@@ -43,6 +43,16 @@ describe('formats as data', () => {
       else expect(Math.max(...stack!.choices!.map((c) => Number(c.value)))).toBeGreaterThanOrEqual(2 * Number(stack!.default));
     });
   }
+  test('every ruleset can be played for money, which changes nothing but what a point is called', () => {
+    for (const v of VARIANT_LIST) {
+      const plain = v.coreRules(defaultsOf(v));
+      expect(plain.pointValue).toBeUndefined();
+      const { pointValue, ...rest } = v.coreRules(withDefaults(v.id, { money: 1_000_000 }));
+      expect(pointValue).toBeGreaterThan(0);
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
+      expect(v.formats.find((f) => f.id === 'high')!.opts.money).toBe(1_000_000);
+    }
+  });
   test('fixed deposits and competition scoring leave stakes out', () => {
     expect(VARIANT_LIST.filter((v) => !STAKED.includes(v)).map((v) => v.id).sort()).toEqual(['mcr', 'riichi', 'sanma']);
   });
@@ -199,7 +209,7 @@ describe('stakes', () => {
       const one = payments(config, seed, log);
       const start = one.g.rules.startingPoints;
       for (const t of one.paid) seen.add(t.reason);
-      for (const stakes of [2, 5, 10]) {
+      for (const stakes of [2, 10, 100]) {
         // the same moves stay legal, so stakes change no option either
         const more = payments({ variant: v.id, opts: { ...opts, stakes } }, seed, log);
         expect(more.g.over).toBe(true);

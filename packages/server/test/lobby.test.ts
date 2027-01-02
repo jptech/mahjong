@@ -210,8 +210,8 @@ describe('lobby', () => {
     expect(r.seats[1]!.ready).toBe(false);
     expect(sanitizeConfig({ variant: 'nope' as 'hk', opts: {} })).toBeNull();
     // the match options take only the values on offer, and only where the ruleset has them
-    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 10, startingPoints: 50000, bust: true, length: 'double' } })!.opts).toMatchObject({ stakes: 10, startingPoints: 50000, bust: true, length: 'double' });
-    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 1000, startingPoints: -5, bust: 1, length: 'forever' } })!.opts).toMatchObject({ stakes: 1, startingPoints: 2000, bust: false, length: 'full' });
+    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 10, money: 1_000_000, startingPoints: 50000, bust: true, length: 'double' } })!.opts).toMatchObject({ stakes: 10, money: 1_000_000,startingPoints: 50000, bust: true, length: 'double' });
+    expect(sanitizeConfig({ variant: 'hk', opts: { stakes: 1000, money: 5, startingPoints: -5, bust: 1, length: 'forever' } })!.opts).toMatchObject({ stakes: 1, money: 0,startingPoints: 2000, bust: false, length: 'full' });
     expect(sanitizeConfig({ variant: 'riichi', opts: { stakes: 10 } })!.opts).not.toHaveProperty('stakes');
   });
 
@@ -515,7 +515,7 @@ describe('persistence', () => {
     const store = new MemoryStore();
     const env = setup({ store, persistDebounceMs: 1000 });
     const host = env.conn('Hostess');
-    const opts = { length: 'double', stakes: 10, startingPoints: 50000, bust: false, minFaan: 0 };
+    const opts = { length: 'double', stakes: 10, money: 1_000_000, startingPoints: 50000, bust: false, minFaan: 0 };
     host.send({ t: 'createRoom', config: { variant: 'hk', opts }, timing: UNTIMED });
     expect(host.room!.config.opts).toMatchObject(opts);
     const code = host.room!.code;

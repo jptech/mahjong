@@ -25,18 +25,20 @@ Open the rule book from setup to check the table’s conventions and worked scor
 
 ## Choosing a match
 
-Setup asks two things apart: which rules to play, and how long and for how many points. Pick a ready-made match, or set each part yourself. Before you start, setup says how many hands to expect and what everyone begins with. Points are only for keeping score.
+Setup asks two things apart: which rules to play, and how long and for how much. Pick a ready-made match, or set each part yourself. Before you start, setup says how many hands to expect and what everyone begins with. A table can count points or play money.
 
 | Rulesets | Matches (the usual one in bold) |
 | --- | --- |
 | Hong Kong, Shanghai, Taiwanese, Zung Jung, Chinese Classical | Quick (one wind round), Half (two), **Standard (four)**, Marathon (eight), High stakes, Knockout |
 | Sichuan, Guangdong, Hangzhou, Wuhan, Kawuxing | Quick (4 hands), **Standard (8)**, Long (16), Marathon (32), High stakes, Knockout |
 | American | One hand, **Standard (4 hands)**, Long (16), Marathon (32), High stakes, Knockout |
-| Riichi | Quick (East only), **Standard (hanchan)**, Long (four winds), Big stacks (100,000 points), Knockout, Tournament |
-| Three-player Riichi | Quick, **Standard**, Long, Big stacks, Knockout |
-| Mahjong Competition Rules | Quick (4 hands), Half (8), **Standard (16)**, Marathon (32) |
+| Riichi | Quick (East only), **Standard (hanchan)**, Long (four winds), Big stacks (100,000 points), High stakes, Knockout, Tournament |
+| Three-player Riichi | Quick, **Standard**, Long, Big stacks, High stakes, Knockout |
+| Mahjong Competition Rules | Quick (4 hands), Half (8), **Standard (16)**, Marathon (32), High stakes |
 
-- **High stakes** multiplies every payment by ten and hands out a bigger stack to match. ×2 and ×5 are there too. Hands score the same as ever. Riichi, Sanma and Competition Rules keep their set payments, so the Riichi games offer bigger stacks instead.
+- **Play for money.** *Play for* turns every score at the table into dollars, from about $100,000 each up to $1 billion, in every ruleset and online too. A win brings banknotes and coins with it, and the result sheet says what a point is worth. Against the house, what you win and lose adds up from match to match, and the title screen says how far up or down you are. It is play money. It has no real value, can't be bought or cashed in, and being down never closes a table to you. Settings can clear the record.
+- **High stakes** seats everyone with about a million dollars and raises the payments until a bad hand hurts. Somebody below zero ends the match, except in Competition Rules, which have no starting stack.
+- **Stakes** multiply every payment, from ×2 to ×100. Hands score the same as ever. Riichi, Sanma and Competition Rules keep their set payments.
 - **Knockout** ends after the first hand that leaves anybody below zero, or at a fixed length if nobody gets there. Exactly zero plays on. *Going broke ends the match* can be switched on for any length, except in Competition Rules, which have no starting stack. Riichi and Sanma have it on by default.
 
 ## Learning to play

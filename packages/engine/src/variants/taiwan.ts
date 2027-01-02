@@ -3,7 +3,7 @@ import type { ScoreItem } from '../core/types.ts';
 import type { Variant, WinContext } from '../core/variant.ts';
 import { bonusNumber, isDragon, isWind, kindOf } from '../tiles.ts';
 import { countAll, isClosedHand, isSetLike, item, suitProfile, type StandardReading } from './shared.ts';
-import { bust, matchRules, stakes, startingPoints, windFormats, windLength } from './match.ts';
+import { bust, matchRules, money, stakes, startingPoints, windFormats, windLength } from './match.ts';
 import { bestReading, rounds, seats, singleWait, total, traditionalRules } from './traditional.ts';
 
 function score(ctx: WinContext, r: StandardReading, single: boolean, everyFlower: boolean): ScoreItem[] {
@@ -59,6 +59,7 @@ export const taiwan: Variant = {
     windLength,
     startingPoints(500, [200, 500, 1000, 2000, 5000, 20000]),
     stakes,
+    money,
     bust,
     { key: 'base', type: 'select', default: 3, label: 'Base payment', choices: [1, 3, 5, 10].map(value => ({ value, label: String(value) })) },
     { key: 'allFlowers', type: 'bool', default: false, label: 'Score every flower and season', description: 'Otherwise only the ones matching your seat score individually.' },
@@ -68,7 +69,7 @@ export const taiwan: Variant = {
     { id: 'standard', name: 'Standard', description: 'Base 3, seat flowers and a bonus for the dealer.', opts: {} },
     { id: 'flowers', name: 'All flowers', description: 'Every flower and season scores, and the dealer earns no bonus.', opts: { allFlowers: true, dealerBonus: false } },
   ],
-  formats: windFormats({ high: 2000, knockout: { startingPoints: 200, stakes: 5 } }),
+  formats: windFormats({ high: 10, knockout: { startingPoints: 200, stakes: 5 } }),
   coreRules: (opts) => traditionalRules({
     ...matchRules(opts), bonusTiles: true, deadWall: 16, maxKans: 20,
     forms: { sets: 5, sevenPairs: false, thirteenOrphans: false },

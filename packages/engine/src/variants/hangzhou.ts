@@ -10,7 +10,7 @@ import type { HandForms } from '../hand/agari.ts';
 import { anyTileWins } from '../hand/shanten.ts';
 import { countIds, HAKU, kindOf } from '../tiles.ts';
 import { item, type Reading } from './shared.ts';
-import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, money, stakes, startingPoints } from './match.ts';
 import { bestReading, rounds, seats, total, traditionalRules } from './traditional.ts';
 
 const double = (key: string, name: string, native: string, n = 1): ScoreItem => item(key, name, native, n, n === 1 ? 'double' : 'doubles');
@@ -51,6 +51,7 @@ export const hangzhou: Variant = {
     handsLength(8, [4, 8, 16, 32]),
     startingPoints(200, [100, 200, 500, 1000, 2000, 10000]),
     stakes,
+    money,
     bust,
     {
       key: 'dealerPay', label: 'Dealer pays and collects', type: 'select', default: 'rising',
@@ -65,7 +66,7 @@ export const hangzhou: Variant = {
     { id: 'strict', name: 'Strict', description: 'If you hold a wild tile, you can win only when any tile would finish your hand.', opts: { strictWild: true } },
     { id: 'eight', name: 'Three-deal dealer', description: 'The dealer always pays and collects eight times.', opts: { dealerPay: 'eight' } },
   ],
-  formats: handFormats({ high: 2000, knockout: { startingPoints: 100, stakes: 5 } }),
+  formats: handFormats({ high: 20, knockout: { startingPoints: 100, stakes: 5 } }),
   matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
     ...matchRules(o), noDiscardWins: true, deadWall: 0, wild: HAKU, wildStopsCalls: true,

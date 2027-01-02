@@ -8,6 +8,7 @@ import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
 import { seatCount, type Action, type RulesetConfig } from '@mahjong/engine';
 import type { MatchTransport } from './transport.ts';
 import { KEYS } from '../state/storage.ts';
+import { countWinnings } from '../state/winnings.ts';
 
 const SAVE_KEY = KEYS.save;
 
@@ -53,7 +54,7 @@ export class LocalMatch implements MatchTransport {
           timing: UNTIMED,
           pacing,
           send,
-          onChange: (h) => save(h),
+          onChange: moved,
           onGameOver: () => clearSave(),
         }),
       o.speed,
@@ -68,7 +69,7 @@ export class LocalMatch implements MatchTransport {
     if (!saved) return null;
     try {
       const m = new LocalMatch(
-        (send, pacing) => MatchHost.restore(saved, { send, pacing, onChange: (h) => save(h), onGameOver: () => clearSave() }),
+        (send, pacing) => MatchHost.restore(saved, { send, pacing, onChange: moved, onGameOver: () => clearSave() }),
         speed,
       );
       m.host.setConnected(0, true);
@@ -125,6 +126,11 @@ export class LocalMatch implements MatchTransport {
     this.host.dispose();
     this.listeners.clear();
   }
+}
+
+function moved(h: MatchHost): void {
+  save(h);
+  countWinnings(h.game);
 }
 
 function save(h: MatchHost): void {

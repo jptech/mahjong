@@ -485,6 +485,7 @@ button {
   transform: rotate(45deg);
   margin-left: auto;
 }
+.title-menu .btn > span { text-align: left; }
 .title-menu svg {
   flex: none;
   width: 1.1em;
@@ -510,6 +511,8 @@ button {
   filter: brightness(0.95);
 }
 .title-menu .btn small {
+  display: block;
+  line-height: 1.2;
   font-weight: 500;
   font-size: var(--t-sm);
   color: #f4e9bc;
@@ -729,6 +732,7 @@ button {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
+  align-content: start;
 }
 .option-select > span {
   font-weight: 500;
@@ -1625,6 +1629,13 @@ details.more {
   margin-left: 0.5rem;
   font-family: var(--display);
 }
+.stamp .label .sum {
+  display: block;
+  margin: 0;
+  font-size: var(--t-2xl);
+  line-height: 1.15;
+  color: #ffe3a3;
+}
 /* the bigger the hand, the more the seal is made of */
 .stamp.win:is(.grade-1, .grade-2, .grade-3) .ink {
   box-shadow: inset 0 0 0 4px #ffd98acc, inset 0 0 22px rgba(80, 0, 0, 0.45), 0 0 34px #ffb54a66, 0 14px 40px rgba(90, 10, 5, 0.55);
@@ -1965,6 +1976,26 @@ details.more {
   font-size: var(--t-xs);
   color: var(--ivory-3);
 }
+
+.standing .final small.delta {
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.standing .final small.delta.up { color: #7fe0b4; }
+.standing .final small.delta.down { color: #ff9c8f; }
+.winnings {
+  margin: 0;
+  text-align: center;
+  color: var(--ivory-2);
+}
+.winnings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+.winnings-row p { margin: 0; }
 
 /* menu drawer */
 .drawer {
@@ -3878,3 +3909,18 @@ body[data-still] *::after {
 }
 .wild-card .tiles { align-items: center; gap: 0.35rem; }
 .wild-card .next { color: var(--ivory-2); }
+
+/* a billion dollars beside a name on a narrow phone */
+@media (max-width: 480px) {
+  .standing {
+    grid-template-columns: 1.6rem 42px minmax(0, 1fr) auto;
+    gap: 0.6rem;
+    padding: 0.5rem 0.7rem;
+  }
+  .standing img {
+    width: 42px;
+    height: 42px;
+  }
+  .standing b { font-size: var(--t-md); }
+  .standing .final { font-size: var(--t-lg); }
+}

@@ -9,6 +9,7 @@ import { GameSession } from '../state/session.ts';
 import { settings } from '../state/settings.ts';
 import { sound } from '../audio/sfx.ts';
 import { persona } from '@mahjong/ai';
+import { standing, winnings } from '../state/winnings.ts';
 
 const icons = {
   resume: 'M7 4l13 8-13 8z',
@@ -61,7 +62,7 @@ export function Title() {
       <nav class="title-menu" aria-label="Main menu">
         {save ? (
           <button class="btn primary" onClick={resume}>
-            <MenuIcon name="resume" /> Continue game <small>{getVariant(save.config.variant).name}</small>
+            <MenuIcon name="resume" /> <span>Continue game <small>{getVariant(save.config.variant).name}</small></span>
           </button>
         ) : null}
         <button
@@ -71,7 +72,7 @@ export function Title() {
             go('setup');
           }}
         >
-          <MenuIcon name="house" /> Play against the house
+          <MenuIcon name="house" /> <span>Play against the house {winnings.value ? <small>{standing(winnings.value)}</small> : null}</span>
         </button>
         <button
           class="btn"

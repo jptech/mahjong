@@ -7,9 +7,11 @@ import { portrait } from '../art.ts';
 import { go, returnTo, rulesPage, screen } from '../../state/app.ts';
 import { settings } from '../../state/settings.ts';
 import { brokeSeats, stakesOf } from '../../state/match.ts';
+import { change, pointValueOf, sum, unitOf, worth, writer } from '../../state/money.ts';
+import { standing, winnings } from '../../state/winnings.ts';
 import { callWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
-import { explainDraw, explainWin, patternDescription, points } from '../../rules/scoring.ts';
+import { explainDraw, explainWin, patternDescription } from '../../rules/scoring.ts';
 import { kindName } from '../../tiles/names.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { CountUp } from '../CountUp.tsx';
@@ -136,7 +138,7 @@ const reasons: Record<string, string> = {
   'revealed liability': 'For the other opponent', 'first reveal': 'Revealed first',
 };
 
-function Transfers({ s, transfers, showRecipient, robbery }: { s: GameSession; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
+function Transfers({ s, view, transfers, showRecipient, robbery }: { s: GameSession; view: PlayerView; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
   const name = (seat: Transfer['from']) => seat === 'pot' ? 'Table' : seatName(s, seat);
   const reason = (t: Transfer) => robbery && (t.reason === 'ron' || t.reason === 'discard') ? robbery : reasons[t.reason] ?? t.reason.charAt(0).toUpperCase() + t.reason.slice(1);
   return (
@@ -144,7 +146,7 @@ function Transfers({ s, transfers, showRecipient, robbery }: { s: GameSession; t
       {transfers.map((t, i) => (
         <li key={i}>
           <span>{name(t.from)}{showRecipient && ` → ${name(t.to)}`} <small>{reason(t)}</small></span>
-          <b class="num">{points(t.amount)}</b>
+          <b class="num">{sum(view, t.amount)}</b>
         </li>
       ))}
     </ul>
@@ -177,7 +179,7 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
         </div>
         <div class="value">
           <b class="num">
-            <CountUp value={gained} from={0} ms={650 + w.evaluation.grade * 250} prefix="+" />
+            <CountUp value={gained * unitOf(view)} from={0} ms={(pointValueOf(view) ? 1100 : 650) + w.evaluation.grade * 250} prefix="+" format={writer(view)} />
           </b>
           <small>{w.evaluation.title}{stakes > 1 ? ` · ×${stakes} stakes` : ''}</small>
         </div>
@@ -214,12 +216,12 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
             <div class="score-math">
               {explainWin(view, w).map((line) => <p key={line}>{line}</p>)}
               <h3>{w.seat === view.seat ? 'Payments to you' : `Payments to ${seatName(s, w.seat)}`}</h3>
-              <Transfers s={s} transfers={w.transfers.filter(t => t.to === w.seat)} robbery={w.robbedKong ? `Robbed ${kong}` : undefined} />
-              <div class="score-sum">Total received <b class="num">+{points(gained)}</b></div>
+              <Transfers s={s} view={view} transfers={w.transfers.filter(t => t.to === w.seat)} robbery={w.robbedKong ? `Robbed ${kong}` : undefined} />
+              <div class="score-sum">Total received <b class="num">{change(view, gained)}</b></div>
               {Array.isArray(scores) && <>
                 <h3>Other hands</h3>
-                <p>{view.players.filter(p => p.seat !== w.seat).map(p => `${seatName(s, p.seat)} ${points(scores[p.seat])}`).join(' · ')}</p>
-                {!!differences.length && <Transfers s={s} transfers={differences} showRecipient />}
+                <p>{view.players.filter(p => p.seat !== w.seat).map(p => `${seatName(s, p.seat)} ${sum(view, scores[p.seat])}`).join(' · ')}</p>
+                {!!differences.length && <Transfers s={s} view={view} transfers={differences} showRecipient />}
               </>}
             </div>
           )}
@@ -239,8 +241,8 @@ function Payments({ s, view, result }: { s: GameSession; view: PlayerView; resul
             <img src={portrait(s.seats.value[p.seat]?.avatar)} alt="" />
             <span class="n">{seatName(s, p.seat)}</span>
             <span class="p num">
-              {(result.points[p.seat] ?? p.points).toLocaleString('en-US')}{' '}
-              {d !== 0 ? <span class={`delta ${d > 0 ? 'up' : 'down'}`}>{d > 0 ? `+${d.toLocaleString('en-US')}` : d.toLocaleString('en-US')}</span> : null}
+              {sum(view, result.points[p.seat] ?? p.points)}{' '}
+              {d !== 0 ? <span class={`delta ${d > 0 ? 'up' : 'down'}`}>{change(view, d)}</span> : null}
             </span>
           </div>
         );
@@ -366,7 +368,7 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
           <div class="score-math">
             <h3>Kong payments</h3>
             <p>Paid during play and included in the hand totals below.{staked}</p>
-            <Transfers s={s} transfers={result.kongPayments} showRecipient />
+            <Transfers s={s} view={view} transfers={result.kongPayments} showRecipient />
           </div>
         )}
         {result && result.transfers.length > 0 && (
@@ -374,13 +376,13 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
             <h3>Draw payments</h3>
             {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
             {staked ? <p>{staked.trim()}</p> : null}
-            <Transfers s={s} transfers={result.transfers} showRecipient />
+            <Transfers s={s} view={view} transfers={result.transfers} showRecipient />
           </div>
         )}
         {result && (
           <div class="hand-net">
             <h3>Scores after the hand</h3>
-            {view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs 1,000 points. The hand totals below include that cost.</p>}
+            {view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs {worth(view, 1000)}. The hand totals below include that cost.</p>}
             <Payments s={s} view={view} result={result} />
           </div>
         )}
@@ -411,6 +413,8 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
   if (!st || view.phase !== 'gameEnd') return null;
   const rules = getVariant(view.variant).coreRules(view.config.opts);
   const broke = brokeSeats(view, view.players.map((p) => p.points));
+  const money = pointValueOf(view) > 0;
+  const record = money && s.transport.kind === 'local' ? winnings.value : null;
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Final standings">
       <div class="result plaque">
@@ -433,13 +437,16 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
                 <img src={portrait(s.seats.value[x.seat]?.avatar)} alt="" />
                 <b>{seatName(s, x.seat)}</b>
                 <span class="final num">
-                  {x.points.toLocaleString('en-US')}
+                  {sum(view, x.points)}
+                  {/* without a stack to start from, the total already is the change */}
+                  {money && rules.startingPoints ? <small class={`delta ${x.points < rules.startingPoints ? 'down' : 'up'}`}>{change(view, x.points - rules.startingPoints)}</small> : null}
                   {rules.riichi ? <small>{x.score > 0 ? `+${x.score.toFixed(1)}` : x.score.toFixed(1)} after uma</small> : null}
                   {rules.placementPoints && <small>{x.score.toLocaleString('en-US', { maximumFractionDigits: 2 })} table {x.score === 1 ? 'point' : 'points'}</small>}
                 </span>
               </div>
             ))}
         </div>
+        {record ? <p class="winnings">{standing(record)} after {record.matches === 1 ? 'your first match' : `${record.matches} matches`} for money against the house.</p> : null}
         <div class="result-foot">
           <button class="btn quiet" onClick={onLeave}>
             Back to the title

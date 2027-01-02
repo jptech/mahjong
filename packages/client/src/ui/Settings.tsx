@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { FELTS } from '../scene/table.ts';
 import { THEMES } from '../scene/tiles.ts';
 import { settings, updateSettings } from '../state/settings.ts';
@@ -7,6 +7,7 @@ import { sound } from '../audio/sfx.ts';
 import { ROOMS } from '../scene/rooms.ts';
 import { AVATAR_IDS, portrait, ROOM_ART } from './art.ts';
 import { persona } from '@mahjong/ai';
+import { setWinnings, standing, winnings } from '../state/winnings.ts';
 import { saveLevel } from '../scene/quality.ts';
 
 const SPEEDS: [number, string][] = [
@@ -20,6 +21,7 @@ const TILE_NAMES: Record<string, string> = { jade: 'Jade', indigo: 'Indigo', amb
 
 export function Settings() {
   const s = settings.value;
+  const [clearing, setClearing] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (settingsOpen.value = false);
     window.addEventListener('keydown', onKey);
@@ -141,6 +143,19 @@ export function Settings() {
                 </span>
               </label>
             </section>
+            {winnings.value ? (
+              <section>
+                <h3>Winnings</h3>
+                <div class="winnings-row">
+                  <p>
+                    {standing(winnings.value)} in play money against the house, over {winnings.value.matches === 1 ? 'one match' : `${winnings.value.matches} matches`}.
+                  </p>
+                  <button class="btn small quiet" onClick={() => (clearing ? (setWinnings(null), setClearing(false)) : setClearing(true))}>
+                    {clearing ? 'Yes, clear it' : 'Clear the record'}
+                  </button>
+                </div>
+              </section>
+            ) : null}
             <small class="font-credit">Kaisei Decol and Alegreya Sans typefaces licensed under the SIL Open Font License.</small>
           </div>
         </div>

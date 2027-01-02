@@ -4,7 +4,7 @@ import type { Variant, WinContext } from '../core/variant.ts';
 import type { PlayerView } from '../core/view.ts';
 import { isBonusId, isJoker, JOKER, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { diagram, FLOWER, PAIRS, targets, type CardLine, type Group, type Target } from './american-card.ts';
-import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, money, stakes, startingPoints } from './match.ts';
 import { rounds, seats, traditionalRules } from './traditional.ts';
 export { AMERICAN_CARD, type CardLine } from './american-card.ts';
 
@@ -230,7 +230,7 @@ export const american: Variant = {
     { id: 'single', name: 'One hand', description: 'A single hand, good for practice.', opts: { hands: 1 } },
     { id: 'standard', name: 'Standard', description: 'Four hands. Everyone deals once.', opts: {} },
     { id: 'long', name: 'Long', description: 'Sixteen hands. Everyone deals four times.', opts: { hands: 16 } },
-    ...handFormats({ high: 5000, knockout: { startingPoints: 1000, stakes: 2 } }).filter((f) => f.id === 'marathon' || f.id === 'high' || f.id === 'knockout'),
+    ...handFormats({ high: 5, knockout: { startingPoints: 1000, stakes: 2 } }).filter((f) => f.id === 'marathon' || f.id === 'high' || f.id === 'knockout'),
   ],
   matchHands: fixedHands,
   optionDefs: [
@@ -238,6 +238,7 @@ export const american: Variant = {
     handsLength(4, [1, 4, 8, 16, 32]),
     startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
     stakes,
+    money,
     bust,
   ],
   card: { waits, progress, exposures },

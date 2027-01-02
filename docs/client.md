@@ -33,6 +33,7 @@ Screens are one signal: `screen` in `state/app.ts` (`'loading' | 'title' | 'setu
 ## The in-game HUD (`ui/game/`)
 
 - `Game.tsx`: owns the `Stage`. Also the top bar, the dora card, the menu, call stamps, the notices (a line of news for each win, kong payment and tile exchange: `GameSession.notify`; they sit beside the table, clear of the hands and the stamps), and the layout of everything below.
+- Amounts: write every score, payment and total with `sum`, `change` or `worth` from `state/money.ts`, never with `toLocaleString`. They read as points or as dollars, whichever the table plays for. `short` is for the plates and the console.
 - `Plates.tsx`: the three or four player plates (portrait, points, seat wind, missing suit, turn timer). Points count to their new value (`ui/CountUp.tsx`, which jumps there under reduced motion).
 - `GardenCard.tsx` shows the American card and, with coaching or hints, a recommended pattern for the current rack. Opening the card keeps the match clock running.
 - `Autos.tsx`: the automatic-play switches, with keys A, N and D. Hidden in lessons and for spectators.
@@ -71,7 +72,7 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
   3. Compare it at all three quality levels. `matte` and `flat` stand in for lighting the lower levels leave out, and are matched by eye and by average colour.
   4. Keep shade off the discards (`castTexture` clears the middle): a shaded discard means it was thrown straight back. Check that a light does not glare off the near wall at phone size.
 - **`dice.ts`:** the deal's two dice (`view.wall.dice`), thrown at the start of a hand and left by the dealer's corner.
-- **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win, sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
+- **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win (banknotes at a table that plays for money), sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
 - **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
 - **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it steps down (`full` → `balanced` → `saver`) and the device remembers the level for a day (`KEYS.quality`), so the next table opens there. Battery saver in the settings starts in `saver`; changing it forgets the remembered level and builds a new `Stage`, because a canvas keeps the antialiasing it was made with.
   - On a weak graphics chip nearly all of a frame is pixel shading, so the levels differ there first. `balanced` swaps the lacquer, brass and clear coat for matte materials (`setFinish` in `table.ts` and `tiles.ts`) and halves the triangles. `saver` also drops shadows, tile reflections and antialiasing. The matte colours are matched to the average of the glossy ones, so adjust both together.

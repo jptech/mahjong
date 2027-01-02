@@ -7,6 +7,7 @@
 import { anyTileWins, countIds, drawOutlook, formsOf, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId, type TurnOptions } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 import { stakesOf } from './match.ts';
+import { worth } from './money.ts';
 
 export interface WaitHint {
   kind: number;
@@ -122,7 +123,7 @@ export function finalDiscardNote(view: PlayerView, tile: TileId): string | null 
   const draw = drawOutlook(view, tile);
   if (draw?.nagashi) return 'At an exhaustive draw, this discard earns Nagashi Mangan.';
   if (draw?.flowerPig) return 'You still hold your missing suit and face the flower pig penalty at a draw.';
-  if (draw?.readyValue) return `At a draw, your ready hand is worth ${(draw.readyValue * stakesOf(view)).toLocaleString('en-US')} points per payer.`;
+  if (draw?.readyValue) return `At a draw, your ready hand is worth ${worth(view, draw.readyValue * stakesOf(view))} per payer.`;
   if (draw) return draw.ready ? 'Your hand counts as ready at a draw.' : 'Your hand won’t count as ready at a draw.';
   if (kindOf(tile) === JOKER) return 'Nobody can claim a joker. This ends the hand in a draw.';
   if (getVariant(view.variant).coreRules(view.config.opts).noDiscardWins) return 'The wall is empty. Nobody can win on a discard, so the hand ends in a draw.';

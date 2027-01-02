@@ -6,6 +6,7 @@ import { portrait } from '../art.ts';
 import { CountUp } from '../CountUp.tsx';
 import { SUIT_NAMES } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
+import { change, LONG, sum, TIGHT, unitOf, worth, writer } from '../../state/money.ts';
 import { relSeat } from '../../scene/layout.ts';
 import { HandStatus } from './HandStatus.tsx';
 import { Tile } from '../Tile.tsx';
@@ -41,6 +42,11 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
   const me = view.seat ?? 0;
   const deadline = s.deadline.value;
   const result = view.phase === 'handEnd' || view.phase === 'gameEnd' ? view.lastResult : null;
+  const unit = unitOf(view);
+  // a big screen has the room to show a fortune in full
+  const roomy = innerWidth >= 1200 && innerHeight >= 640;
+  const cut = roomy ? Infinity : LONG;
+  const write = writer(view, cut);
   return (
     <>
       {view.players.map((p) => {
@@ -53,7 +59,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
         const name = isYou ? (d?.name && d.name !== 'You' ? d.name : 'You') : (d?.name ?? `Seat ${p.seat + 1}`);
         const prefix = d?.kind === 'bot' ? name.indexOf(' ') + 1 : 0;
         return (
-          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={`${name}, ${['East', 'South', 'West', 'North'][p.wind]} seat, ${p.points} points`}>
+          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={`${name}, ${['East', 'South', 'West', 'North'][p.wind]} seat, ${worth(view, p.points)}`}>
             <div class="face">
               <img src={portrait(d?.avatar)} alt="" />
               <span class={`wind${p.seat === view.dealer ? ' dealer' : ''}`} title={p.seat === view.dealer ? 'Dealer' : undefined}>
@@ -72,9 +78,9 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                   </span>
                 ) : null}
               </div>
-              <div class="score num" style={{ '--chars': p.points.toLocaleString('en-US').length }}>
-                <CountUp value={p.points} />
-                {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta.toLocaleString('en-US')}` : delta.toLocaleString('en-US')}</span> : null}
+              <div class="score num" style={{ '--chars': sum(view, p.points, cut).length }}>
+                <CountUp value={p.points * unit} format={write} />
+                {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{change(view, delta, roomy ? LONG : TIGHT)}</span> : null}
               </div>
             </div>
             {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}

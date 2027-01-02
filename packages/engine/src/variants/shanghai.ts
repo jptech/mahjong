@@ -16,7 +16,7 @@ import type { CoreRules, OptionDef, OptionValue, ScoreItem, Transfer, WinEvaluat
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { isDragon, isFlowerKind, isHonor, isSeasonKind, isWind, kindOf } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
-import { bust, matchRules, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
+import { bust, matchRules, money, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
 import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface ShanghaiOpts {
@@ -170,6 +170,7 @@ const optionDefs: OptionDef[] = [
   windLength,
   startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
   stakes,
+  money,
   bust,
   { key: 'base', label: 'Base flowers (底花)', type: 'select', default: 2, choices: [1, 2, 5].map((v) => ({ value: v, label: `${v}` })) },
   { key: 'fence', label: 'Fence / limit (勒子)', type: 'select', default: 100, choices: [50, 100, 200].map((v) => ({ value: v, label: `${v} points` })) },
@@ -203,7 +204,7 @@ export const shanghai: Variant = {
     { id: 'strict', name: 'Strict', description: 'No Seven Pairs or Thirteen Orphans. A robbed kong costs three shares.', opts: { requirement: 'strict', robKongPaysAll: true } },
     { id: 'open', name: 'Open hands', description: 'Any complete hand may win.', opts: { requirement: 'any' } },
   ],
-  formats: windFormats({ high: 5000, knockout: { startingPoints: 1000, stakes: 5 } }),
+  formats: windFormats({ high: 5, knockout: { startingPoints: 1000, stakes: 5 } }),
   matchHands: (opts) => roundHands(opts),
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as ShanghaiOpts;

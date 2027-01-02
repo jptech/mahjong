@@ -50,7 +50,7 @@ packages/engine    rules only, no I/O
   core/last-copy.ts  public evidence for Last Tile
   core/deal.ts       shared deal order for the engine, prepared walls and animation
   core/variant.ts    the Variant interface every ruleset implements
-  variants/          one entry per ruleset, index.ts (registry), match.ts (length, stakes, going broke, formats), shared.ts and traditional.ts (helpers)
+  variants/          one entry per ruleset, index.ts (registry), match.ts (length, stakes, money, going broke, formats), shared.ts and traditional.ts (helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
 packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts (the cast and the difficulty levels)
 packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
@@ -58,8 +58,8 @@ packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Drills, Rules, Settings); ui/game/ is the in-game HUD
-  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
-  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
+  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), money.ts (amounts in points or play money), winnings.ts (money won from the house), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
+  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow, and its petals or banknotes), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
   tutorial/          lessons.ts, strategy.ts, runner.ts (TutorialMatch), judge.ts (how good a move is), drills.ts, coach.ts, solve.ts, play.ts, types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
@@ -126,6 +126,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - American `exchange` includes passes, votes and offers. Use `options.charleston` and the supplied count. Card wins and exposures must match a Garden card line.
 - Competition Rules conceal all four tiles of another player’s concealed kong until settlement. The UI must not assume every meld has visible tile ids.
 - Stakes are applied once, in `Game.pay`. Variants, bots and `hand.transfers` work in single stakes; what a `HandResult` says was paid is at the table's stakes. Text that quotes points from a score must multiply by `stakesOf(view)`.
+- Some tables play for money (`CoreRules.pointValue`, dollars a point). It is display only. Write every amount a player sees with `state/money.ts`.
 - `hand.roundWind` is always 0–3. In a match that goes around the winds again, `hand.lap` counts the laps.
 - Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
 - Shanghai, Hangzhou, Wuhan and Kawuxing rules vary from table to table. This game plays one documented house version of each (README, rule book).

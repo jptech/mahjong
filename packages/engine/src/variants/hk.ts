@@ -9,7 +9,7 @@ import type { GameState } from '../core/state.ts';
 import type { CoreRules, Meld, OptionDef, OptionValue, ScoreItem, Seat, Standing, Transfer, WinEvaluation } from '../core/types.ts';
 import type { DrawSettlement, Variant, WinContext, WinSettlement } from '../core/variant.ts';
 import { bonusNumber, isDragon, isFlowerKind, isSeasonKind, isWind, kindOf } from '../tiles.ts';
-import { bust, matchRules, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
+import { bust, matchRules, money, roundHands, stakes, startingPoints, windFormats, windLabel, windLength, windRoundAdvance } from './match.ts';
 import { countAll, isClosedHand, isSetLike, item, nineGates, readings, suitProfile, withGroups, type Reading, type SuitProfile } from './shared.ts';
 
 interface HkOpts {
@@ -201,6 +201,7 @@ const optionDefs: OptionDef[] = [
   windLength,
   startingPoints(2000, [1000, 2000, 5000, 10000, 20000, 50000]),
   stakes,
+  money,
   bust,
   { key: 'minFaan', label: 'Minimum faan to win', type: 'select', default: 3, choices: [0, 1, 2, 3].map((v) => ({ value: v, label: `${v} faan` })) },
   { key: 'maxFaan', label: 'Faan limit', type: 'select', default: 13, choices: [8, 10, 13].map((v) => ({ value: v, label: `${v} faan` })) },
@@ -261,7 +262,7 @@ export const hk: Variant = {
     { id: 'club', name: 'Club', description: 'No flowers, 10-faan limit and liability payments. The deal passes on a draw.', opts: { flowers: 'off', maxFaan: 10, liability: true, dealerRepeatsOnDraw: false } },
     { id: 'casual', name: 'Casual', description: 'No minimum faan, Seven Pairs allowed.', opts: { minFaan: 0, sevenPairs: true } },
   ],
-  formats: windFormats({ high: 10000, knockout: { startingPoints: 1000, stakes: 5 } }),
+  formats: windFormats({ high: 5, knockout: { startingPoints: 1000, stakes: 5 } }),
   matchHands: (opts) => roundHands(opts),
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as HkOpts;

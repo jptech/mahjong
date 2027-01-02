@@ -7,7 +7,7 @@ import type { Meld, ScoreItem, Transfer, WinEvaluation } from '../core/types.ts'
 import type { Variant, WinContext } from '../core/variant.ts';
 import { countIds, isDragon, isFlowerKind, isWind, isYaochu, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { countAll, GREEN_KINDS, isSetLike, item, meldSet, nineGates, readings, suitProfile, withGroups, type Reading, type SetInfo } from './shared.ts';
-import { bust, matchRules, stakes, startingPoints, windFormats, windLength } from './match.ts';
+import { bust, matchRules, money, stakes, startingPoints, windFormats, windLength } from './match.ts';
 import { rounds, seats, singleWait, total, traditionalRules } from './traditional.ts';
 
 interface Holding {
@@ -144,6 +144,7 @@ export const classical: Variant = {
     windLength,
     startingPoints(2000, [1000, 2000, 5000, 10000, 20000, 50000]),
     stakes,
+    money,
     bust,
     { key: 'limit', type: 'select', label: 'Hand limit', default: 1000, choices: [500, 1000].map(value => ({ value, label: String(value) })) },
     { key: 'winPoints', type: 'select', label: 'Points for winning', default: 10, choices: [10, 20].map(value => ({ value, label: String(value) })) },
@@ -154,7 +155,7 @@ export const classical: Variant = {
     { id: 'limit', name: 'Lower limit', description: 'No hand counts for more than 500 points.', opts: { limit: 500 } },
     { id: 'simple', name: 'No flowers', description: '136 tiles. Winning is worth 20 points.', opts: { flowers: false, winPoints: 20 } },
   ],
-  formats: windFormats({ high: 10000, knockout: { startingPoints: 1000, stakes: 2 } }),
+  formats: windFormats({ high: 2, knockout: { startingPoints: 1000, stakes: 2 } }),
   coreRules: o => traditionalRules({
     ...matchRules(o), bonusTiles: !!o.flowers, forms: { sevenPairs: false, thirteenOrphans: true },
     kokushiRobsAnkan: true, scoreAllHands: true, lastReplacementCounts: true,

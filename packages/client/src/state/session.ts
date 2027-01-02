@@ -28,6 +28,7 @@ import { sound } from '../audio/sfx.ts';
 import { settings } from './settings.ts';
 import { autoMove, NO_AUTOS, type Autos } from './auto.ts';
 import { stakesOf } from './match.ts';
+import { change, pointValueOf, sum } from './money.ts';
 import { declaration } from './hints.ts';
 import { CALL_GLYPH, callWord } from './words.ts';
 import { kindNotation, tileInfo, tileWords as wordsFor } from '../tiles/names.ts';
@@ -49,6 +50,8 @@ export interface Stamp {
   tone: 'call' | 'win' | 'riichi' | 'flower';
   /** What a win came to, e.g. "Mangan", and how big that is. */
   detail?: string;
+  /** What it paid, where the table plays for money. */
+  sum?: string;
   grade?: number;
 }
 
@@ -332,11 +335,14 @@ export class GameSession {
         const kong = callWord(variant, 'kan').toLowerCase();
         const payers = e.transfers.filter((t) => t.from !== 'pot');
         const total = payers.reduce((a, t) => a + t.amount, 0);
-        const n = (x: number) => x.toLocaleString('en-US');
+        const n = (x: number) => sum(view, x);
         const mine = payers.find((t) => t.from === me);
         const even = payers.every((t) => t.amount === payers[0]!.amount);
         const each = payers.length > 1 ? (even ? `${n(payers[0]!.amount)} from each player still in` : `${n(total)} in all`) : `${n(total)} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
-        if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
+        if (to === me) {
+          this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
+          if (pointValueOf(view)) sound.play('cash', 250);
+        }
         else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${n(mine.amount)}.`, 'loss');
         else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
         break;
@@ -403,13 +409,16 @@ export class GameSession {
       }
       case 'win': {
         const w = e.win;
+        const money = pointValueOf(view) > 0;
         this.schedule(() => sound.play('slam', 0, { pan: this.pan(w.seat, me) }), 430 / settings.value.speed);
         this.schedule(() => sound.play(w.seat === me ? 'win' : 'lose', 0, { grade: w.evaluation.grade }), 200 / settings.value.speed);
         const word = w.tsumo ? callWord(variant, 'tsumo') : callWord(variant, 'ron');
         const glyph = getVariant(variant).coreRules(view.config.opts).riichi ? (w.tsumo ? '自摸' : '和') : w.tsumo ? '自摸' : '胡';
-        this.stamp(w.seat, glyph, word, 'win', { detail: w.evaluation.title, grade: w.evaluation.grade });
+        const taken = w.transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
+        this.stamp(w.seat, glyph, word, 'win', { detail: w.evaluation.title, grade: w.evaluation.grade, ...(money ? { sum: change(view, taken) } : {}) });
         this.handWins.value = [...this.handWins.value, w];
         const notice = this.winNotice(w, view);
+        if (money && notice[1] === 'gain') this.schedule(() => sound.play('cash', 0, { grade: w.evaluation.grade }), 900 / settings.value.speed);
         this.say(notice[0]);
         this.notify(...notice);
         break;
@@ -432,7 +441,7 @@ export class GameSession {
     return [0, 0.45, 0, -0.45][(seat - (me ?? 0) + 4) % 4]!;
   }
 
-  private stamp(seat: Seat, glyph: string, label: string, tone: Stamp['tone'], win?: Pick<Stamp, 'detail' | 'grade'>): void {
+  private stamp(seat: Seat, glyph: string, label: string, tone: Stamp['tone'], win?: Pick<Stamp, 'detail' | 'sum' | 'grade'>): void {
     const s: Stamp = { id: stampId++, seat, glyph, label, tone, ...win };
     // Replacements and a win can follow a kong before its stamp has faded.
     this.stamps.value = [...this.stamps.value.filter(x => x.seat !== seat), s];
@@ -465,9 +474,9 @@ export class GameSession {
     const got = w.transfers.filter((t) => t.to === me).reduce((a, t) => a + t.amount, 0);
     const net = got - paid;
     const stakes = stakesOf(view);
-    const n = (x: number) => x.toLocaleString('en-US');
+    const n = (x: number) => sum(view, x);
     let text = `${mine ? 'You win' : seatName(this, w.seat) + ' wins'} ${how} (${w.evaluation.title}${stakes > 1 ? `, ×${stakes} stakes` : ''}).`;
-    if (got && paid) text += net ? ` You ${net > 0 ? 'gain' : 'lose'} ${n(Math.abs(net))} overall.` : ' Your points stay the same.';
+    if (got && paid) text += net ? ` You ${net > 0 ? 'gain' : 'lose'} ${n(Math.abs(net))} overall.` : pointValueOf(view) ? ' You break even.' : ' Your points stay the same.';
     else if (net > 0) text += ` You collect ${n(net)}.`;
     else if (net < 0) text += ` You pay ${n(-net)}.`;
     else if (!mine && me !== null) text += ' It costs you nothing.';

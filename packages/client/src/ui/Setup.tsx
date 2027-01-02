@@ -1,6 +1,6 @@
 /** Configure a table for the house or a room with friends. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { defaultsOf, seatCount, VARIANT_LIST, type OptionDef, type Preset, type VariantId } from '@mahjong/engine';
+import { defaultsOf, getVariant, seatCount, VARIANT_LIST, type OptionDef, type Preset, type VariantId } from '@mahjong/engine';
 import { atLevel, LEVELS, PERSONAS, persona, type Level } from '@mahjong/ai';
 import { BACKDROP, portrait } from './art.ts';
 import { go, returnTo, rulesPage, screen, session } from '../state/app.ts';
@@ -9,6 +9,8 @@ import { RULE_ART } from './ruleArt.ts';
 import { formatOf, lengthNote, matchFacts, presetOf, withFormat, withPreset, type Opts } from '../state/match.ts';
 import { settings, updateSettings } from '../state/settings.ts';
 import { LocalMatch, clearSave } from '../net/local.ts';
+import { pointValueOf } from '../state/money.ts';
+import { standing, winnings } from '../state/winnings.ts';
 import { GameSession } from '../state/session.ts';
 
 const SEAT_NAMES = ['Right', 'Across', 'Left'];
@@ -121,7 +123,7 @@ export function RulesetEditor({
       <section class="match-setup">
         <h3>Match</h3>
         <Choices label="Match format" list={v.formats} current={format} disabled={disabled} onPick={(f) => onOpts(withFormat(variant, opts, f))} />
-        <p class="preset-note" aria-live="polite">{format?.description ?? 'Your own length and points.'}</p>
+        <p class="preset-note" aria-live="polite">{format?.description ?? 'Your own length and stakes.'}</p>
         <div class="match-facts" aria-live="polite">
           <p>{matchFacts(variant, opts).join(' · ')}</p>
           {lengthNote(variant, opts) ? <small>{lengthNote(variant, opts)}</small> : null}
@@ -286,7 +288,11 @@ export function Setup() {
           </div>
         </div>
         <div class="sheet-foot">
-          <span class="note">Your game saves as you play. You can leave and continue later.</span>
+          <span class="note">
+            {winnings.value && pointValueOf({ variant, config: { opts: { ...defaultsOf(getVariant(variant)), ...opts } } })
+              ? `${standing(winnings.value)} against the house so far.`
+              : 'Your game saves as you play. You can leave and continue later.'}
+          </span>
           <button class="btn primary" onClick={start}>
             Start game
           </button>

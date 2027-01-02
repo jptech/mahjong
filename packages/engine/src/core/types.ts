@@ -342,6 +342,8 @@ export interface CoreRules {
   startingPoints: number;
   /** Multiplies every payment between players (absent: 1). Scorers never see it. */
   stakes?: number;
+  /** Dollars of play money one point stands for, at a table that shows money. The engine itself counts only points. */
+  pointValue?: number;
   /** The match ends after a hand that leaves anyone below zero. */
   bust?: boolean;
 }

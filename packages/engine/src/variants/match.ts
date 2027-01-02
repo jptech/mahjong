@@ -38,7 +38,7 @@ export const startingPoints = (by: number, choices: number[]): OptionDef => ({
 export const stakes: OptionDef = {
   key: 'stakes', group: 'match', type: 'select', label: 'Stakes', default: 1,
   description: 'Multiplies every payment. Hands score the same as ever.',
-  choices: [1, 2, 5, 10].map((value) => ({ value, label: value === 1 ? '×1 (normal)' : `×${value}` })),
+  choices: [1, 2, 5, 10, 20, 50, 100].map((value) => ({ value, label: value === 1 ? '×1 (normal)' : `×${value}` })),
 };
 
 export const bust: OptionDef = {
@@ -46,9 +46,39 @@ export const bust: OptionDef = {
   description: 'Play stops after a hand that leaves anyone below zero. Exactly zero plays on.',
 };
 
+/** Roughly what everyone sits down with, in dollars of play money. Every ruleset has this option. */
+export const money: OptionDef = {
+  key: 'money', group: 'match', type: 'select', label: 'Play for', default: 0,
+  description: 'Shows every score in play money. It has no real value and can’t be bought or cashed in.',
+  choices: [
+    { value: 0, label: 'Points' },
+    { value: 100_000, label: 'Money, about $100,000 each' },
+    { value: 1_000_000, label: 'Money, about $1 million each' },
+    { value: 100_000_000, label: 'Money, about $100 million each' },
+    { value: 1_000_000_000, label: 'Money, about $1 billion each' },
+  ],
+};
+
+/** Stands in for the stack at a table that has none (Competition Rules): points that often change hands in a match. */
+const NOMINAL_STACK = 200;
+
+/**
+ * What a point is worth when everyone should start with about `opts.money`. It is kept to a round
+ * number, since people multiply by it in their heads, so the stack can land a little off the target.
+ */
+export function pointValue(opts: Opts, stack: number): Pick<CoreRules, 'pointValue'> {
+  const target = Number(opts.money ?? 0) / (stack || NOMINAL_STACK);
+  if (!target) return {};
+  const unit = 10 ** Math.floor(Math.log10(target));
+  const off = (n: number) => Math.abs(Math.log(n / target));
+  const round = [1, 1.5, 2, 2.5, 3, 4, 5, 10].map((m) => m * unit).filter((n) => n >= 1 && Number.isInteger(n));
+  return { pointValue: round.reduce((best, n) => (off(n) < off(best) ? n : best), Math.max(1, 10 * unit)) };
+}
+
 /** The part of `CoreRules` the options above decide. */
-export const matchRules = (opts: Opts): Pick<CoreRules, 'startingPoints' | 'stakes' | 'bust'> => ({
+export const matchRules = (opts: Opts): Pick<CoreRules, 'startingPoints' | 'stakes' | 'bust' | 'pointValue'> => ({
   startingPoints: Number(opts.startingPoints), stakes: Number(opts.stakes ?? 1), bust: !!opts.bust,
+  ...pointValue(opts, Number(opts.startingPoints)),
 });
 
 /** At least one deal each per round, and exactly one where the deal always passes. */
@@ -56,7 +86,10 @@ export const roundHands = (opts: Opts, seats = 4, exact = false): MatchHands => 
 export const fixedHands = (opts: Opts): MatchHands => ({ hands: Number(opts.hands), exact: true });
 
 interface Tuning {
-  /** The bigger stack that goes with ×10 stakes. */
+  /**
+   * Stakes for the High stakes match, on an ordinary stack. Tuned in bot matches so that about half
+   * of a stack changes hands and somebody is broke before the end in a quarter to two thirds of them.
+   */
   high: number;
   /**
    * A stack and stakes that leave somebody broke before the cap in about nine bot matches out of ten.
@@ -65,12 +98,15 @@ interface Tuning {
   knockout: Opts;
 }
 
+export const HIGH = 'A million dollars each in play money, and payments big enough to break somebody.';
+const highStakes = (by: number): Opts => ({ money: 1_000_000, bust: true, ...(by > 1 ? { stakes: by } : {}) });
+
 export const windFormats = ({ high, knockout }: Tuning): Format[] => [
   { id: 'quick', name: 'Quick', description: 'One wind round, with a turn as dealer for everyone.', opts: { length: 'east' } },
   { id: 'half', name: 'Half', description: 'Two wind rounds, East and South.', opts: { length: 'south' } },
   { id: 'standard', name: 'Standard', description: 'The full game: East, South, West and North.', opts: {} },
   { id: 'marathon', name: 'Marathon', description: 'Two full games in one. All four winds, twice.', opts: { length: 'double' } },
-  { id: 'high', name: 'High stakes', description: 'The full game with a bigger stack, and ten times as much changing hands.', opts: { stakes: 10, startingPoints: high } },
+  { id: 'high', name: 'High stakes', description: HIGH, opts: highStakes(high) },
   { id: 'knockout', name: 'Knockout', description: 'Play until somebody goes broke, or for eight wind rounds at most.', opts: { length: 'double', bust: true, ...knockout } },
 ];
 
@@ -79,7 +115,7 @@ export const handFormats = ({ high, knockout }: Tuning): Format[] => [
   { id: 'standard', name: 'Standard', description: 'Eight hands, the usual match here.', opts: {} },
   { id: 'long', name: 'Long', description: 'Sixteen hands, twice the usual match.', opts: { hands: 16 } },
   { id: 'marathon', name: 'Marathon', description: 'Thirty-two hands. Plenty of time to come back.', opts: { hands: 32 } },
-  { id: 'high', name: 'High stakes', description: 'The usual match with a bigger stack, and ten times as much changing hands.', opts: { stakes: 10, startingPoints: high } },
+  { id: 'high', name: 'High stakes', description: HIGH, opts: highStakes(high) },
   { id: 'knockout', name: 'Knockout', description: 'Play until somebody goes broke, or for 32 hands at most.', opts: { hands: 32, bust: true, ...knockout } },
 ];
 

@@ -5,6 +5,7 @@
  * the table and the rule book agree.
  */
 import { defaultsOf, getVariant, type Format, type OptionValue, type Preset, type Seat, type Variant, type VariantId } from '@mahjong/engine';
+import { dollars, pointValueOf, sum } from './money.ts';
 
 export type Opts = Record<string, OptionValue>;
 
@@ -55,12 +56,15 @@ export function matchFacts(id: VariantId, opts: Opts): string[] {
   const v = getVariant(id);
   const full = fullOpts(v, opts);
   const rules = v.coreRules(full);
+  const table = { variant: id, config: { opts: full } };
+  const value = pointValueOf(table);
   const { hands, exact } = v.matchHands(full);
   const count = hands === 1 ? 'one hand' : `${hands} hands`;
   const length = exact ? count[0]!.toUpperCase() + count.slice(1) : `At least ${count}`;
   return [
     length + (rules.bust ? ', unless somebody goes broke first' : ''),
-    ...(rules.startingPoints ? [`${rules.startingPoints.toLocaleString('en-US')} points each`] : []),
+    ...(rules.startingPoints ? [`${sum(table, rules.startingPoints)}${value ? '' : ' points'} each`] : []),
+    ...(value ? [`${dollars(value)} a point`] : []),
     ...((rules.stakes ?? 1) > 1 ? [`payments ×${rules.stakes}`] : []),
   ];
 }

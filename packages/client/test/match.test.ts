@@ -38,7 +38,8 @@ test('Tournament takes its match away again only if it was left alone', () => {
 test('a match is described by what it really comes to', () => {
   const facts = (id: VariantId, f: string) => matchFacts(id, format(id, f).opts);
   expect(facts('hk', 'standard')).toEqual(['At least 16 hands', '2,000 points each']);
-  expect(facts('hk', 'high')).toEqual(['At least 16 hands', '10,000 points each', 'payments ×10']);
+  expect(facts('hk', 'high')).toEqual(['At least 16 hands, unless somebody goes broke first', '$1,000,000 each', '$500 a point', 'payments ×5']);
+  expect(facts('mcr', 'high')).toEqual(['16 hands', '$5,000 a point']);
   expect(facts('sichuan', 'knockout')).toEqual(['32 hands, unless somebody goes broke first', '500 points each', 'payments ×2']);
   expect(facts('american', 'single')).toEqual(['One hand', '1,000 points each']);
   expect(facts('sanma', 'quick')).toEqual(['At least 3 hands, unless somebody goes broke first', '35,000 points each']);
@@ -96,6 +97,11 @@ for (const v of VARIANT_LIST.filter((x) => x.optionDefs.some((d) => d.key === 's
       // the same explanation in ordinary values, then what the stakes make of it
       expect(lines.slice(0, -1)).toEqual(plain);
       expect(lines.at(-1)).toBe(`The stakes here multiply every payment by 10, so the ${(gained / 10).toLocaleString('en-US')} points due to the winner become ${gained.toLocaleString('en-US')}.`);
+      // and at a money table, what that is in dollars
+      const opts = { ...view.config.opts, money: 1_000_000 }, each = v.coreRules(opts).pointValue!;
+      const paid = explainWin({ ...view, config: { ...view.config, opts } }, w);
+      expect(paid.slice(0, -1)).toEqual(lines);
+      expect(paid.at(-1)).toContain(`the winner collects $${(gained * each).toLocaleString('en-US')}.`);
     }
     expect(wins).toBeGreaterThan(0);
   });

@@ -89,7 +89,7 @@ The winning hand needs eight fan before flowers. Everyone pays eight base points
 
 - **Identity:** `id`, `name`, `native` (e.g. 立直麻雀), `tagline`, `description`, `pointsLabel`.
 - **Options:** `optionDefs` (bool or select, each with a default), `presets` (named rules) and `formats` (named matches: how long and for how much). Options with `group: 'match'` belong to the match, the rest to the rules. `matchHands(opts)` says how many hands that makes, exactly or at least. See [Match formats](#match-formats-variantsmatchts).
-- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, `reveal` (laying a ready hand open), dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, `wild`, `soloKongs`, starting points, `stakes`, `bust`.
+- **`coreRules(opts)`:** the flags the shared loop understands (`CoreRules` in `core/types.ts`): honors, bonus tiles, red fives, dead wall, hand forms, which calls exist, `multiWin`, furiten style, riichi, `reveal` (laying a ready hand open), dora kinds, abortive draws, `bloodyBattle`, `missingSuit`, `exchangeThree`, `wild`, `soloKongs`, starting points, `stakes`, `bust`, `pointValue`.
 - **`evaluate(state, ctx)`:** score a complete hand. `ctx` is a `WinContext`: concealed tiles including the winning tile, melds, flowers, winds, and every situational flag (riichi, ippatsu, rinshan, chankan, haitei, …). Returns `null` if the tiles are not a complete hand, otherwise a `WinEvaluation`:
   - `valid` (+ `invalidReason`), for example no yaku, under the minimum faan, or holding the missing suit
   - `items: ScoreItem[]` with `key`, English `name`, `native`, `value` and `unit`
@@ -105,12 +105,14 @@ The match options, their labels and most of the formats are built in one file, s
 
 - **Length.** `length` counts wind rounds (1, 2, 4 or 8) and `hands` counts hands. In a second lap of the winds `hand.roundWind` stays 0–3, because scorers read it, and `hand.lap` counts the laps. `handCap` ends a match whose dealer never stops repeating. It allows 24 hands a round and never fewer than 96.
 - **Stakes.** `Game.pay` multiplies payments for wins, kongs and draws as it moves the points, and nothing else does. Scorers, bots and `hand.transfers` work in single stakes, so a multiplier cannot change a bot's plans, and kong income that is refunded or passed on is not multiplied twice. `WinRecord.transfers`, `kongPayments` and `payment` events carry what was really paid. `basePoints` and `value` do not, so text that quotes points from a score must multiply by `stakesOf(view)` or say that it is before stakes. Payments to and from the pot are never multiplied.
+- **Money.** `money`, in every ruleset, is roughly what everyone sits down with in dollars. `pointValue` turns it into `CoreRules.pointValue`, a round number of dollars for each point. Only the display uses it: the engine, the bots, saves and the wire count points as ever. Competition Rules have no stack, so theirs is worked out from a nominal 200 points.
+- **High stakes** is an ordinary stack worth about a million dollars, with stakes (`Tuning.high`) chosen from bot matches: about half a stack changes hands, and somebody goes broke in a fifth to two thirds of them. Riichi, Sanma and Competition Rules have no stakes and swing that much on their own. If you change payments or the bots, measure this again.
 - **Going broke.** With `bust`, a match ends after a hand that leaves anyone below zero. It is checked once the whole hand is settled, so a seat can dip below zero during a hand and recover. Exactly zero plays on. Riichi and Sanma keep their old key for it, `tobi`, on by default.
 - **Riichi and Sanma.** No stakes: riichi sticks and honba are fixed amounts, and placement bonuses are counted in thousands. A starting stack above 40,000 is its own target, without oka. Matches never go past North, so those of four rounds or more have no extra round.
-- **Competition Rules.** Length only. Scores start at zero, so there is no stack to lose.
+- **Competition Rules.** Length and money only. Scores start at zero, so there is no stack to lose.
 - **Knockout stacks** are tuned so that 80% or more of bot matches end with somebody broke before the cap. If you change payments or the bots, measure this again.
 
-The client's side is `state/match.ts`. It finds the preset and format that a table's options amount to and words the length and the stakes for setup, the lobby, the table menu and the rule book.
+The client's side is `state/match.ts`. It finds the preset and format that a table's options amount to and words the length and the stakes for setup, the lobby, the table menu and the rule book. `state/money.ts` writes every amount a player sees, in points or dollars, and `state/winnings.ts` keeps the record of solo matches played for money.
 
 ## Recipes
 

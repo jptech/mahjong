@@ -637,7 +637,7 @@ const RIICHI: VariantGuide = {
     'The match ends after a hand that leaves a player below zero (bust), on by default. Exactly zero does not end it.',
     'Agari-yame and sudden-death extension are on by default. The target is 30,000.',
     'Starting points 25,000 and return points 30,000 by default; oka goes to first place. A starting stack of 50,000 or more is its own target.',
-    'There is no stakes option: riichi deposits, honba and uma are fixed amounts. Choose a bigger stack instead.',
+    'There is no stakes option: riichi deposits, honba and uma are fixed amounts. Choose a bigger stack instead, or play for money.',
     'Variations elsewhere: some rule sets pay the honba only to the first of two winners, count Blessing of Man as a fixed mangan, or end the game at zero points.',
   ],
 };
@@ -1253,6 +1253,7 @@ function matchSection(id: VariantId): RuleSection {
       `Length: ${choices('length', 'hands')}${exact ? '' : ' A dealer who keeps the deal plays another hand, so the number of hands is a minimum.'}`,
       ...(def('startingPoints') ? [`Starting points: ${choices('startingPoints')}`] : []),
       ...(def('stakes') ? [`Stakes: ${choices('stakes')} Every payment between players is multiplied, for wins, kongs and draws alike. The values in this rule book are for ordinary stakes.`] : []),
+      `Play for: ${choices('money')} Money is another way to read the same scores. Every point stands for a fixed sum, kept to a round number, so a stack can come out a little above or below the one named. Against the house, what you win and lose adds up from match to match on this device, and being down never closes a table to you. It is play money. It has no real value and can’t be bought or cashed in.`,
       ...(broke ? [`Going broke: if the option is on, the match ends after a hand that leaves anyone below zero. Exactly zero plays on, and so does a player who is below zero in the middle of a hand but recovers by the end. Payments are always made in full. It is ${broke.default ? 'on' : 'off'} by default.`] : []),
     ],
     table: {

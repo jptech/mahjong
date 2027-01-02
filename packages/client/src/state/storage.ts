@@ -14,6 +14,8 @@ export const KEYS = {
   lessons: 'mahjong:lessons:v1',
   /** Best streaks and the last step chosen in each practice drill. */
   drills: 'mahjong:drills:v1',
+  /** Play money won and lost against the house, over all matches. */
+  winnings: 'mahjong:winnings:v1',
   /** The drawing quality this device settled on, and when. */
   quality: 'mahjong:quality:v1',
 } as const;

@@ -9,7 +9,7 @@ import type { GameState } from '../core/state.ts';
 import type { OptionValue, ScoreItem, Seat, Standing, Transfer, WinRecord } from '../core/types.ts';
 import type { Variant, WinContext } from '../core/variant.ts';
 import { countIds, kindOf } from '../tiles.ts';
-import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, money, stakes, startingPoints } from './match.ts';
 import { countAll, isSetLike, item, suitProfile, type Reading } from './shared.ts';
 import { bestReading, traditionalRules } from './traditional.ts';
 
@@ -81,6 +81,7 @@ export const kawuxing: Variant = {
     handsLength(8, [4, 8, 16, 32]),
     startingPoints(100, [75, 100, 200, 500, 1000]),
     stakes,
+    money,
     bust,
     {
       key: 'cap', label: 'Limit for each payment', type: 'select', default: 8,
@@ -103,7 +104,7 @@ export const kawuxing: Variant = {
     { id: 'minimum', name: 'Two to win', description: 'To win on a discard the hand must be worth at least ×2. Revealing it is enough.', opts: { discardMinimum: true } },
     { id: 'big', name: 'Higher limit', description: 'Payments run up to ×16 before the limit stops them.', opts: { cap: 16 } },
   ],
-  formats: handFormats({ high: 1000, knockout: { startingPoints: 75, stakes: 5 } }),
+  formats: handFormats({ high: 10, knockout: { startingPoints: 75, stakes: 5 } }),
   matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
     ...matchRules(o), playerCount: 3, excludedKinds: NOT_IN_PLAY, deadWall: 0, chi: false,

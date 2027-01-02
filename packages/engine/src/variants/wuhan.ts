@@ -9,7 +9,7 @@ import type { Variant, WinContext } from '../core/variant.ts';
 import { handForms } from '../core/wild.ts';
 import { CHUN, countIds, kindOf, type Kind, type TileId } from '../tiles.ts';
 import { isSetLike, item, looseReadings, suitProfile, type LooseReading, type Reading } from './shared.ts';
-import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, money, stakes, startingPoints } from './match.ts';
 import { bestReading, rounds, seats, total, traditionalRules } from './traditional.ts';
 
 /** 2, 5 and 8 of each suit: the pair of an ordinary hand, and a big win on their own. */
@@ -77,6 +77,7 @@ export const wuhan: Variant = {
     handsLength(8, [4, 8, 16, 32]),
     startingPoints(2000, [1000, 2000, 5000, 10000, 20000]),
     stakes,
+    money,
     bust,
     {
       key: 'cap', label: 'Most one player pays', type: 'select', default: 300,
@@ -88,7 +89,7 @@ export const wuhan: Variant = {
     { id: 'standard', name: 'Standard', description: 'Nobody pays more than 300, or 400 if all three reach the limit.', opts: {} },
     { id: 'gentle', name: 'Lower limit', description: 'The same hands, with payments held to 100.', opts: { cap: 100 } },
   ],
-  formats: handFormats({ high: 20000, knockout: {} }),
+  formats: handFormats({ high: 1, knockout: {} }),
   matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
     ...matchRules(o), deadWall: 10, wild: 'flipped', soloKongs: true, mustOpen: true, furiten: 'temporary',

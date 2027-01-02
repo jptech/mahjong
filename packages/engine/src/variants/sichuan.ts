@@ -13,7 +13,7 @@ import type { DrawHand, DrawSettlement, DrawStatus, Variant, WinContext, WinSett
 import { waitsOf } from '../hand/waits.ts';
 import { countIds, isTerminal, kindOf, suitOf, type TileId } from '../tiles.ts';
 import { simpleStandings } from './hk.ts';
-import { bust, fixedHands, handFormats, handsLength, matchRules, stakes, startingPoints } from './match.ts';
+import { bust, fixedHands, handFormats, handsLength, matchRules, money, stakes, startingPoints } from './match.ts';
 import { countAll, isSetLike, item, readings, setHasTerminal, suitProfile, withGroups, type Reading } from './shared.ts';
 
 interface SichuanOpts {
@@ -256,6 +256,7 @@ const optionDefs: OptionDef[] = [
   handsLength(8, [4, 8, 16, 32]),
   startingPoints(1000, [500, 1000, 2000, 5000, 10000, 50000]),
   stakes,
+  money,
   bust,
   { key: 'cap', label: 'Fan cap', type: 'select', default: 4, choices: [3, 4, 5, 6].map((v) => ({ value: v, label: `${v} fan (×${2 ** v})` })) },
   {
@@ -293,7 +294,7 @@ export const sichuan: Variant = {
     { id: 'classic', name: 'No exchange', description: 'Missing suit only, no tile passing.', opts: { exchangeThree: false } },
     { id: 'simple', name: 'Three fan', description: 'No exchange or extra hand patterns. Each win is capped at 3 fan.', opts: { cap: 3, exchangeThree: false, extraPatterns: false } },
   ],
-  formats: handFormats({ high: 5000, knockout: { startingPoints: 500, stakes: 2 } }),
+  formats: handFormats({ high: 5, knockout: { startingPoints: 500, stakes: 2 } }),
   matchHands: fixedHands,
   coreRules(opts: Record<string, OptionValue>): CoreRules {
     const op = opts as unknown as SichuanOpts;

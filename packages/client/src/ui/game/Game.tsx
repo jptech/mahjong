@@ -8,6 +8,7 @@ import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
 import { NearbyHost } from '../../net/nearby.ts';
 import { formatOf, matchFacts } from '../../state/match.ts';
+import { sum, worth } from '../../state/money.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
 import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
@@ -47,6 +48,7 @@ function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
             <div class="label">
               {st.label}
               {st.detail ? <b>{st.detail}</b> : null}
+              {st.sum ? <b class="sum num">{st.sum}</b> : null}
             </div>
           </div>
         );
@@ -84,8 +86,8 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
         <span class="num">
           {view.wall.remaining} tiles left
           {stakes > 1 ? <span title={`Every payment is multiplied by ${stakes}`}>{` · ×${stakes} stakes`}</span> : null}
-          {riichi && view.honba > 0 ? <span title={`Each honba adds ${(view.players.length - 1) * 100} points to the next win`}>{` · ${view.honba} honba`}</span> : null}
-          {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${view.pot.toLocaleString('en-US')} in riichi sticks`}</span> : null}
+          {riichi && view.honba > 0 ? <span title={`Each honba adds ${worth(view, (view.players.length - 1) * 100)} to the next win`}>{` · ${view.honba} honba`}</span> : null}
+          {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${sum(view, view.pot)} in riichi sticks`}</span> : null}
         </span>
       </div>
     </div>

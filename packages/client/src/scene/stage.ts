@@ -25,6 +25,7 @@ import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Reg
 import { roomEnvironment } from './room.ts';
 import { roomById } from './rooms.ts';
 import { FrameBudget, frameDue, openingLevel, QUALITY, renderRatio, savedLevel, saveLevel } from './quality.ts';
+import { LONG, pointValueOf, sum } from '../state/money.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
 
@@ -293,6 +294,7 @@ export class Stage {
       grade: w.evaluation.grade,
       // blossom for your own wins, and for anyone's great hand; never at the cost of a slow machine
       petals: this.budget.level !== 'saver' && (w.seat === view.seat || w.evaluation.grade >= 2),
+      money: pointValueOf(view) > 0,
       at: now + (cue + WIN_FLIGHT) / speed,
     });
     // while others play on the table must stay in view
@@ -591,7 +593,7 @@ export class Stage {
       return {
         wind: WIND_KANJI[p.wind] ?? '',
         dealer: abs === v.dealer,
-        points: p.points.toLocaleString('en-US'),
+        points: sum(v, p.points, LONG),
         active: v.turn === abs && (v.phase === 'turn' || v.phase === 'claim'),
       };
     });

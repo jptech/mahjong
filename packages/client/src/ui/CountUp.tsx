@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { settings } from '../state/settings.ts';
 
-export function CountUp({ value, from, ms = 700, prefix = '' }: {
+export function CountUp({ value, from, ms = 700, prefix = '', format = (n) => n.toLocaleString('en-US') }: {
   value: number;
   /** Where to start the first time it is shown (default: at `value`, still). */
   from?: number;
   ms?: number;
   prefix?: string;
+  format?: (n: number) => string;
 }) {
   const still = settings.value.reducedMotion;
   const [shown, setShown] = useState(from !== undefined && !still ? from : value);
@@ -29,7 +30,7 @@ export function CountUp({ value, from, ms = 700, prefix = '' }: {
     });
     return () => cancelAnimationFrame(raf);
   }, [value, still, ms]);
-  const text = (n: number) => prefix + n.toLocaleString('en-US');
+  const text = (n: number) => prefix + format(n);
   // a screen reader hears the result, not the run
   return shown === value ? <>{text(value)}</> : (
     <>

@@ -3,6 +3,7 @@ import type { PlayerView, ScoreItem, Transfer, VariantId, WinRecord } from '@mah
 import { GUIDES } from './content.ts';
 import { callWord } from '../state/words.ts';
 import { stakesOf } from '../state/match.ts';
+import { dollars, pointValueOf, sum } from '../state/money.ts';
 
 export const points = (n: number) => n.toLocaleString('en-US');
 
@@ -33,16 +34,17 @@ type TableView = Pick<PlayerView, 'variant' | 'config' | 'dealer'>;
 
 /**
  * Describe the settled hand. The explanation works in the ruleset's ordinary values, the ones in the
- * rule book, and the last line turns them into what was really paid at this table's stakes.
+ * rule book, and the last lines turn them into what was really paid at this table.
  */
 export function explainWin(view: TableView, w: WinRecord): string[] {
   const stakes = stakesOf(view);
-  if (stakes === 1) return explainValue(view, w);
-  const transfers = w.transfers.map((t) => ({ ...t, amount: t.amount / stakes }));
-  const due = transfers.filter((t) => t.to === w.seat).reduce((sum, t) => sum + t.amount, 0);
+  const transfers = stakes === 1 ? w.transfers : w.transfers.map((t) => ({ ...t, amount: t.amount / stakes }));
+  const due = transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
+  const each = pointValueOf(view);
   return [
     ...explainValue(view, { ...w, transfers }),
-    `The stakes here multiply every payment by ${stakes}, so the ${points(due)} points due to the winner become ${points(due * stakes)}.`,
+    ...(stakes === 1 ? [] : [`The stakes here multiply every payment by ${stakes}, so the ${points(due)} points due to the winner become ${points(due * stakes)}.`]),
+    ...(each ? [`A point is worth ${dollars(each)} at this table, so the winner collects ${sum(view, due * stakes)}.`] : []),
   ];
 }
 
