@@ -291,6 +291,8 @@ export interface CoreRules {
   wild?: Kind | 'flipped';
   /** After someone throws a wild tile, the others may not call until that player has thrown again. */
   wildStopsCalls?: boolean;
+  /** A hand without an exposed chow, pung or kong can't win. The scorer says so; this lets a search stop early. */
+  mustOpen?: boolean;
   /** Red Dragons and wild tiles leave the hand one at a time as kongs, and are not discarded. */
   soloKongs?: boolean;
   chi: boolean;

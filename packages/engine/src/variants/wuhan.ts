@@ -91,7 +91,7 @@ export const wuhan: Variant = {
   formats: handFormats({ high: 20000, knockout: {} }),
   matchHands: fixedHands,
   coreRules: (o) => traditionalRules({
-    ...matchRules(o), deadWall: 10, wild: 'flipped', soloKongs: true, furiten: 'temporary',
+    ...matchRules(o), deadWall: 10, wild: 'flipped', soloKongs: true, mustOpen: true, furiten: 'temporary',
     forms: { sevenPairs: false, thirteenOrphans: false, loose: [EYES, HONORS] },
   }),
   evaluate(g, ctx) {

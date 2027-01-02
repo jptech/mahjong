@@ -213,6 +213,7 @@ export function readyDrawCount(
   if (me.riichi) return 0;
   const rules = stateFor(view.config).rules;
   const { melds } = o;
+  if (rules.mustOpen && melds.every((m) => m.type === 'ankan')) return 0;
   const counts = countIds(concealed);
   const card = variantFor(view.variant).card;
   const forms = formsOf(view, melds);
