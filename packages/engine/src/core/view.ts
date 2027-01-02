@@ -125,6 +125,12 @@ function openHand(game: Game, seat: Seat): PublicPlayer['reveal'] {
   return { discardIndex: p.reveal!.discardIndex, tiles, waits: game.waitsFor(seat, tiles) };
 }
 
+/** A hand as its player sees it. Wild tiles belong to no suit: they stand at the left end. */
+export function arrangeHand(tiles: TileId[], wild?: Kind): TileId[] {
+  const hand = sortTiles(tiles);
+  return wild === undefined ? hand : [...hand.filter((t) => kindOf(t) === wild), ...hand.filter((t) => kindOf(t) !== wild)];
+}
+
 export function projectView(game: Game, seat: Seat | null): PlayerView {
   const s = game.state;
   const h = s.hand;
@@ -153,9 +159,7 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
       (ph.t === 'handEnd' && ph.acks[i] === true),
   }));
   const me = seat === null ? null : h.players[seat]!;
-  let hand = me ? sortTiles(me.hand.filter((t) => t !== me.drawn)) : [];
-  // wild tiles belong to no suit: they stand at the left end
-  if (h.wild !== undefined) hand = [...hand.filter((t) => kindOf(t) === h.wild), ...hand.filter((t) => kindOf(t) !== h.wild)];
+  const hand = me ? arrangeHand(me.hand.filter((t) => t !== me.drawn), h.wild) : [];
   let furitenWhy: PlayerView['furitenWhy'] = null;
   if (me && seat !== null && s.rules.furiten !== 'none' && ph.t !== 'handEnd' && ph.t !== 'gameEnd') {
     if (me.furitenRiichi) furitenWhy = 'riichi';

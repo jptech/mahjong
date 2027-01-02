@@ -284,6 +284,15 @@ describe('meeting', () => {
     expect(await why(s.ring())).toBe('blocked');
   });
 
+  test('a broker that is slow to connect is waited for', async () => {
+    const b = keep(broker()), tr = keep(tracker());
+    b.trouble = { slowStart: 300 };
+    const s = await scene({ brokers: [b], trackers: [tr] }, { relayOnly: true, k: 4 });
+    const c = await s.ring();
+    expect(c.path).toBe('relay');
+    await works(keep(c));
+  });
+
   test('each failure has its reason', async () => {
     const b = keep(broker());
     const s = await scene({ brokers: [b] }, { k: 20 });

@@ -1,5 +1,5 @@
 /**
- * Static production build of the browser client: `bun run build` → dist/.
+ * Static production build of the browser client: `bun run build` → dist/ (or OUT_DIR).
  *
  * A static site has everything: games with friends run in the host's browser (docs/multiplayer.md).
  * The public services that connect them can be replaced, each by a JSON array:
@@ -9,7 +9,7 @@ import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
-const outdir = resolve(root, 'dist');
+const outdir = resolve(root, process.env['OUT_DIR'] ?? 'dist');
 
 await rm(outdir, { recursive: true, force: true });
 
@@ -52,7 +52,7 @@ const rows = result.outputs
   .filter((r) => !r.path.endsWith('.map'))
   .sort((a, b) => b.kb - a.kb);
 for (const r of rows) console.log(`  ${r.kb.toFixed(1).padStart(8)} KB  ${r.path}`);
-console.log(`\nBuilt ${rows.length} files (${(total / 1024 / 1024).toFixed(2)} MB) into dist/ in ${Math.round(performance.now() - started)} ms.`);
+console.log(`\nBuilt ${rows.length} files (${(total / 1024 / 1024).toFixed(2)} MB) into ${outdir.slice(outdir.lastIndexOf('/') + 1)}/ in ${Math.round(performance.now() - started)} ms.`);
 
 // Keep the original copyright notices with redistributed code and embedded fonts.
 const notices = [

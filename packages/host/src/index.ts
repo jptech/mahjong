@@ -119,6 +119,9 @@ interface SeatRuntime {
   bank: number;
 }
 
+/** How long the tiles take to be dealt on the players' screens. Nobody is on the clock before that. */
+export const DEAL_MS = 3000;
+
 interface Pending {
   id: string;
   seat: Seat;
@@ -346,11 +349,12 @@ export class MatchHost {
         const base = this.baseTime(d.options);
         const bank = d.options.kind === 'turn' || d.options.kind === 'claim' ? s.bank : 0;
         const lag = Math.max(0, this.opts.lag?.(d.seat) ?? 0);
+        const watch = this.lastEvents.some((e) => e.type === 'handStart') ? DEAL_MS : 0;
         const timer = this.sched.setTimeout(() => {
           if (d.options.kind === 'turn' || d.options.kind === 'claim') s.bank = 0;
           this.autoAct(id, d.seat, 'timeout');
-        }, base + bank + lag);
-        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now, base, lag });
+        }, watch + base + bank + lag);
+        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now + watch, base, lag });
       } else {
         this.pending.set(id, { id, seat: d.seat, timer: null, startedAt: now, base: Infinity, lag: 0 });
       }
@@ -398,7 +402,7 @@ export class MatchHost {
     if (!p || !Number.isFinite(p.base)) return null;
     const o = this.game.decisions().find((d) => d.seat === seat)?.options;
     const banked = o && (o.kind === 'turn' || o.kind === 'claim');
-    return { base: p.base, bank: banked ? this.seats[seat]!.bank : 0, startedAt: p.startedAt };
+    return { base: p.base, bank: banked ? this.seats[seat]!.bank : 0, used: this.sched.now() - p.startedAt };
   }
 
   private updateFor(to: Recipient, events: GameEvent[], snapshot: boolean): GameUpdate {

@@ -63,6 +63,16 @@ function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
   );
 }
 
+/** For someone who came to a table in the middle of a game. */
+function Watching({ seats }: { seats: GameSession['seats']['value'] }) {
+  return (
+    <div class="watching plaque">
+      <span>{t('You’re watching this match.')}</span>
+      {seats.some((x) => x.kind === 'bot') ? <button class="btn small primary" onClick={() => go('online')}>{t('Take a seat')}</button> : null}
+    </div>
+  );
+}
+
 /** News of the table: wins, payments, what you were passed. Read aloud separately by the live region. */
 function Notices({ s, view }: { s: GameSession; view: PlayerView }) {
   const list = s.notices.value;
@@ -340,6 +350,7 @@ export function Game() {
           {s.tutorial || settings.value.coach ? <Coach s={s} /> : null}
           <TileTip s={s} view={view} />
           <Stamps s={s} view={view} />
+          {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
           <Notices s={s} view={view} />
           <ResultOverlay s={s} view={view} />
           <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />

@@ -1,7 +1,8 @@
 /**
  * Keeping a table going when nobody looks at it. Browsers slow the timers of a page in the
  * background to one a second, later one a minute, and the house players of a hosted table think by
- * timer. A worker's timers keep their pace, so a host may switch tabs.
+ * timer, as do frames that go by a broker (relay.ts). A worker's timers keep their pace, so a host may
+ * switch tabs.
  */
 import { realScheduler, type Scheduler } from '@mahjong/host';
 

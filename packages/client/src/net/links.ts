@@ -3,7 +3,7 @@
  * protocol over the channel it gets, and opens it again when the channel is lost.
  */
 import { KEYS } from '../state/storage.ts';
-import { claim, keepScreenOn } from './awake.ts';
+import { awakeClock, claim, keepScreenOn } from './awake.ts';
 import { useBus } from './bus.ts';
 import type { Channel } from './channel.ts';
 import { netConfig } from './config.ts';
@@ -141,7 +141,7 @@ export class CodeLink extends GuestLink {
     await this.settle();
     const { bus, release } = useBus();
     const { ice, relayOnly } = netConfig();
-    return call(bus, this.code, { ice, ...(relayOnly ? { relayOnly } : {}), signal, onStep, done: release });
+    return call(bus, this.code, { ice, clock: awakeClock(), ...(relayOnly ? { relayOnly } : {}), signal, onStep, done: release });
   }
 }
 

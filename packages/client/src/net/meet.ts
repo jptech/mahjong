@@ -35,6 +35,8 @@ const NOBODY = 9000;
 const UNREACHABLE = 12_000;
 /** A direct connection takes a second or two when it is going to work at all. */
 const DIRECT = 7000;
+/** A tracker may introduce the two while the brokers are still connecting. */
+const BROKER_SOON = 8000;
 /** A caller who never gets through. */
 const CALLER_LIMIT = 45_000;
 const MAX_CALLERS = 24;
@@ -297,11 +299,16 @@ export async function call(
       after(REPEAT, repeat);
     };
 
-    /** No direct way: talk through the broker. */
+    /** No direct way: talk through the broker, as soon as one is there. */
+    let wanted = false;
     const relay = async () => {
       const t = await talk;
       if (over || !t) return;
-      if (!bus.carries) return fail('blocked');
+      if (!bus.carries) {
+        if (!wanted) after(BROKER_SOON, () => fail('blocked'));
+        wanted = true;
+        return;
+      }
       settle();
       o.onStep?.('relaying');
       direct?.close();
@@ -332,7 +339,8 @@ export async function call(
 
     undo.push(bus.listen(topic, (note, via) => void hear(note, via).catch(() => (talk = null))));
     let first = true;
-    undo.push(bus.onOpen(() => {
+    undo.push(bus.onOpen((c) => {
+      if (wanted && c.broadcast) return void relay();
       if (!talk) void knock();
       if (first) after(NOBODY, () => !talk && fail('nobody'));
       first = false;

@@ -71,6 +71,7 @@ export class TableHost {
   private readonly lobby: Lobby;
   private readonly guests = new Set<Channel>();
   private readonly net: NetConfig;
+  private readonly clock: Scheduler;
   private bus: { bus: Bus; release: () => void } | null = null;
   private door: Door | null = null;
   private beacon: Beacon | null = null;
@@ -80,9 +81,10 @@ export class TableHost {
 
   constructor(private readonly o: HostOptions = {}, resume = false) {
     this.net = o.net ?? netConfig();
+    this.clock = o.clock ?? awakeClock();
     this.lobby = new Lobby({
       maxRooms: 1,
-      scheduler: o.clock ?? awakeClock(),
+      scheduler: this.clock,
       store,
       code: () => {
         const code = randomCode(TABLE_CODE_LENGTH);
@@ -112,7 +114,7 @@ export class TableHost {
     const own = this.o.bus ? { bus: this.o.bus, release: () => {} } : useBus();
     this.bus = own;
     this.unwatch = own.bus.reach.subscribe((r) => (this.reach.value = r));
-    this.door = new Door(own.bus, (c) => this.attach(c), { ice: this.net.ice, ...(this.net.relayOnly ? { relayOnly: true } : {}) });
+    this.door = new Door(own.bus, (c) => this.attach(c), { ice: this.net.ice, clock: this.clock, ...(this.net.relayOnly ? { relayOnly: true } : {}) });
     void this.door.open(code);
     this.beacon = new Beacon(own.bus, this.net.ice, () => {
       const room = this.lobby.room(code);

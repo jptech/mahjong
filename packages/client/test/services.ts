@@ -1,7 +1,7 @@
 /**
  * Stand-ins for the public services that connect two browsers, on this machine: an MQTT broker and
- * a WebTorrent tracker over WebSocket, for tests and the browser check (scripts/e2e.ts). They can be told to
- * lose, repeat and delay what they carry.
+ * a WebTorrent tracker over WebSocket, and a STUN server. For tests and for the check in real
+ * browsers (scripts/e2e.ts). They can be told to lose, repeat and delay what they carry.
  */
 import type { ServerWebSocket } from 'bun';
 
@@ -11,6 +11,8 @@ export interface Trouble {
   repeat?: number;
   /** Longest random delay in ms: messages overtake each other. */
   delay?: number;
+  /** How long a broker takes to let someone in. */
+  slowStart?: number;
 }
 
 export interface Service {
@@ -72,7 +74,7 @@ export function broker(port = 0): Service {
     return { s: text.decode(b.subarray(at + 2, at + 2 + n)), end: at + 2 + n };
   };
   const packet = (ws: ServerWebSocket<Data>, type: number, body: Uint8Array) => {
-    if (type === 1) ws.send(new Uint8Array([0x20, 2, 0, string(body, 0).s === 'MQTT' ? 0 : 1]));
+    if (type === 1) setTimeout(() => ws.send(new Uint8Array([0x20, 2, 0, string(body, 0).s === 'MQTT' ? 0 : 1])), service.trouble.slowStart ?? 0);
     else if (type === 12) ws.send(new Uint8Array([0xd0, 0]));
     else if (type === 8) {
       ws.data.topics.add(string(body, 2).s);
@@ -152,4 +154,20 @@ export function tracker(port = 0): Service {
     stop: () => server.stop(true),
   };
   return service;
+}
+
+/** Tells everyone who asks that their public address is this one, so that all of them are on one network. */
+export async function stun(address = '203.0.113.7'): Promise<{ url: string; stop(): void }> {
+  const MAGIC = [0x21, 0x12, 0xa4, 0x42];
+  const socket = await Bun.udpSocket({
+    socket: {
+      data(s, b, port, from) {
+        if (b.length < 20 || b[0] !== 0 || b[1] !== 1) return;
+        const ip = address.split('.').map((x, i) => Number(x) ^ MAGIC[i]!);
+        const answer = [1, 1, 0, 12, ...b.subarray(4, 20), 0, 0x20, 0, 8, 0, 1, (port >> 8) ^ MAGIC[0]!, (port & 255) ^ MAGIC[1]!, ...ip];
+        s.send(new Uint8Array(answer), port, from);
+      },
+    },
+  });
+  return { url: `stun:127.0.0.1:${socket.port}`, stop: () => socket.close() };
 }

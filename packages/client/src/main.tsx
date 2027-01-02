@@ -4,7 +4,7 @@ import { effect, signal } from '@preact/signals';
 import { App } from './ui/App.tsx';
 import { loadDisplayFont } from './i18n/fonts.ts';
 import { buildAtlas } from './art/atlas.ts';
-import { atlas, screen, session } from './state/app.ts';
+import { atlas, online, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
 import { roomById } from './scene/rooms.ts';
@@ -47,7 +47,7 @@ async function boot() {
     }
   });
   const params = new URLSearchParams(location.search);
-  if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, atlas, settings, screen, stage: stageRef } });
+  if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, online, atlas, settings, screen, stage: stageRef } });
   if (params.has('autoplay')) (globalThis as { __autoplay?: boolean }).__autoplay = true;
   if (params.get('autoplay') === 'hold') (globalThis as { __autoplayHold?: boolean }).__autoplayHold = true;
   if (!openInvitation()) {

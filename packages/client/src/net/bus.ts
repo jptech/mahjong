@@ -5,6 +5,7 @@
  */
 import { signal } from '@preact/signals';
 import { realScheduler, type Scheduler } from '@mahjong/host';
+import { awakeClock } from './awake.ts';
 import { Broker, Tracker, type Carrier } from './carriers.ts';
 import { netConfig, type NetConfig } from './config.ts';
 import { hex, type Bytes } from './seal.ts';
@@ -112,7 +113,7 @@ let shared: { bus: Bus; users: number; closing: ReturnType<typeof setTimeout> | 
 
 /** The page's own bus: connected while something uses it, and a little longer. */
 export function useBus(): { bus: Bus; release: () => void } {
-  shared ??= { bus: new Bus(), users: 0, closing: null };
+  shared ??= { bus: new Bus(netConfig(), awakeClock()), users: 0, closing: null };
   const own = shared;
   if (own.closing) clearTimeout(own.closing);
   own.closing = null;

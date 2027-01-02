@@ -6,8 +6,9 @@
 import { pack, t } from '../i18n/index.ts';
 import { batch, signal } from '@preact/signals';
 import type { Level } from '@mahjong/ai';
-import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
+import type { Action, RulesetConfig, Seat, TileId } from '@mahjong/engine';
 import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type QuickPhrase, type RoomInfo, type ServerMessage, type TableInfo, type TimingConfig } from '@mahjong/protocol';
+import { ahead, catchUp } from './ahead.ts';
 import type { Channel } from './channel.ts';
 import type { MatchTransport } from './transport.ts';
 import { KEYS } from '../state/storage.ts';
@@ -96,12 +97,16 @@ function failureText(why: MeetFailure): string {
 const FINAL = new Set(['removed', 'room_closed', 'bad_protocol', 'session_replaced']);
 
 const PING_EVERY = 8000;
+/** More of them at first, to know soon how far away the table is. */
+const FIRST_PINGS = [1200, 2400, 3600, 5000];
 /** Pings without any answer before the connection counts as lost. */
 const PING_MISSES = 3;
 const WELCOME_WITHIN = 12_000;
 /** A host who reloads is back in seconds, one who walks to another room in minutes. */
 const GIVE_UP = 6 * 60_000;
 const RETRY_MAX = 15_000;
+/** From here on a discard is shown before the table has answered (ahead.ts). Below, nobody can tell. */
+const NOTICEABLE = 70;
 
 export class OnlineClient {
   readonly state = signal<ConnState>('connecting');
@@ -124,8 +129,12 @@ export class OnlineClient {
   private welcomeTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private unanswered = 0;
+  /** The last few round trips, ms. */
+  private trips: number[] = [];
   private gameListeners = new Set<(u: GameUpdate) => void>();
   private lastGame: GameUpdate | null = null;
+  /** A discard already on screen that the table has yet to confirm. */
+  private shown: { decisionId: string; tile: TileId } | null = null;
   private outbox: ClientMessage[] = [];
   private greeted = false;
   /** Has been at this table before: its host may only be reloading. */
@@ -195,6 +204,8 @@ export class OnlineClient {
   private lost(code?: number): void {
     this.channel = null;
     this.greeted = false;
+    this.trips = [];
+    this.shown = null;
     clearTimeout(this.welcomeTimer);
     clearInterval(this.pingTimer);
     batch(() => {
@@ -256,7 +267,8 @@ export class OnlineClient {
 
   private handle(m: ServerMessage): void {
     switch (m.t) {
-      case 'welcome':
+      case 'welcome': {
+        const { channel } = this;
         clearTimeout(this.welcomeTimer);
         this.link.remember(m.token);
         this.greeted = true;
@@ -271,9 +283,9 @@ export class OnlineClient {
         clearInterval(this.pingTimer);
         this.pingTimer = setInterval(this.ping, PING_EVERY);
         this.ping();
-        // the second one reports the first one's time
-        setTimeout(() => this.greeted && this.ping(), 1500);
+        for (const ms of FIRST_PINGS) setTimeout(() => this.greeted && this.channel === channel && this.ping(), ms);
         break;
+      }
       case 'room':
         // back at a table whose host gave our place away, or there for the first time
         if (!m.room && this.link.code) {
@@ -287,10 +299,15 @@ export class OnlineClient {
           else forgetRoom();
         }
         break;
-      case 'game':
+      case 'game': {
         this.lastGame = m.update;
-        for (const l of this.gameListeners) l(m.update);
+        const { shown } = this;
+        // sent before the table had our discard, which is on its way
+        if (shown && shown.decisionId === m.update.decisionId) break;
+        this.shown = null;
+        this.publish(shown ? catchUp(m.update, shown.tile) : m.update);
         break;
+      }
       case 'chat':
         this.chat.value = [...this.chat.value.slice(-99), { id: this.nextLine++, from: m.from, seat: m.seat, text: m.text, you: m.you ?? false, at: performance.now(), ...(m.phrase ? { phrase: m.phrase } : {}) }];
         break;
@@ -298,13 +315,13 @@ export class OnlineClient {
         this.tables.value = m.tables;
         break;
       case 'pong': {
-        const now = Math.max(0, Math.round(performance.now() - m.at));
-        const was = this.latency.value;
-        // one slow answer is not a slow connection
-        this.latency.value = Math.min(60_000, was === null ? now : Math.round(was * 0.6 + now * 0.4));
+        this.trips = [...this.trips.slice(-4), Math.min(60_000, Math.max(0, performance.now() - m.at))];
+        // the middle one: a slow answer now and then is not a slow connection
+        this.latency.value = Math.round(this.trips.toSorted((a, b) => a - b)[this.trips.length >> 1]!);
         break;
       }
       case 'error':
+        if (m.code === 'late' || m.code === 'rejected') this.shown = null;
         if (m.code === 'late') {
           // the clock ran out while the move was on its way; see what was played instead
           this.send({ t: 'resync' });
@@ -323,6 +340,10 @@ export class OnlineClient {
         this.complain(errorText(m.code, m.message));
         break;
     }
+  }
+
+  private publish(u: GameUpdate): void {
+    for (const l of this.gameListeners) l(u);
   }
 
   private complain(text: string): void {
@@ -373,6 +394,12 @@ export class OnlineClient {
       },
       submit(decisionId: string, action: Action) {
         self.send({ t: 'action', decisionId, action });
+        const last = self.lastGame;
+        if (!self.greeted || last?.decisionId !== decisionId || (self.latency.value ?? 0) < NOTICEABLE) return;
+        const next = ahead(last, action);
+        if (!next || action.type !== 'discard') return;
+        self.shown = { decisionId, tile: action.tile };
+        self.publish(next);
       },
       resync() {
         self.send({ t: 'resync' });

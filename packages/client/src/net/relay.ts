@@ -12,7 +12,9 @@ const DATA = 1, FIN = 2, PING = 4;
 const HEAD = 9;
 /** Messages that belong together leave in one frame. */
 const GATHER = 12;
-const RESEND_MIN = 1200;
+/** How long to wait for an acknowledgement before the first round trips have been timed, and its limits after. */
+const RESEND_FIRST = 1200;
+const RESEND_MIN = 350;
 const RESEND_MAX = 6000;
 /** Something is said at least this often, so that silence means the other end is gone. */
 const BEAT = 10_000;
@@ -48,6 +50,8 @@ export class RelayChannel implements Channel {
   private gather: unknown = null;
   private nextOut = 1;
   private waiting = new Map<number, { frame: Promise<Bytes>; at: number; tries: number }>();
+  /** Smoothed round trip, ms. */
+  private trip: number | null = null;
   private nextIn = 1;
   private early = new Map<number, string[]>();
   private reading = new Set<number>();
@@ -107,16 +111,20 @@ export class RelayChannel implements Channel {
     this.pass(frame.slice(), again);
   }
 
+  private get patience(): number {
+    return this.trip === null ? RESEND_FIRST : Math.min(RESEND_MAX, Math.max(RESEND_MIN, this.trip * 2.5 + 100));
+  }
+
   private plan(): void {
     this.clock.clearTimeout(this.resend);
     const first = this.waiting.values().next().value;
     if (!first || this.closed) return;
-    const due = first.at + Math.min(RESEND_MAX, RESEND_MIN * 1.6 ** first.tries);
+    const due = first.at + Math.min(RESEND_MAX, this.patience * 1.6 ** first.tries);
     this.resend = this.clock.setTimeout(() => {
       const now = this.clock.now();
       // the oldest decides; those sent in the same while go with it
       for (const w of this.waiting.values()) {
-        if (now - w.at < RESEND_MIN) break;
+        if (now - w.at < this.patience) break;
         w.at = now;
         w.tries++;
         void w.frame.then((f) => this.out(f, true));
@@ -132,10 +140,12 @@ export class RelayChannel implements Channel {
     const view = new DataView(frame.buffer, frame.byteOffset);
     const flags = frame[0]!, seq = view.getUint32(1), arrived = view.getUint32(5);
     let news = false;
-    for (const n of this.waiting.keys()) {
+    for (const [n, w] of this.waiting) {
       if (n > arrived) break;
       this.waiting.delete(n);
       news = true;
+      // after a resend there is no telling which one this answers
+      if (!w.tries) this.trip = this.trip === null ? this.clock.now() - w.at : this.trip * 0.8 + (this.clock.now() - w.at) * 0.2;
     }
     if (news) this.plan();
     // answered here and now: a page in the background would keep a timer waiting for a minute

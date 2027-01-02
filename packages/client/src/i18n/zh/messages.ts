@@ -592,6 +592,7 @@ export const MESSAGES = {
   'Connected directly to the host': '已和房主直接相连',
   'Connected through a relay: your networks allow no direct connection': '通过中转连接：你们的网络不能直接相连',
   'You’re watching this match.': '你正在旁观这场牌。',
+  'Take a seat': '坐下来玩',
   'You’re watching. Take over from a house player to join in.': '你正在旁观。接替一位电脑玩家就能加入。',
   'Stand up and watch': '离开座位，改为旁观',
   'Hand your seat to the house and watch': '把座位交给电脑，改为旁观',

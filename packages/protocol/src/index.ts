@@ -11,8 +11,8 @@ export interface DeadlineInfo {
   base: number;
   /** Milliseconds of reserve (time bank) remaining. */
   bank: number;
-  /** Server timestamp (ms) when the decision started. */
-  startedAt: number;
+  /** Milliseconds already gone when this was sent. Negative while there is still a deal to watch. */
+  used: number;
 }
 
 export interface GameUpdate {

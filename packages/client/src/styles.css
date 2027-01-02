@@ -2669,6 +2669,20 @@ p.faint { margin: 0; }
 .plate.rel1 .speech { left: auto; right: 14px; }
 .plate.rel1 .speech::before { left: auto; right: 18px; }
 
+.watching {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.5rem 0.6rem 0.5rem 1.1rem;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 720px) and (orientation: portrait) { .watching { bottom: 96px; } }
+
 /* a question before something that cannot be undone */
 .confirm { width: min(430px, 92vw); padding: 1.3rem 1.5rem; color: var(--ivory); }
 .confirm::backdrop { background: rgba(10, 5, 4, 0.62); }

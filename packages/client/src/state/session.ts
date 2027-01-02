@@ -18,7 +18,7 @@ import {
   type TileId,
   type WinRecord,
 } from '@mahjong/engine';
-import type { DeadlineInfo, GameUpdate } from '@mahjong/protocol';
+import type { GameUpdate } from '@mahjong/protocol';
 import { realScheduler, type Scheduler } from '@mahjong/host';
 import type { MatchTransport } from '../net/transport.ts';
 import type { TutorialMatch } from '../tutorial/runner.ts';
@@ -59,6 +59,12 @@ export interface Stamp {
   grade?: number;
 }
 
+export interface Countdown {
+  base: number;
+  bank: number;
+  began: number;
+}
+
 /** A line of news about the table, shown for a few seconds: who won, who paid whom, what you were passed. */
 export interface Notice {
   id: number;
@@ -92,7 +98,8 @@ export class GameSession {
   /** View shown by the HUD (lags the stage by the animation time). */
   readonly view = signal<PlayerView | null>(null);
   readonly decisionId = signal<string | null>(null);
-  readonly deadline = signal<DeadlineInfo | null>(null);
+  /** Time for the pending decision, and when it began by this page's clock. */
+  readonly deadline = signal<Countdown | null>(null);
   readonly hover = signal<Hover | null>(null);
   /** Tiles raised: exchange selection, or the first click with confirm-discard on. */
   readonly selected = signal<ReadonlySet<TileId>>(new Set());
@@ -117,6 +124,8 @@ export class GameSession {
   private resultPending = false;
   private unsub: (() => void) | null = null;
   private latest: GameUpdate | null = null;
+  /** When the latest decision began. The clock runs while tiles still fly, and the player should see that. */
+  private began = 0;
   private closed = false;
   /** The last decision answered automatically: if the host refuses it, the player decides. */
   private autoTried: string | null = null;
@@ -201,6 +210,10 @@ export class GameSession {
     // A snapshot or a backlog after a sleeping tab must supersede even the
     // update currently animating. Jump to the newest view in one step.
     if (this.queue.length >= 3) u = asSnapshot(u);
+    if (u.deadline) {
+      const began = this.clock.now() - u.deadline.used;
+      this.began = u.decisionId === this.latest?.decisionId ? Math.min(this.began, began) : began;
+    }
     this.latest = u;
     if (!this.stage) return;
     if (u.snapshot) {
@@ -270,7 +283,7 @@ export class GameSession {
     batch(() => {
       this.view.value = u.view;
       this.decisionId.value = waved ? null : id;
-      this.deadline.value = id ? u.deadline : null;
+      this.deadline.value = id && u.deadline ? { base: u.deadline.base, bank: u.deadline.bank, began: this.began } : null;
       if (!id) this.riichiMode.value = false;
       if (u.view.phase === 'gameEnd' || (u.view.phase === 'handEnd' && snapshot)) this.showResult.value = true;
       if (u.view.options?.kind !== 'exchange' && !settings.value.confirmDiscard) this.selected.value = new Set();

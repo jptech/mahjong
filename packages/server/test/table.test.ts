@@ -1,4 +1,5 @@
 /** What friends do at a table around the game itself: coming and going, mixed house players, neighbours. */
+import { DEAL_MS } from '@mahjong/host';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_TIMING, UNTIMED } from '@mahjong/protocol';
 import { isPersistedRoom, MemoryStore, networkOf, type PersistedRoom } from '../src/index.ts';
@@ -217,9 +218,11 @@ describe('far from the table', () => {
       host.send({ t: 'start' });
       play(env.clock, [], () => host.updates.at(-1)?.view.options?.kind === 'turn');
       const from = env.clock.now(), shown = host.updates.at(-1)!.deadline!;
+      // the deal is watched first
+      expect(shown.used).toBe(-DEAL_MS);
       const id = host.updates.at(-1)!.decisionId;
       env.clock.runUntil(() => host.updates.at(-1)!.decisionId !== id);
-      return env.clock.now() - from - shown.base - shown.bank;
+      return env.clock.now() - from + shown.used - shown.base - shown.bank;
     };
     expect([late(0), late(300), late(60_000)]).toEqual([600, 900, 3100]);
   });

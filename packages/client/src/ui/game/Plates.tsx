@@ -2,8 +2,7 @@ import { pack, t, tr } from '../../i18n/index.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { online } from '../../state/app.ts';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
-import type { DeadlineInfo } from '@mahjong/protocol';
-import type { GameSession } from '../../state/session.ts';
+import type { Countdown, GameSession } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { CountUp } from '../CountUp.tsx';
 import { nameOfSeat } from '../../state/people.ts';
@@ -18,15 +17,13 @@ import { Tile } from '../Tile.tsx';
 
 
 
-function TimerRing({ deadline }: { deadline: DeadlineInfo }) {
+function TimerRing({ deadline }: { deadline: Countdown }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, [deadline]);
-  // the server clock may differ slightly; measure from when we received it
-  const [t0] = useState(Date.now());
-  const used = now - t0;
+  const used = Math.max(0, now - deadline.began);
   const base = deadline.base;
   const total = base + deadline.bank;
   const inBank = used > base;
