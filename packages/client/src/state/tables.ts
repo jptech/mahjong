@@ -25,6 +25,8 @@ import { KEYS } from './storage.ts';
 /** In the address of an invitation to a table in a browser. After a #, so no server ever sees it. */
 export const TABLE_LINK = '#table=';
 
+/** What the player came for: a table of their own, or somebody else's. */
+export const aim = signal<'host' | 'join'>('join');
 /** Why there is no table, when the last attempt to get to one failed. */
 export const trouble = signal<string | null>(null);
 /** An invitation this page was opened with (`readInvitation`). */
@@ -123,14 +125,7 @@ export async function keptTable(): Promise<PersistedRoom | null> {
   return savedTable();
 }
 
-/** Give up the kept table for good. */
-export async function dropTable(): Promise<void> {
-  trouble.value = null;
-  if (!(await ownTable(1))) return void (trouble.value = elsewhere());
-  forgetTable();
-  disownTable();
-}
-
+/** Open a table, in place of one that was kept. */
 export async function createTable(): Promise<void> {
   trouble.value = null;
   const last = settings.value;
@@ -301,6 +296,7 @@ function wire(client: OnlineClient): void {
         trouble.value = client.error.value;
         rememberTab(null);
         if (client.link.kind === 'table') disownTable();
+        else aim.value = 'join';
         online.value = null;
         if (!playing) return;
         playing.close();
@@ -316,7 +312,8 @@ function wire(client: OnlineClient): void {
       session.value = new GameSession(client.match(), seatsOf(room));
       go('game');
     } else if (room && playing) {
-      playing.seats.value = seatsOf(room);
+      // once it is over, the standings keep those who played it, whoever leaves or takes their seat
+      if (room.phase === 'playing') playing.seats.value = seatsOf(room);
       if (last?.phase === 'playing') for (const line of seatNews(last.seats, room.seats)) playing.news(line);
     }
     if (room) last = room;

@@ -2,33 +2,31 @@
 import { pack, para, t, tr } from '../../i18n/index.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { signal } from '@preact/signals';
 import { getVariant, type PlayerView, type VariantId } from '@mahjong/engine';
-import { persona } from '@mahjong/ai';
 import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
 import { formatOf, matchFacts } from '../../state/match.ts';
 import { sum, worth } from '../../state/money.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
-import { GameSession, tileWords } from '../../state/session.ts';
-import { LocalMatch, clearSave } from '../../net/local.ts';
+import { type GameSession, tileWords } from '../../state/session.ts';
+import { leaveSolo } from '../../state/solo.ts';
 import { ROOM_ART } from '../art.ts';
 import { roomById } from '../../scene/rooms.ts';
 import { wildWord } from '../../state/words.ts';
 import { kindName } from '../../tiles/names.ts';
 import { Chat } from '../Chat.tsx';
-import { LeaveTable, leavingEndsIt } from '../Online.tsx';
+import { leaveFriends, LeaveTable, leavingEndsIt } from '../Online.tsx';
+import { borrowStage, stageRef } from '../stage.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
 import { Plates } from './Plates.tsx';
 import { Autos } from './Autos.tsx';
 import { ActionBar, Prompts, TileTip } from './Actions.tsx';
-import { GameOver, ResultOverlay } from './Result.tsx';
+import { ResultOverlay } from './Result.tsx';
 import { Coach } from './Coach.tsx';
+import { sound } from '../../audio/sfx.ts';
 import { leaveLesson } from '../../tutorial/play.ts';
-
-export const stageRef = signal<Stage | null>(null);
 
 function MenuIcon() {
   return (
@@ -171,12 +169,9 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
       leaveLesson();
       return;
     }
-    const isOnline = s.transport.kind === 'online';
-    // leave the room first, so the lobby does not route us straight back to this table
-    if (isOnline) online.value?.leaveRoom();
-    s.close();
-    session.value = null;
-    go(isOnline ? 'online' : 'title');
+    if (s.transport.kind === 'online') return leaveFriends();
+    leaveSolo();
+    go('title');
   };
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !sure && onClose();
@@ -234,39 +229,36 @@ export function Game() {
   const [talk, setTalk] = useState(false);
   const [focus, setFocus] = useState(-1);
 
-  // stage lifecycle
+  // the table, which may be standing there from the last screen
+  const { quality } = settings.value, faces = atlas.value;
   useEffect(() => {
-    const a = atlas.value;
-    if (!host.current || !a || !s) return;
-    const st = settings.value;
-    const stage = new Stage(host.current, a, { room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks, lang: st.lang }, {
+    if (!host.current || !faces || !s) return;
+    const lent = borrowStage(host.current, 'play', {
       onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
       onClick: (tile) => s.clickTile(tile),
     });
-    stageRef.value = stage;
+    if (!lent) return;
     let left = false;
-    void stage.ready.then(() => {
-      if (!left) s.attach(stage);
+    void lent.stage.ready.then(() => {
+      if (!left) s.attach(lent.stage);
     });
     return () => {
       left = true;
       s.detach();
-      stage.dispose();
-      stageRef.value = null;
+      lent.release();
     };
-  }, [s, settings.value.quality]);
-
-  // settings → stage
-  useEffect(() => {
-    const st = settings.value;
-    stageRef.value?.applySettings({ room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks, lang: st.lang });
-  }, [settings.value]);
-  useEffect(() => {
-    if (atlas.value) stageRef.value?.setAtlas(atlas.value);
-  }, [atlas.value]);
+  }, [s, quality, !faces]);
 
   const view = s?.view.value ?? null;
   const o = s?.options.value ?? null;
+
+  // a match ends where it was set up, with everybody around the table
+  const over = view?.phase === 'gameEnd' && !s?.tutorial;
+  useEffect(() => {
+    if (!over || screen.value !== 'game') return;
+    sound.play('end');
+    go(s?.transport.kind === 'online' ? 'online' : 'setup');
+  }, [over]);
 
   // keyboard: move through your tiles with ←/→, discard with Enter
   useLayoutEffect(() => {
@@ -315,38 +307,6 @@ export function Game() {
   const room = roomById(settings.value.room);
   /** The connection to the other people at the table. */
   const friends = s.transport.kind === 'online' ? online.value : null;
-  const leaveToTitle = () => {
-    if (s.tutorial) {
-      leaveLesson();
-      return;
-    }
-    const isOnline = s.transport.kind === 'online';
-    s.close();
-    session.value = null;
-    if (s.transport.kind === 'local') clearSave();
-    go(isOnline ? 'online' : 'title');
-  };
-  const local = s.transport instanceof LocalMatch ? s.transport : null;
-  const rematch =
-    local && view
-      ? () => {
-          const seats = s.seats.value;
-          const opponents = seats.slice(1).map((x) => x.persona ?? 'owl');
-          s.close();
-          const m = LocalMatch.start({ config: view.config, me: { name: settings.value.name || 'You', avatar: settings.value.avatar }, opponents, level: local.level, speed: settings.value.speed });
-          session.value = new GameSession(m, [
-            { name: 'You', avatar: settings.value.avatar, kind: 'human', connected: true, you: true },
-            ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),
-          ]);
-        }
-      : friends && friends.room.value?.youAreHost === false && friends.room.value.seats.some((x) => x.you)
-        ? () => {
-            // the host starts it, once everyone has said this much
-            friends.send({ t: 'ready', ready: true });
-            leaveToTitle();
-          }
-        : undefined;
-
   return (
     <div class="game-screen" style={{ '--tile-back': Stage.tileThemes()[settings.value.tiles]?.back }}>
       <div class="backdrop" style={{ backgroundImage: `url(${ROOM_ART[room.id]})`, '--brightness': room.backdrop.brightness, '--shade': room.backdrop.shade, '--depth': room.backdrop.depth }} />
@@ -372,10 +332,9 @@ export function Game() {
           {friends && view.seat === null ? <Watching seats={s.seats.value} /> : null}
           <Notices s={s} view={view} />
           <ResultOverlay s={s} view={view} />
-          <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
           {friends && talk ? (
-            <div class="drawer talk plaque" role="dialog" aria-label={t('Chat')}>
+            <div class="drawer talk-drawer plaque" role="dialog" aria-label={t('Chat')}>
               <Chat c={friends} focus errors />
             </div>
           ) : null}

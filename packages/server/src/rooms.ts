@@ -26,9 +26,13 @@
  *                                              the seat you left, if the house still plays it)
  *      takeSeat {seat}              open seats only; moves you if you are already seated
  *      stand                        give up your seat and watch (mid-match the house takes it)
+ *      setAvatar {avatar}           play as another character, if nobody else here does. Whoever
+ *                                              joins looking like somebody at the table gets a free
+ *                                              one
  *      ready {ready}                seated humans only
  *      host only: setConfig {config, timing?} (resets everyone's ready flag),
- *                 setLevel {level, seat?} (how hard one house player plays, or all of them),
+ *                 setLevel {level, seat?} (how hard one house player plays, those who will fill
+ *                 the open seats when `seat` is one, or all of them),
  *                 kick {member} (they may not come back), setListed {listed},
  *                 setSeat {seat, kind:'bot'|'open', persona?} (a human in that seat is moved to
  *                 the spectators — this is also how the host can kick or unseat themself),
@@ -64,7 +68,7 @@
  * Empty rooms are deleted shortly after the last member leaves. `close()` ends every room for good
  * (a browser host closing the table): members get error room_closed.
  */
-import { isLevel, persona as personaById, type Level } from '@mahjong/ai';
+import { isLevel, persona as personaById, PERSONAS, type Level } from '@mahjong/ai';
 import { seatCount, type RulesetConfig, type Seat } from '@mahjong/engine';
 import {
   DEFAULT_PACING,
@@ -262,6 +266,17 @@ export class Room {
   /** The portraits of the people seated. */
   faces(): string[] {
     return this.seats.flatMap((x) => (x.kind === 'human' ? [x.session.avatar] : []));
+  }
+
+  /** Who already plays as whom: everyone here but `s`, watching or seated, and the house players. */
+  facesBut(s: Session): Set<string> {
+    return new Set([...this.personas(), ...[...this.members].filter((m) => m !== s).map((m) => m.avatar)]);
+  }
+
+  /** People know each other at the table by their character. One who would look like another gets a free one. */
+  faceFor(s: Session, wanted: string): string {
+    const taken = this.facesBut(s);
+    return [wanted, s.avatar, ...PERSONAS.map((p) => p.portrait)].find((x) => !taken.has(x)) ?? wanted;
   }
 
   spectators(): Session[] {
@@ -520,6 +535,8 @@ export class Lobby {
         return this.takeSeat(s, msg.seat);
       case 'stand':
         return this.stand(s);
+      case 'setAvatar':
+        return this.setAvatar(s, msg.avatar);
       case 'ready':
         return this.setReady(s, msg.ready);
       case 'start':
@@ -563,7 +580,7 @@ export class Lobby {
       // Names are fixed while playing (the match shows the name it started with).
       if (!(s.room?.phase === 'playing' && s.room.seatOf(s) >= 0)) {
         s.name = name;
-        s.avatar = avatar;
+        s.avatar = s.room?.faceFor(s, avatar) ?? avatar;
       }
     } else {
       if (this.sessions.size >= this.o.maxSessions) {
@@ -618,6 +635,7 @@ export class Lobby {
     this.clearTimer(room.deleteTimer);
     room.deleteTimer = null;
     room.host ??= s;
+    s.avatar = room.faceFor(s, s.avatar);
     if (sit) this.seatArrival(s, room);
     this.broadcastRoom(room);
     if (room.match) this.sendSnapshot(s, room);
@@ -654,9 +672,20 @@ export class Lobby {
       for (const x of room.seats) if (x.kind === 'bot') x.level = level;
     } else {
       const x = room.seats[seat];
-      if (x?.kind !== 'bot') return fail('seat_taken', 'no house player sits there');
-      x.level = level;
+      if (!x || x.kind === 'human') return fail('seat_taken', 'no house player sits there');
+      // whoever the house sends to an open seat plays at the room's level
+      if (x.kind === 'open') room.level = level;
+      else x.level = level;
     }
+    this.broadcastRoom(room);
+  }
+
+  private setAvatar(s: Session, wanted: string): void {
+    const room = this.requireRoom(s), avatar = cleanAvatar(wanted);
+    // the match shows the character it started with
+    if (room.phase === 'playing' && room.seatOf(s) >= 0) return fail('bad_phase', 'a match is in progress');
+    if (room.facesBut(s).has(avatar)) return fail('avatar_taken', 'somebody at the table plays as that character');
+    s.avatar = avatar;
     this.broadcastRoom(room);
   }
 

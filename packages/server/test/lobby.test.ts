@@ -104,7 +104,8 @@ describe('lobby', () => {
     guest.send({ t: 'joinRoom', code: ` ${r.code.toLowerCase()} ` });
     expect(guest.room!.code).toBe(r.code);
     expect(guest.room!.seats.some((s) => s.you)).toBe(false);
-    expect(guest.room!.spectators).toEqual([{ member: 2, name: 'Guest', avatar: 'cat', connected: true, you: true }]);
+    // the host is the cat already
+    expect(guest.room!.spectators).toEqual([{ member: 2, name: 'Guest', avatar: 'crane', connected: true, you: true }]);
     expect(host.room!.spectators![0]!.you).toBe(false);
 
     guest.send({ t: 'ready', ready: true });

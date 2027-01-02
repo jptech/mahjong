@@ -5,7 +5,7 @@
  *   t('Discard {tile}', { tile })        a sentence the client writes (typed: an unknown key or a
  *                                        missing parameter is a compile error)
  *   t('{n} tile|{n} tiles', { n })       singular and plural, chosen by `n`
- *   t('Right##seat')                     what follows ## is never shown. It tells apart words that
+ *   t('Right##answer')                   what follows ## is never shown. It tells apart words that
  *                                        English spells the same
  *   label(room.name)                     one of a list of such messages
  *   tr(variant.name)                     a fixed string that arrives as data, from the engine or the
@@ -87,8 +87,10 @@ export function patternName(item: { name: string; native?: string }): string {
 /** The pattern's own name beside the English. A reader of Chinese has just read it. */
 export const nativeName = (item: { native?: string }): string => (pack() ? '' : (item.native ?? ''));
 
+/** What stands between two sentences. */
+export const gap = (): string => pack()?.gap ?? ' ';
 /** Whole sentences, one after the other. Empty ones drop out. */
-export const para = (...sentences: (string | false | null | undefined)[]): string => sentences.filter(Boolean).join(pack()?.gap ?? ' ');
+export const para = (...sentences: (string | false | null | undefined)[]): string => sentences.filter(Boolean).join(gap());
 /** "A, B, C" */
 export const listed = (items: readonly string[]): string => items.join(pack()?.comma ?? ', ');
 /** "A, B and C" */

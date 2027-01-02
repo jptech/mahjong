@@ -26,6 +26,16 @@ for n in ["tile-bird", "flower-plum", "flower-orchid", "flower-chrysanthemum", "
     save(fit(trim_white(Image.open(f"{SRC}/{n}.png")), 640), n, 90)
 for n in ["crane", "fox", "tiger", "tortoise", "redpanda", "owl", "cat", "rabbit"]:
     save(fit(Image.open(f"{SRC}/portrait-{n}.png").convert("RGB"), 512), f"portrait-{n}", 84)
+# The people around the table, from the head to the waist: the table or a fade hides the rest.
+def seated(im, waist=0.9):
+    im = im.convert("RGBA")
+    left, top, right, _ = im.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
+    top = max(0, top - 14); bottom = int(im.height * waist)
+    side = max(bottom - top, right - left)
+    x = (left + right - side) // 2
+    out = Image.new("RGBA", (side, side)); out.paste(im, (-x, side - bottom)); return out
+for n in ["crane", "fox", "tiger", "tortoise", "redpanda", "owl", "cat", "rabbit", "chair"]:
+    save(fit(seated(Image.open(f"{SRC}/figure-{n}.png")), 600), f"figure-{n}", 82)
 save(Image.open(f"{SRC}/title-keyart.png").convert("RGB"), "title-keyart", 84)
 save(fit(Image.open(f"{SRC}/backdrop.png").convert("RGB"), 1600), "backdrop", 80)
 # The rooms sit behind a sharp table, so they are softened a little, as a lens would.

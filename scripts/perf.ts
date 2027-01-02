@@ -28,8 +28,8 @@ async function play(page: Page, query: string): Promise<void> {
   await page.go(`${URL}?debug${query}`);
   await page.until("globalThis.__mj?.screen.value === 'title'");
   await page.eval("__mj.screen.value = 'setup'");
-  await page.until("document.querySelector('.setup .sheet-foot .primary')");
-  await page.eval("document.querySelector('.setup .sheet-foot .primary').click()");
+  await page.until("document.querySelector('.table-foot .primary')");
+  await page.eval("document.querySelector('.table-foot .primary').click()");
   if (!query) {
     await page.until('__mj.session.value?.options.value != null');
     await Bun.sleep(1000);

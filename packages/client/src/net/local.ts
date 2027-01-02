@@ -16,7 +16,8 @@ export interface LocalMatchOptions {
   config: RulesetConfig;
   me: { name: string; avatar: string };
   opponents: string[]; // persona ids for seats 1..3
-  level: Level;
+  /** How hard they play, in the same order. */
+  levels: Level[];
   seed?: string;
   speed: number;
 }
@@ -43,7 +44,7 @@ export class LocalMatch implements MatchTransport {
   static start(o: LocalMatchOptions): LocalMatch {
     const seats: SeatSetup[] = [
       { kind: 'human', name: o.me.name, avatar: o.me.avatar },
-      ...o.opponents.slice(0, seatCount(o.config) - 1).map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p, level: o.level })),
+      ...o.opponents.slice(0, seatCount(o.config) - 1).map((p, i): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p, level: o.levels[i] ?? 'normal' })),
     ];
     const m = new LocalMatch(
       (send, pacing) =>
@@ -82,13 +83,12 @@ export class LocalMatch implements MatchTransport {
     }
   }
 
-  get seats(): SeatSetup[] {
-    return Array.from({ length: seatCount(this.host.game.state.config) }, (_, s) => this.host.seatSetup(s));
+  get config(): RulesetConfig {
+    return this.host.game.state.config;
   }
 
-  /** How hard the house is playing this match (one from before there were levels plays its best). */
-  get level(): Level {
-    return this.host.seatSetup(1).level ?? 'hard';
+  get seats(): SeatSetup[] {
+    return Array.from({ length: seatCount(this.host.game.state.config) }, (_, s) => this.host.seatSetup(s));
   }
 
   private deliver(u: GameUpdate): void {

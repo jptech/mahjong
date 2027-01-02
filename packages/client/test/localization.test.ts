@@ -61,9 +61,9 @@ describe('choosing a language', () => {
   });
 
   test('context after ## is never shown', () => {
-    const { en, zh } = said(() => [t('Right##seat'), t('Right##answer')]);
-    expect(en).toEqual(['Right', 'Right']);
-    expect(zh).toEqual(['右家', '正确']);
+    const { en, zh } = said(() => [t('Ready##seat'), t('Right##answer')]);
+    expect(en).toEqual(['Ready', 'Right']);
+    expect(zh).toEqual(['已准备', '正确']);
   });
 
   test('a translated sentence spaces names and numbers by what they are', () => {

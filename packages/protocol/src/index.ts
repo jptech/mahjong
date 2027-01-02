@@ -120,13 +120,15 @@ export type ClientMessage =
   | { t: 'leaveRoom' }
   | { t: 'setConfig'; config: RulesetConfig; timing?: TimingConfig }
   | { t: 'setSeat'; seat: Seat; kind: 'bot' | 'open'; persona?: string }
-  /** One house player's level, or without a seat everyone's (and that of open seats). */
+  /** One house player's level, that of whoever fills an open seat, or without a seat everyone's. */
   | { t: 'setLevel'; level: string; seat?: Seat }
   | { t: 'setListed'; listed: boolean }
   /** An open seat; while a match runs, the seat of a house player. */
   | { t: 'takeSeat'; seat: Seat }
   /** Give up your seat and watch. */
   | { t: 'stand' }
+  /** Play as another character. Everyone at a table looks different. */
+  | { t: 'setAvatar'; avatar: string }
   | { t: 'kick'; member: number }
   | { t: 'ready'; ready: boolean }
   | { t: 'start' }
@@ -160,6 +162,7 @@ export type ServerMessage =
  * - server_full: room / connection / session cap reached
  * - room_not_found, room_full, not_in_room, not_host, not_seated, seat_taken, not_ready, bad_phase
  * - bad_config (unknown variant), bad_persona, bad_level
+ * - avatar_taken: somebody else at the table plays as that character
  * - removed: the host took you off the table. room_closed: the host ended the table for everyone
  * - rejected: the match refused an `action` (message holds the reason)
  * - late: the decision an `action` answers is no longer open (its time ran out on the way)
@@ -186,6 +189,7 @@ export type ErrorCode =
   | 'bad_phase'
   | 'bad_config'
   | 'bad_persona'
+  | 'avatar_taken'
   | 'bad_level'
   | 'removed'
   | 'room_closed'
@@ -280,6 +284,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return typeof m['listed'] === 'boolean' ? (m as ClientMessage) : null;
     case 'kick':
       return isInt(m['member'], 1, 2 ** 31) ? (m as ClientMessage) : null;
+    case 'setAvatar':
+      return isStr(m['avatar'], 32) ? (m as ClientMessage) : null;
     case 'quick':
       return QUICK_PHRASES.some((p) => p === m['phrase']) ? (m as ClientMessage) : null;
     case 'takeSeat':

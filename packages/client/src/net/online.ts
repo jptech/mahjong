@@ -53,6 +53,8 @@ export function rememberedRoom(): string | null {
 export interface ChatLine {
   id: number;
   from: string;
+  /** Who they were at the time. Absent for somebody who had left. */
+  avatar?: string;
   seat: Seat | null;
   text: string;
   phrase?: QuickPhrase;
@@ -325,9 +327,12 @@ export class OnlineClient {
         this.publish(shown ? catchUp(m.update, shown.tile) : m.update);
         break;
       }
-      case 'chat':
-        this.chat.value = [...this.chat.value.slice(-99), { id: this.nextLine++, from: m.from, seat: m.seat, text: m.text, you: m.you ?? false, at: performance.now(), ...(m.phrase ? { phrase: m.phrase } : {}) }];
+      case 'chat': {
+        const room = this.room.value;
+        const avatar = (m.seat !== null ? room?.seats[m.seat] : room?.spectators.find((x) => (m.you ? x.you : x.name === m.from)))?.avatar;
+        this.chat.value = [...this.chat.value.slice(-99), { id: this.nextLine++, from: m.from, seat: m.seat, text: m.text, you: m.you ?? false, at: performance.now(), ...(avatar ? { avatar } : {}), ...(m.phrase ? { phrase: m.phrase } : {}) }];
         break;
+      }
       case 'tables':
         this.tables.value = m.tables;
         break;

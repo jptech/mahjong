@@ -87,10 +87,15 @@ export interface Placement {
   scale: number;
 }
 
+/** A place for a tile of your hand on the rack of a phone. */
+export type RackSlot = (row: number, column: number, last: boolean) => { pos: Vector3; quat: Quaternion; scale: number };
+
 export interface LayoutInput {
   view: PlayerView;
   /** Own tiles lifted (exchange selection). */
   selected?: ReadonlySet<number>;
+  /** Your hand stands on a rack in front of the table, in rows of so many. */
+  rack?: { columns: number; slot: RackSlot; lift: Vector3 } | null;
 }
 
 // ───────────────────────────── orientation helpers ─────────────────────────────
@@ -325,7 +330,9 @@ export function layout(input: LayoutInput): Placement[] {
         }
         x0 += SET_GAP;
       }
-      if (shown && isOwn && view.drawn !== null) {
+      if (shown && isOwn && view.drawn !== null && input.rack) {
+        push(ctx, { key: `id:${view.drawn}`, cell: cellFor(view.drawn), ...input.rack.slot(0, 0, true), seat: pl.seat, region: 'drawn', id: view.drawn });
+      } else if (shown && isOwn && view.drawn !== null) {
         // the rack is nearer the eye than the open row, so it needs a wider gap to stay clear of it
         const local = new Vector3(x0 + 0.5 + (TW * OWN_SCALE) / 2, OWN_HAND_Y, OWN_HAND_Z);
         const { pos, quat } = toWorld(0, local, Q_OWN);
@@ -334,6 +341,16 @@ export function layout(input: LayoutInput): Placement[] {
         const { pos, quat } = toWorld(rel, new Vector3(x0 + TW / 2, TH / 2, HAND_Z), Q_STAND);
         push(ctx, { key: `h:${pl.seat}:${pl.handCount - 1}`, cell: -1, pos, quat, seat: pl.seat, region: 'drawn', id: null });
       }
+    } else if (isOwn && input.rack) {
+      const { columns, slot, lift } = input.rack;
+      const place = (id: number, i: number, region: Region) => {
+        const at = slot(Math.floor(i / columns), i % columns, region === 'drawn');
+        if (input.selected?.has(id)) at.pos.add(lift);
+        push(ctx, { key: `id:${id}`, cell: cellFor(id), ...at, seat: pl.seat, region, id });
+      };
+      const tiles = view.hand.filter((t) => t !== winTile);
+      tiles.forEach((id, i) => place(id, i, 'hand'));
+      if (view.drawn !== null) place(view.drawn, tiles.length, 'drawn');
     } else if (isOwn) {
       // the winning tile lies beside the hand, not in it
       const tiles = winTile === null ? view.hand : view.hand.filter((t) => t !== winTile);

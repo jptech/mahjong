@@ -333,6 +333,8 @@ export class Table {
   /** The wood, brass and lacquer, each with a matte stand-in for the lower quality levels. */
   private trim: { mesh: Mesh; gloss: MeshPhysicalMaterial; matte: MeshLambertMaterial }[] = [];
   private riichiSticks: Object3D[] = [];
+  /** The console, which has nothing to show before a game. */
+  private centre: Mesh[] = [];
   readonly marker: Mesh;
   readonly keyLight: SpotLight;
   private fill = new HemisphereLight();
@@ -372,6 +374,7 @@ export class Table {
     const lacquer = new MeshPhysicalMaterial({ color: '#2a1410', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 });
     const box = new Mesh(new RoundedBoxGeometry(CONSOLE_HALF * 2, CONSOLE_TOP * 2, CONSOLE_HALF * 2, 4, 0.16), lacquer);
     box.position.y = 0;
+    this.centre.push(box);
     box.castShadow = true;
     box.receiveShadow = true;
     this.group.add(box);
@@ -387,6 +390,7 @@ export class Table {
     );
     screen.rotation.x = -Math.PI / 2;
     screen.position.y = CONSOLE_TOP + 0.002;
+    this.centre.push(screen);
     this.group.add(screen);
     this.console.draw(null);
 
@@ -484,6 +488,11 @@ export class Table {
   /** The rim alone is a third of a saver frame when it is lacquered. */
   setFinish(gloss: boolean): void {
     for (const t of this.trim) t.mesh.material = gloss ? t.gloss : t.matte;
+  }
+
+  /** Without the console in the middle: the table as it stands before anybody plays. */
+  setBare(bare: boolean): void {
+    for (const m of this.centre) m.visible = !bare;
   }
 
   setRiichi(rel: number, on: boolean): void {

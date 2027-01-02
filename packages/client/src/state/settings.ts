@@ -32,6 +32,8 @@ export interface Settings {
   lastVariant: string;
   lastOpts: Record<string, Record<string, boolean | number | string>>;
   lastOpponents: string[];
+  /** How hard each of them plays, where they differ. */
+  lastLevels: Level[] | null;
   /** How hard the house plays. */
   level: Level;
   /** Show the tables you host to people on your network. */
@@ -64,7 +66,8 @@ const DEFAULTS: Settings = {
   quality: 'high',
   lastVariant: 'riichi',
   lastOpts: {},
-  lastOpponents: ['fox', 'tiger', 'crane'],
+  lastOpponents: ['crane', 'tiger', 'fox'],
+  lastLevels: null,
   level: 'normal',
   listed: true,
 };

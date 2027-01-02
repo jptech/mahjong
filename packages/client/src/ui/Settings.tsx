@@ -31,7 +31,7 @@ export function Settings() {
   }, []);
   const toggle = (key: 'coach' | 'tileNames' | 'discardMarks' | 'hints' | 'confirmDiscard' | 'labels' | 'reducedMotion' | 'muted' | 'ambience', name: string, help: string) => (
     <label class="switch">
-      <input type="checkbox" checked={s[key]} onChange={(e) => updateSettings({ [key]: (e.target as HTMLInputElement).checked })} />
+      <input type="checkbox" role="switch" checked={s[key]} onChange={(e) => updateSettings({ [key]: (e.target as HTMLInputElement).checked })} />
       <span class="text">
         <b>{name}</b>
         <small>{help}</small>
@@ -138,7 +138,7 @@ export function Settings() {
               </label>
               {toggle('reducedMotion', t('Reduce motion'), t('Show tiles, buttons and scores instantly.'))}
               <label class="switch">
-                <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => {
+                <input type="checkbox" role="switch" checked={s.quality === 'low'} onChange={(e) => {
                   // start afresh from the player's choice, whatever this device had settled on
                   saveLevel(null);
                   updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' });

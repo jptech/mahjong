@@ -379,3 +379,44 @@ describe('tables on your network', () => {
     expect(requestNetwork(undefined, null, true)).toBeUndefined();
   });
 });
+
+describe('characters at the table', () => {
+  const faces = (c: TestConn) => c.room!.seats.filter((s) => s.kind !== 'open').map((s) => s.avatar);
+
+  test('nobody looks like anybody else, and a reload does not change that', () => {
+    const env = setup();
+    const join = (name: string) => new TestConn(env.lobby, env.clock).hello(name);
+    const host = join('Host');
+    host.send({ t: 'createRoom', config: RIICHI_EAST });
+    host.send({ t: 'setSeat', seat: 3, kind: 'bot', persona: 'crane' });
+    const code = host.room!.code;
+    // everyone says they are the cat
+    const ben = join('Ben'), cho = join('Cho');
+    for (const c of [ben, cho]) c.send({ t: 'joinRoom', code, sit: true });
+    expect(faces(host)[0]).toBe('cat');
+    expect(new Set(faces(host)).size).toBe(4);
+
+    const mine = ben.room!.seats[1]!.avatar;
+    ben.drop();
+    const again = new TestConn(env.lobby, env.clock).hello('Ben', ben.token);
+    expect(again.room!.seats[1]).toMatchObject({ name: 'Ben', avatar: mine });
+  });
+
+  test('a player picks another character, but not one that is taken', () => {
+    const env = setup();
+    const host = new TestConn(env.lobby, env.clock).hello('Host'), guest = new TestConn(env.lobby, env.clock).hello('Guest');
+    host.send({ t: 'createRoom', config: RIICHI_EAST });
+    host.send({ t: 'setSeat', seat: 2, kind: 'bot', persona: 'tiger' });
+    guest.send({ t: 'joinRoom', code: host.room!.code, sit: true });
+    guest.send({ t: 'setAvatar', avatar: 'owl' });
+    expect(host.room!.seats[1]!.avatar).toBe('owl');
+    for (const taken of ['cat', 'tiger']) {
+      guest.send({ t: 'setAvatar', avatar: taken });
+      expect(guest.errors.pop()).toBe('avatar_taken');
+    }
+    expect(host.room!.seats[1]!.avatar).toBe('owl');
+    host.send({ t: 'start' });
+    guest.send({ t: 'setAvatar', avatar: 'rabbit' });
+    expect(guest.errors.at(-1)).toBe('bad_phase');
+  });
+});

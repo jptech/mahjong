@@ -110,12 +110,22 @@ class House {
 
 const SEATED = "document.querySelector('.room-code')";
 const code = (p: Page) => p.until(SEATED).then(() => p.eval<string>(`${SEATED}.textContent.replace(' ', '')`));
+const hostTable = (p: Page) => p.press('Host a table for friends');
+/** What is wrong, in the panel on the title screen. */
+const TROUBLE = "document.querySelector('.title-panel .warning')";
+/** Something to do at one's own seat. */
+async function atMySeat(p: Page, words: string): Promise<void> {
+  const mine = "document.querySelector('.seat-card.you, .small-seat.you')";
+  await p.until(mine);
+  await p.eval(`${mine}.click()`);
+  await p.press(words);
+}
 /** What the button gives to paste to a friend: the link, which names the table's key as well. */
 async function invite(p: Page): Promise<string> {
   await p.until(SEATED);
   await p.eval("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x) => void (globalThis.__copied = x) }, configurable: true })");
   await p.until("__mj.online.value.link.host.fingerprint.value");
-  await p.press('Copy invite link');
+  await p.eval("document.querySelector('.copy-link').click()");
   await p.until('globalThis.__copied');
   return p.eval<string>('__copied');
 }
@@ -141,13 +151,12 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     const net: Net = { brokers: [far.url], trackers: [], ice: [], relayOnly: true };
     const [ada, ben] = await Promise.all([s.friend('Ada', net), s.friend('Ben', net)]);
     const host = await ada.open('', '?debug&autoplay');
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const t0 = performance.now();
     const guest = await ben.open(`#table=${await code(host)}`, '?debug');
     await guest.until(SEATED);
     s.note(`seated after ${Math.round(performance.now() - t0)} ms`);
-    await guest.until("document.querySelector('.path')?.textContent.startsWith('Connected through a relay')");
+    await guest.until("document.querySelector('.path')?.textContent.includes('Through a relay')");
     await host.press('Start the game');
     // nobody plays for this one: wave everything by until its own turn
     await guest.until(`(() => {
@@ -174,12 +183,11 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     // by IPv6 the other scenes are on this network too, so this host has a name of their own
     const [dora, ben, cho] = await Promise.all([s.friend('Dora', HOME), s.friend('Ben', HOME), s.friend('Cho', HOME, { width: 390, height: 844, mobile: true })]);
     const host = await dora.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const key = await code(host);
 
     const guest = await ben.open();
-    await guest.press('Play with friends');
+    await guest.press('Join a table');
     const t0 = performance.now();
     await guest.press('Join Dora’s table', 20_000);
     await guest.until(SEATED);
@@ -191,15 +199,18 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     check((await code(host)) === key, 'the host’s own link ended the table');
 
     const phone = await cho.open();
-    await phone.press('Play with friends');
+    await phone.press('Join a table');
     await phone.type('input.code', `${key.slice(0, 3).toLowerCase()} ${key.slice(3)}`);
-    await phone.press('Join');
     await phone.until(SEATED);
-    await host.until("document.querySelectorAll('.seat-tools button[aria-label^=Remove]').length === 2");
-    for (const p of [guest, phone]) check((await p.eval<string>("document.querySelector('.path')?.textContent ?? ''").then(async (x) => x || (await p.until("document.querySelector('.path')"), p.eval<string>("document.querySelector('.path').textContent")))).startsWith('Connected directly'), 'not a direct connection');
+    await host.until("document.querySelectorAll('.seat-card.friend').length === 2");
+    for (const p of [guest, phone]) check((await p.eval<string>("document.querySelector('.path')?.textContent ?? ''").then(async (x) => x || (await p.until("document.querySelector('.path')"), p.eval<string>("document.querySelector('.path').textContent")))).includes('Direct to the host'), 'not a direct connection');
 
+    await phone.press('Chat');
+    await phone.press('Phrases');
     await phone.press('Good luck!');
-    await host.until("document.querySelector('.chat-log')?.textContent.includes('Good luck!')");
+    await host.until("document.querySelector('.say')?.textContent.includes('Good luck!')");
+    await phone.until("document.querySelector('.talk-log')?.textContent.includes('Good luck!')");
+    await phone.press('Close');
     if (SHOTS) await Promise.all([host.screenshot(join(SHOTS, 'room-host.png')), phone.screenshot(join(SHOTS, 'room-phone.png'))]);
     await host.press('Start the game');
     await Promise.all([host, guest, phone].map((p) => p.until('__mj.session.value?.view.value')));
@@ -211,7 +222,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     await host.press('End the table');
     await host.until("document.querySelector('.confirm')");
     await host.eval("document.querySelector('.confirm .danger').click()");
-    await Promise.all([guest, phone].map((p) => p.until("document.querySelector('.seat-help')?.textContent === 'The host ended the table.'")));
+    await Promise.all([guest, phone].map((p) => p.until(`${TROUBLE}?.textContent === 'The host ended the table.'`)));
   },
 
   /** Introduced by a tracker alone: no broker to fall back on. */
@@ -219,8 +230,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     const net = { ...WORK, brokers: [] };
     const [ada, ben] = await Promise.all([s.friend('Ada', net), s.friend('Ben', net)]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const guest = await ben.open(`#table=${await code(host)}`);
     await guest.until(SEATED);
   },
@@ -229,8 +239,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
   async 'reloads in the middle of a game'(s) {
     const [ada, ben] = await Promise.all([s.friend('Ada', WORK), s.friend('Ben', WORK)]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const guest = await ben.open(new URL(await invite(host)).hash);
     await guest.until(SEATED);
     await host.press('Start the game');
@@ -265,8 +274,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
   async 'second tabs and second thoughts'(s) {
     const [ada, ben] = await Promise.all([s.friend('Ada', WORK), s.friend('Ben', WORK)]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const key = await code(host), link = new URL(await invite(host)).hash;
     check(new RegExp(`^#table=${key}\\.[0-9a-f]{16}$`).test(link), `the link does not name the table’s key: ${link}`);
     const guest = await ben.open(link);
@@ -277,21 +285,20 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
 
     // another tab of the host neither offers the open table nor takes its place
     const second = await ada.open();
-    await second.press('Play with friends');
-    await second.press('Open a table');
-    await second.until("document.querySelector('.seat-help')?.textContent === 'You are already hosting a table in another tab.'");
-    check(!(await second.eval("!!document.querySelector('.kept')")), 'the open table is offered as closed');
+    await hostTable(second);
+    await second.until(`${TROUBLE}?.textContent === 'You are already hosting a table in another tab.'`);
+    check(!(await second.eval<string>("document.querySelector('.title-panel').textContent")).includes('Open it again'), 'the open table is offered as closed');
 
     // the host’s first tab goes, and the guest reloads and gives up waiting
     await ada.close(host);
     await guest.send('Page.reload');
     await Bun.sleep(300);
     await guest.until("document.querySelector('.connecting')");
-    await guest.press('Back');
+    await guest.press('Cancel');
     // the second tab can have the table now
     await second.eval("document.dispatchEvent(new Event('visibilitychange'))");
-    await second.until("document.querySelector('.kept') && !document.querySelector('.seat-help')");
     await second.press('Open it again');
+    await second.until(SEATED);
     check((await code(second)) === key, 'another table');
     await guest.eval(`void (location.hash = ${JSON.stringify(link)})`);
     await guest.until(`${SEATED} && __mj.online.value.room.value.seats[1].you`);
@@ -311,32 +318,34 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     await second.until("document.querySelector('.confirm[open]')");
     await second.eval("document.querySelector('.confirm .danger').click()");
     await second.until("document.querySelector('.pair-step textarea')?.value === '#nearby=abc'");
-    await guest.until("document.querySelector('.seat-help')?.textContent === 'The host ended the table.'");
+    await guest.until(`${TROUBLE}?.textContent === 'The host ended the table.'`);
 
     // and the other way round: a table of the guest’s own, and the host gives up another one for it
-    await guest.press('Open a table');
+    await hostTable(guest);
     const theirs = new URL(await invite(guest)).hash;
     await second.press('Cancel');
-    await second.press('Open a table');
+    await hostTable(second);
     await second.until(SEATED);
     await second.eval(`void (location.hash = ${JSON.stringify(theirs)})`);
     await second.until("document.querySelector('.confirm[open]')");
     await second.eval("document.querySelector('.confirm .danger').click()");
     await guest.until('__mj.online.value.room.value.seats[1].connected && __mj.online.value.room.value.seats[1].name === "Ada"');
     // the guest’s browser is closed, and the table no longer wanted
+    const old = await code(guest);
     await ben.close(guest);
     const later = await ben.open();
-    await later.press('Play with friends');
-    await later.press('Forget it');
-    await later.until("!document.querySelector('.kept')");
-    check(!(await later.eval("localStorage.getItem('mahjong:table:v1')")), 'the table is kept');
+    await hostTable(later);
+    await later.press('Start a new table');
+    check((await code(later)) !== old, 'the table is kept');
 
     // the friends screen was open already when this link came
-    await second.press('Leave the table');
-    await second.press('Open a table');
+    await atMySeat(second, 'Leave the table');
+    await hostTable(second);
     await second.until(SEATED);
     await second.press('Back');
+    await second.until("document.querySelector('.confirm[open]')");
     await second.eval("document.querySelector('.confirm .danger').click()");
+    await second.press('Join a table');
     await second.until("document.querySelector('.join')");
     await second.eval("void (location.hash = '#nearby=abc')");
     await second.until("document.querySelector('.pair-step textarea')");
@@ -346,33 +355,29 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
   async 'a match and a rematch'(s) {
     const [ada, ben, cho] = await Promise.all([s.friend('Ada', WORK, { init: HURRIED }), s.friend('Ben', WORK, { init: HURRIED, width: 844, height: 390, mobile: true }), s.friend('Cho', WORK, { init: HURRIED })]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const link = new URL(await invite(host)).hash;
     const guest = await ben.open(link);
     await guest.until(SEATED);
     const watcher = await cho.open(link);
-    await watcher.press('Stand up and watch');
+    await atMySeat(watcher, 'Stand up and watch');
     const say = (m: object) => host.eval(`__mj.online.value.send(${JSON.stringify(m)})`);
     await say({ t: 'setConfig', config: { variant: 'american', opts: { hands: 1 } }, timing: UNTIMED });
     for (const [seat, level] of [[2, 'easy'], [3, 'hard']] as const) {
-      await host.until(`!document.querySelector('[aria-label="Who sits in seat ${seat + 1}"]').disabled`);
       await say({ t: 'setSeat', seat, kind: 'bot' });
       await say({ t: 'setLevel', seat, level });
     }
-    await guest.until("document.querySelector('.lobby').textContent.includes('House player, hard') && document.querySelector('.lobby').textContent.includes('House player, easy')");
+    await guest.until("['House, easy', 'House, hard'].every((x) => document.querySelector('.places').textContent.includes(x))");
     // the rules are others than the ones this guest said yes to
-    await guest.until("document.querySelector('.seat-help')?.textContent.startsWith('The host has changed the rules')");
+    await guest.until("document.querySelector('.news')?.textContent.startsWith('The host has changed the rules')");
     await guest.press('I’m ready');
     await host.press('Start the game');
     const all = [host, guest, watcher];
     await Promise.all(all.map((p) => p.until("document.querySelector('.standings')", 75_000)));
     if (SHOTS) await Promise.all([host.screenshot(join(SHOTS, 'standings-host.png')), guest.screenshot(join(SHOTS, 'standings-guest.png'))]);
-    // two go back to the room, and the one who watches keeps looking at the standings
+    // everyone is back at the table, and the one who watches follows
     await guest.press('Play again');
-    await guest.until(SEATED);
-    await host.press('Back to the table');
-    await host.press('Start a rematch');
+    await host.press('Play again');
     await Promise.all(all.map((p) => p.until("!document.querySelector('.standings') && __mj.session.value?.view.value?.over === false")));
     await goesOn(all, 2);
   },
@@ -381,8 +386,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
   async 'paired by hand, without internet'(s) {
     const [ada, ben] = await Promise.all([s.friend('Ada', NOWHERE), s.friend('Ben', NOWHERE)]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     await host.press('Pair devices by hand');
     const shown = "document.querySelector('.pair-copy input')?.value";
     await host.until(shown);
@@ -404,11 +408,10 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
       await house.start();
       const [ada, ben] = await Promise.all([s.friend('Ada'), s.friend('Ben')]);
       const host = await ada.open('', undefined, house.url);
-      await host.press('Play with friends');
-      await host.press('Open a table');
+      await hostTable(host);
       await host.until(SEATED);
       const guest = await ben.open('', undefined, house.url);
-      await guest.press('Play with friends');
+      await guest.press('Join a table');
       const t1 = performance.now();
       await guest.press('Join Ada’s table', 20_000);
       await guest.until(SEATED);
@@ -446,8 +449,7 @@ const visit: typeof scenes = {
   async 'the public services'(s) {
     const [ada, ben, cho] = await Promise.all([s.friend('Ada'), s.friend('Ben'), s.friend('Cho')]);
     const host = await ada.open();
-    await host.press('Play with friends');
-    await host.press('Open a table');
+    await hostTable(host);
     const link = new URL(await invite(host)).hash;
     const t0 = performance.now();
     const guest = await ben.open(link);
@@ -456,7 +458,7 @@ const visit: typeof scenes = {
     await guest.until("document.querySelector('.path')", 8000);
     s.note(await guest.eval<string>("document.querySelector('.path').textContent"));
     const other = await cho.open();
-    await other.press('Play with friends');
+    await other.press('Join a table');
     await other.until("document.querySelector('[aria-label=\"Join Ada’s table\"]')", 15_000);
     s.note('the table is on the network list');
     await host.press('Start the game');

@@ -16,12 +16,13 @@ import {
   WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { dealOrder, HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type TileId, type WinRecord } from '@mahjong/engine';
+import { dealOrder, getVariant, HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type TileId, type WinRecord } from '@mahjong/engine';
 import type { Atlas } from '../art/atlas.ts';
 import { Celebration } from './celebrate.ts';
 import { Dice } from './dice.ts';
 import { HOLD_MS, TilePress } from './press.ts';
-import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
+import { framingFor, type Framing, type Shot } from './framing.ts';
+import { layout, relSeat, seatHandWorld, TW, wallSlotWorld, type LayoutInput, type Placement, type Region } from './layout.ts';
 import { roomEnvironment } from './room.ts';
 import { roomById } from './rooms.ts';
 import { FrameBudget, frameDue, openingLevel, QUALITY, renderRatio, savedLevel, saveLevel } from './quality.ts';
@@ -97,6 +98,25 @@ interface Plan {
 const LEAN_MS = 1500;
 const SIT_BACK_MS = 700;
 const smooth = (t: number) => t * t * (3 - 2 * t);
+/** From the table before a game to the game, and back (ms). */
+const GLIDE_MS = 900;
+/** How far the rack of a phone is from the eye, as a part of the way to the middle of the table. */
+const RACK_DEPTH = 0.62;
+
+/** Where the camera stands, and how far the picture is moved across the canvas (px). */
+interface Pose {
+  pitch: number;
+  distance: number;
+  x: number;
+  y: number;
+}
+
+/** Where things around the table go on the screen, in pixels of the canvas, for the shot being taken. */
+export interface Spots {
+  /** The far and near edges of the table. */
+  far: { y: number; left: number; right: number };
+  near: { y: number; left: number; right: number };
+}
 
 /** Compose simultaneous key renames across a sequence of events. */
 class RenameTracker {
@@ -152,8 +172,19 @@ export class Stage {
   private thrownBack: ReadonlySet<number> = EMPTY;
   private celebration = new Celebration();
   private dice = new Dice();
-  /** Where the camera sits to frame the whole table. */
-  private seatPose = { pos: new Vector3(), target: new Vector3(0, 0, 2.4) };
+  private shot: Shot = 'play';
+  /** The width of a panel beside the table. */
+  private side = 0;
+  /** Tiles in a full hand of the game on the table. */
+  private handSize = 14;
+  private framing: Framing = framingFor('play', 1, 1);
+  /** Where the camera sits to frame the whole table, and where it was when it set off for there. */
+  private pose: Pose = { pitch: 1, distance: 50, x: 0, y: 0 };
+  private glide: { from: Pose; at: number } | null = null;
+  /** The rack takes a turned phone, or another game, to change. */
+  private rack: LayoutInput['rack'] = null;
+  /** Told when the table moves on the screen. */
+  onFrame: (() => void) | null = null;
   /** The winner the camera leans toward, and how far along it is (0 = whole table, 1 = right in). */
   private lean: { rel: number; from: number; to: number; at: number; start: number; dur: number } | null = null;
 
@@ -162,7 +193,11 @@ export class Stage {
     atlas: Atlas,
     settings: StageSettings,
     private cb: StageCallbacks,
+    shot: Shot = 'play',
+    side = 0,
   ) {
+    this.shot = shot;
+    this.side = side;
     this.settings = settings;
     this.budget = new FrameBudget(openingLevel(settings.quality, savedLevel(), Date.now()));
     // A table that steps down keeps its antialiasing until the next one. The browser picks the graphics chip: this scene need not wake a laptop's second one.
@@ -202,6 +237,38 @@ export class Stage {
       this.warm = true;
       this.requestFrame();
     });
+  }
+
+  /**
+   * Hand the table over to another screen. It keeps what lies on it, and the camera moves over to
+   * where that screen wants the table.
+   */
+  moveTo(container: HTMLElement, cb: StageCallbacks, shot: Shot, side = 0): void {
+    this.cancelPress();
+    this.cb = cb;
+    this.interaction = { clickable: EMPTY, dimmed: EMPTY, selected: EMPTY, highlightKinds: EMPTY, wild: null, emphasis: EMPTY };
+    if (shot !== this.shot && !this.settings.reducedMotion) this.glide = { from: this.pose, at: performance.now() };
+    this.shot = shot;
+    this.side = side;
+    if (container !== this.container) {
+      this.resizeObs.disconnect();
+      this.container = container;
+      container.appendChild(this.renderer.domElement);
+      this.resizeObs.observe(container);
+    }
+    this.resize();
+  }
+
+  /** How long the camera is still on its way (ms), for what should not show before the table stands still. */
+  get arriving(): number {
+    return this.glide ? Math.max(0, this.glide.at + GLIDE_MS - performance.now()) : 0;
+  }
+
+  /** The width of the panel beside the table has changed. */
+  setSide(side: number): void {
+    if (side === this.side) return;
+    this.side = side;
+    this.resize();
   }
 
   /** What the room gives the table to reflect. */
@@ -270,12 +337,22 @@ export class Stage {
     const plan = Stage.plan(prev, view, events, instant);
     if (plan.exits.size) this.tiles.exitTo(plan.exits, performance.now(), this.settings.speed);
     this.view = view;
+    this.fitHand(view);
+    this.table.setBare(this.shot === 'room' && view.phase !== 'gameEnd' && view.phase !== 'handEnd' && view.wall.head === 0);
     const landing = this.relayout(plan, instant);
     this.updateConsole();
     this.flourish(view, events, plan, snapshot);
     if (instant) return { duration: 0, cues: snapshot ? [] : events.map(event => ({ at: 0, event })) };
     const cues = plan.cues.map(c => ({ at: c.at / this.settings.speed, event: c.event }));
     return { duration: Math.max(landing, ...cues.map(c => c.at)), cues };
+  }
+
+  /** A game with longer hands needs a longer rack. */
+  private fitHand(view: PlayerView): void {
+    const size = 3 * (getVariant(view.variant).coreRules(view.config.opts).forms?.sets ?? 4) + 2;
+    if (size === this.handSize) return;
+    this.handSize = size;
+    this.frame();
   }
 
   /** Everything around the tiles that marks a moment: the dice at the deal, and a win. */
@@ -342,7 +419,7 @@ export class Stage {
   private relayout(plan: Plan | null, instant: boolean): number {
     if (!this.view) return 0;
     this.requestFrame();
-    this.placements = layout({ view: this.view, selected: this.interaction.selected });
+    this.placements = layout({ view: this.view, selected: this.interaction.selected, rack: this.rack });
     const now = performance.now();
     const duration = this.tiles.reconcile(this.placements, {
       now,
@@ -775,16 +852,9 @@ export class Stage {
     const near = small ? 6 : 8.2;
     const far = small ? -4.4 : -6.4;
     const p = [new Vector3(0, 0.5, near), new Vector3(8.2, 0.5, 0), new Vector3(0, 0.5, far), new Vector3(-8.2, 0.5, 0)][rel]!;
-    const { position, quaternion } = this.camera;
-    const now = { pos: position.clone(), quat: quaternion.clone() };
-    this.poseCamera(this.lean?.to ?? 0);
-    this.camera.updateMatrixWorld();
-    p.project(this.camera);
-    position.copy(now.pos);
-    quaternion.copy(now.quat);
-    this.camera.updateMatrixWorld();
+    const at = this.settled(this.lean?.to ?? 0, () => this.toScreen(p));
     const r = this.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+    return { x: r.left + at.x, y: r.top + at.y };
   }
 
   // ───────────────────────────── frame loop ─────────────────────────────
@@ -805,83 +875,154 @@ export class Stage {
     this.frame();
   }
 
-  /** Frame the table: binary-search the camera distance so the key points fit the viewport. */
+  /** Frame the table: find the distance at which everything that matters fits the part of the canvas it has, and move it there. */
   private frame(): void {
-    const aspect = this.camera.aspect;
-    const pitch = (aspect >= 1.3 ? 51 : aspect >= 0.9 ? 56 : 63) * (Math.PI / 180);
-    const { pos, target } = this.seatPose;
-    target.set(0, 0, aspect >= 1.3 ? 1.2 : 1.0);
-    const pts = [
-      new Vector3(-9.5, 1.4, -12.8),
-      new Vector3(9.5, 1.4, -12.8),
-      new Vector3(0, 0, -15.2),
-      new Vector3(-12.9, 1.4, -8),
-      new Vector3(12.9, 1.4, -8),
-      new Vector3(-12.9, 1.4, 6),
-      new Vector3(12.9, 1.4, 6),
-      new Vector3(-10.5, 2.3, 13.95),
-      new Vector3(10.5, 2.3, 13.95),
-      new Vector3(-10.5, 0.95, 15.6),
-      new Vector3(10.5, 0.95, 15.6),
-    ];
-    // vertical room reserved for the HUD (bottom action bar, top info)
-    const limX = 0.985;
-    const limTop = 0.93;
-    const limBottom = -0.955;
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    const f = (this.framing = framingFor(this.shot, w, h, this.handSize, this.side));
+    const box = { left: f.inset.left, right: w - f.inset.right, top: f.inset.top, bottom: h - f.inset.bottom };
+    const points = f.points.map(([x, y, z]) => new Vector3(x, y, z));
     const tmp = new Vector3();
-    let lo = 10;
-    let hi = 140;
-    for (let it = 0; it < 30; it++) {
-      const d = (lo + hi) / 2;
-      this.camera.position.set(0, Math.sin(pitch) * d, target.z + Math.cos(pitch) * d);
-      this.camera.lookAt(target);
-      this.camera.updateMatrixWorld();
-      this.camera.updateProjectionMatrix();
-      let ok = true;
-      for (const p of pts) {
+    /** The corners of the picture of those points, unmoved, from this far. */
+    const bounds = (distance: number) => {
+      this.stand({ pitch: f.pitch, distance, x: 0, y: 0 }, 0);
+      const b = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+      for (const p of points) {
         tmp.copy(p).project(this.camera);
-        if (Math.abs(tmp.x) > limX || tmp.y > limTop || tmp.y < limBottom) {
-          ok = false;
-          break;
-        }
+        const x = ((tmp.x + 1) / 2) * w, y = ((1 - tmp.y) / 2) * h;
+        b.left = Math.min(b.left, x);
+        b.right = Math.max(b.right, x);
+        b.top = Math.min(b.top, y);
+        b.bottom = Math.max(b.bottom, y);
       }
-      if (ok) hi = d;
+      return b;
+    };
+    let lo = 18;
+    let hi = 260;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2, b = bounds(d);
+      if (b.right - b.left <= box.right - box.left && b.bottom - b.top <= box.bottom - box.top) hi = d;
       else lo = d;
     }
-    const d = hi;
-    pos.set(0, Math.sin(pitch) * d, target.z + Math.cos(pitch) * d);
+    const b = bounds(hi);
+    this.pose = {
+      pitch: f.pitch,
+      distance: hi,
+      x: (box.left + box.right - b.left - b.right) / 2,
+      // in a game the table stands on the lower edge of its place, near you; elsewhere in the middle
+      y: this.shot === 'play' && !f.rack ? box.bottom - b.bottom : (box.top + box.bottom - b.top - b.bottom) / 2,
+    };
     this.placeCamera();
-    this.camera.updateProjectionMatrix();
+    this.layRack();
+    this.onFrame?.();
   }
 
-  /** Put the camera at its seat, or part of the way (`k`) toward the winner it is leaning in to. */
-  private poseCamera(k: number): void {
-    const { pos, target } = this.seatPose;
-    const look = target.clone();
-    const back = pos.clone().sub(target);
+  /** Put the camera in a pose, or part of the way (`k`) toward the winner it is leaning in to. */
+  private stand(pose: Pose, k: number): void {
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    const look = new Vector3(0, 0, 0);
+    const back = new Vector3(0, Math.sin(pose.pitch), Math.cos(pose.pitch)).multiplyScalar(pose.distance);
     if (this.lean && k > 0) {
       // a narrow screen already fits the table edge to edge: turn toward the winner, hardly nearer
       const wide = this.camera.aspect >= 1.3;
-      const to = [new Vector3(0, 0, 5), new Vector3(4, 0, 3), new Vector3(0, 0, -3.4), new Vector3(-4, 0, 3)][this.lean.rel]!;
+      const to = [new Vector3(0, 0, 4), new Vector3(3.4, 0, 2), new Vector3(0, 0, -4), new Vector3(-3.4, 0, 2)][this.lean.rel]!;
       look.lerp(to, k * (wide ? 1 : 0.35));
-      back.multiplyScalar(1 - k * (wide ? 0.17 : 0.03));
+      back.multiplyScalar(1 - k * (wide ? 0.15 : 0.03));
     }
     this.camera.position.copy(look).add(back);
     this.camera.lookAt(look);
+    // moving the picture instead of the camera keeps the table square to the screen
+    this.camera.setViewOffset(w, h, -pose.x, -pose.y, w, h);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
   }
 
-  private placeCamera(): void {
-    this.poseCamera(this.lean?.at ?? 0);
+  /** Where the camera is: in its place, or on the way there from the last one. */
+  private poseNow(now = performance.now()): Pose {
+    const g = this.glide;
+    if (!g) return this.pose;
+    const t = smooth(Math.max(0, Math.min(1, (now - g.at) / GLIDE_MS)));
+    const mix = (key: keyof Pose) => g.from[key] + (this.pose[key] - g.from[key]) * t;
+    return { pitch: mix('pitch'), distance: mix('distance'), x: mix('x'), y: mix('y') };
+  }
+
+  private placeCamera(now?: number): void {
+    this.stand(this.poseNow(now), this.lean?.at ?? 0);
+  }
+
+  /** Work something out from where the camera will come to rest. */
+  private settled<T>(k: number, look: () => T): T {
+    this.stand(this.pose, k);
+    const found = look();
+    this.placeCamera();
+    return found;
+  }
+
+  private toScreen(p: Vector3): { x: number; y: number } {
+    p.project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.container.clientWidth, y: ((1 - p.y) / 2) * this.container.clientHeight };
+  }
+
+  /** The edges of the table on the screen, for the people who sit around it. */
+  spots(): Spots {
+    return this.settled(0, () => {
+      const side = (z: number) => {
+        const [l, r] = [-16.7, 16.7].map((x) => this.toScreen(new Vector3(x, 0.3, z))) as [{ x: number; y: number }, { x: number; y: number }];
+        return { y: l.y, left: l.x, right: r.x };
+      };
+      return { far: side(-16.7), near: side(16.7) };
+    });
+  }
+
+  /** The rack of a phone stands square to the eye, so its tiles are as large as the screen allows and never lean. */
+  private layRack(): void {
+    const r = this.framing.rack;
+    if (!r) {
+      if (!this.rack) return;
+      this.rack = null;
+    } else {
+      const w = this.container.clientWidth, h = this.container.clientHeight;
+      this.rack = this.settled(0, () => {
+        const quat = this.camera.quaternion.clone();
+        const right = new Vector3(1, 0, 0).applyQuaternion(quat), up = new Vector3(0, 1, 0).applyQuaternion(quat);
+        const forward = new Vector3(0, 0, -1).applyQuaternion(quat);
+        // near enough to the eye to stand in front of everything on the table
+        const depth = this.pose.distance * RACK_DEPTH;
+        const px = (2 * depth * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
+        const width = Math.min(r.columns, 99) * r.tile * 1.045 + r.tile * 0.28;
+        const at = (x: number, y: number) =>
+          this.camera.position.clone().addScaledVector(forward, depth).addScaledVector(right, (x - w / 2 - this.pose.x) * px).addScaledVector(up, (h / 2 - y + this.pose.y) * px);
+        // the top of a tile leans back a little, which shows its thickness
+        const lean = quat.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.1));
+        const scale = (r.tile * px) / TW;
+        return {
+          columns: r.columns,
+          slot: (row, column, last) => ({
+            pos: at(w / 2 - width / 2 + (column + 0.5) * r.tile * 1.045 + (last ? r.tile * 0.28 : 0), h - r.base - (r.rows - 1 - Math.min(row, r.rows - 1)) * r.pitch),
+            quat: lean.clone(),
+            scale,
+          }),
+          lift: up.clone().multiplyScalar(r.tile * 0.24 * px),
+        };
+      });
+    }
+    if (this.view) this.relayout(null, true);
   }
 
   /** Returns true while the camera is on its way. */
   private moveCamera(now: number): boolean {
+    const gliding = this.glide !== null;
+    if (this.glide && now - this.glide.at >= GLIDE_MS) this.glide = null;
     const l = this.lean;
-    if (!l || l.at === l.to) return false;
-    const t = Math.max(0, Math.min(1, (now - l.start) / l.dur));
-    l.at = t >= 1 ? l.to : l.from + (l.to - l.from) * smooth(t);
-    this.placeCamera();
-    if (l.at === 0 && l.to === 0) this.lean = null;
+    const leaning = !!l && l.at !== l.to;
+    if (leaning) {
+      const t = Math.max(0, Math.min(1, (now - l.start) / l.dur));
+      l.at = t >= 1 ? l.to : l.from + (l.to - l.from) * smooth(t);
+    }
+    if (!leaning && !gliding) return false;
+    this.placeCamera(now);
+    if (l?.at === 0 && l.to === 0) this.lean = null;
     return true;
   }
 

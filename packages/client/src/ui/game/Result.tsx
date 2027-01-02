@@ -276,19 +276,91 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
 }
 
 /** "Lady Crane is below zero", "You and Lady Crane are below zero". */
-function goneBroke(s: GameSession, seats: Seat[]): string {
+export function goneBroke(s: GameSession, seats: Seat[]): string {
   const names = seats.map((x) => seatName(s, x));
   if (names.length > 1) return t('{names} are below zero', { names: both(names) });
   return s.seats.value[seats[0]!]?.you ? t('You are below zero') : t('{name} is below zero', { name: names[0]! });
 }
 
+/** All there is to say about a hand: each win, what was paid for what, and where that leaves everybody. */
+export function HandReport({ s, view, result, wins }: { s: GameSession; view: PlayerView; result: HandResult | null; wins: readonly WinRecord[] }) {
+  const [tab, setTab] = useState(0);
+  useEffect(() => setTab(0), [result, s]);
+  const stakes = stakesOf(view);
+  const staked = stakes > 1 && t('These amounts include the ×{stakes} stakes.', { stakes });
+  const w = wins[Math.min(tab, wins.length - 1)];
+  return (
+    <>
+      {w && (
+        <>
+          {wins.length > 1 ? (
+            <div class="result-tabs segmented" role="tablist">
+              {wins.map((x, i) => (
+                <button key={i} role="tab" aria-selected={i === tab} onClick={() => setTab(i)}>
+                  {seatName(s, x.seat)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <WinDetail key={w.seat} s={s} view={view} w={w} />
+        </>
+      )}
+      {result && result.kind !== 'win' && (
+        <div class="result-head">
+          <div>
+            <h2>{result.kind === 'abortive' ? t('Hand abandoned') : t('Exhaustive draw')}</h2>
+            <p>
+              {result.kind === 'abortive'
+                ? abortText(result)
+                : !result.wins.length && !result.tenpai.length && !result.transfers.length
+                  ? t('The wall ran out without a winner. There is no draw payment.')
+                : result.wins.length
+                  ? stillIn(result)
+                : result.tenpai.length
+                  ? t('The wall ran out with no winner. Ready: {names}.', { names: listed(result.tenpai.map((x) => seatName(s, x))) })
+                  : t('The wall ran out without a winner.')}
+            </p>
+          </div>
+        </div>
+      )}
+      {result?.notes.length ? (
+        <ul style={{ margin: 0, paddingLeft: '1.1rem', color: 'var(--ivory-2)' }}>
+          {result.notes.map((n, i) => (
+            <li key={i}>{n.seat !== null ? t('{name}: {news}', { name: seatName(s, n.seat), news: tr(n.text) }) : tr(n.text)}</li>
+          ))}
+        </ul>
+      ) : null}
+      {result?.kongPayments && (
+        <div class="score-math">
+          <h3>{t('Kong payments')}</h3>
+          <p>{para(t('Paid during play and included in the hand totals below.'), staked)}</p>
+          <Transfers s={s} view={view} transfers={result.kongPayments} showRecipient />
+        </div>
+      )}
+      {result && result.transfers.length > 0 && (
+        <div class="score-math">
+          <h3>{t('Draw payments')}</h3>
+          {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
+          {staked ? <p>{staked}</p> : null}
+          <Transfers s={s} view={view} transfers={result.transfers} showRecipient />
+        </div>
+      )}
+      {result && (
+        <div class="hand-net">
+          <h3>{t('Scores after the hand')}</h3>
+          {view.players.some((p) => p.riichi?.accepted) && <p>{t('Each riichi declaration costs {sum}. The hand totals below include that cost.', { sum: worth(view, 1000) })}</p>}
+          <Payments s={s} view={view} result={result} />
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView }) {
   const result = view.phase === 'handEnd' ? view.lastResult : null;
   const lessonWin = s.tutorial?.complete.value ? s.tutorial.win : null;
-  const [tab, setTab] = useState(0);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
-    setTab(0);
     setHidden(false);
   }, [result, s]);
   // The table has a moment to itself before the sheet comes up. Anyone in a hurry can cut it short.
@@ -320,75 +392,11 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
       </div>
     );
   }
-  const stakes = stakesOf(view);
-  const staked = stakes > 1 && t('These amounts include the ×{stakes} stakes.', { stakes });
   const broke = result ? brokeSeats(view, result.points) : [];
-  const wins = result?.wins ?? (lessonWin ? [lessonWin] : []);
-  const w = wins[Math.min(tab, wins.length - 1)];
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label={t('Hand result')}>
       <div class="result plaque">
-        {w && (
-          <>
-            {wins.length > 1 ? (
-              <div class="result-tabs segmented" role="tablist">
-                {wins.map((x, i) => (
-                  <button key={i} role="tab" aria-selected={i === tab} onClick={() => setTab(i)}>
-                    {seatName(s, x.seat)}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <WinDetail key={w.seat} s={s} view={view} w={w} />
-          </>
-        )}
-        {result && result.kind !== 'win' && (
-          <div class="result-head">
-            <div>
-              <h2>{result.kind === 'abortive' ? t('Hand abandoned') : t('Exhaustive draw')}</h2>
-              <p>
-                {result.kind === 'abortive'
-                  ? abortText(result)
-                  : !result.wins.length && !result.tenpai.length && !result.transfers.length
-                    ? t('The wall ran out without a winner. There is no draw payment.')
-                  : result.wins.length
-                    ? stillIn(result)
-                  : result.tenpai.length
-                    ? t('The wall ran out with no winner. Ready: {names}.', { names: listed(result.tenpai.map((x) => seatName(s, x))) })
-                    : t('The wall ran out without a winner.')}
-              </p>
-            </div>
-          </div>
-        )}
-        {result?.notes.length ? (
-          <ul style={{ margin: 0, paddingLeft: '1.1rem', color: 'var(--ivory-2)' }}>
-            {result.notes.map((n, i) => (
-              <li key={i}>{n.seat !== null ? t('{name}: {news}', { name: seatName(s, n.seat), news: tr(n.text) }) : tr(n.text)}</li>
-            ))}
-          </ul>
-        ) : null}
-        {result?.kongPayments && (
-          <div class="score-math">
-            <h3>{t('Kong payments')}</h3>
-            <p>{para(t('Paid during play and included in the hand totals below.'), staked)}</p>
-            <Transfers s={s} view={view} transfers={result.kongPayments} showRecipient />
-          </div>
-        )}
-        {result && result.transfers.length > 0 && (
-          <div class="score-math">
-            <h3>{t('Draw payments')}</h3>
-            {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
-            {staked ? <p>{staked}</p> : null}
-            <Transfers s={s} view={view} transfers={result.transfers} showRecipient />
-          </div>
-        )}
-        {result && (
-          <div class="hand-net">
-            <h3>{t('Scores after the hand')}</h3>
-            {view.players.some((p) => p.riichi?.accepted) && <p>{t('Each riichi declaration costs {sum}. The hand totals below include that cost.', { sum: worth(view, 1000) })}</p>}
-            <Payments s={s} view={view} result={result} />
-          </div>
-        )}
+        <HandReport s={s} view={view} result={result} wins={result?.wins ?? (lessonWin ? [lessonWin] : [])} />
         <div class="result-foot">
           <span class="note">{broke.length ? t('{who}, so the match ends here.', { who: goneBroke(s, broke) }) : result?.dealerRepeats ? t('The dealer keeps the deal.') : ''}</span>
           <button class="btn quiet small" onClick={() => {
@@ -406,62 +414,6 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
             <LessonDone m={s.tutorial} />
           </div>
         ) : null}
-      </div>
-    </div>
-  );
-}
-
-export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view: PlayerView; onLeave: () => void; onRematch?: () => void }) {
-  const st = view.standings;
-  if (!st || view.phase !== 'gameEnd') return null;
-  const rules = getVariant(view.variant).coreRules(view.config.opts);
-  const broke = brokeSeats(view, view.players.map((p) => p.points));
-  const money = pointValueOf(view) > 0;
-  const record = money && s.transport.kind === 'local' ? winnings.value : null;
-  return (
-    <div class="overlay" role="dialog" aria-modal="true" aria-label={t('Final standings')}>
-      <div class="result plaque">
-        <div class="result-head">
-          <div>
-            <h2>{t('Final standings')}</h2>
-            <p>
-              {para(
-                t('{ruleset}, one hand played.|{ruleset}, {n} hands played.', { ruleset: tr(getVariant(view.variant).name), n: view.handsPlayed }),
-                broke.length > 0 && t('{who}, which ended the match.', { who: goneBroke(s, broke) }),
-              )}
-            </p>
-          </div>
-        </div>
-        <div class="standings">
-          {st
-            .slice()
-            .sort((a, b) => a.rank - b.rank)
-            .map((x) => (
-              <div key={x.seat} class={`standing${x.rank === 1 ? ' first' : ''}`}>
-                <span class="rank">{x.rank}</span>
-                <img src={portrait(s.seats.value[x.seat]?.avatar)} alt="" />
-                <b>{seatName(s, x.seat)}</b>
-                <span class="final num">
-                  {sum(view, x.points)}
-                  {/* without a stack to start from, the total already is the change */}
-                  {money && rules.startingPoints ? <small class={`delta ${x.points < rules.startingPoints ? 'down' : 'up'}`}>{change(view, x.points - rules.startingPoints)}</small> : null}
-                  {rules.riichi ? <small>{t('{score} after uma', { score: (x.score > 0 ? '+' : '') + x.score.toFixed(1) })}</small> : null}
-                  {rules.placementPoints && <small>{t('{n} table point|{n} table points', { n: x.score.toLocaleString('en-US', { maximumFractionDigits: 2 }) })}</small>}
-                </span>
-              </div>
-            ))}
-        </div>
-        {record ? <p class="winnings">{t('{standing} after your first match for money against the house.|{standing} after {n} matches for money against the house.', { standing: standing(record), n: record.matches })}</p> : null}
-        <div class="result-foot">
-          <button class={onRematch ? 'btn quiet' : 'btn primary'} onClick={onLeave}>
-            {s.transport.kind === 'online' ? t('Back to the table') : t('Back to the title')}
-          </button>
-          {onRematch ? (
-            <button class="btn primary" onClick={onRematch}>
-              {t('Play again')}
-            </button>
-          ) : null}
-        </div>
       </div>
     </div>
   );

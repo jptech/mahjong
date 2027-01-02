@@ -4,11 +4,12 @@ import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { settings } from '../state/settings.ts';
 import { returnTo, screen, settingsOpen } from '../state/app.ts';
 import { Title } from './Title.tsx';
-import { Setup } from './Setup.tsx';
 import { Game } from './game/Game.tsx';
 import { Rules } from './Rules.tsx';
 import { Settings } from './Settings.tsx';
 import { Online } from './Online.tsx';
+import { Solo } from './table/Solo.tsx';
+import { openSolo } from '../state/solo.ts';
 import { TileNameLayer } from './TileNames.tsx';
 import { Learn } from './Learn.tsx';
 import { Drills } from './Drills.tsx';
@@ -30,16 +31,16 @@ export function App() {
     <>
       {screen.value === 'loading' ? <div class="loading">{t('Setting out the tiles…')}</div> : null}
       {screen.value === 'title' ? <Title /> : null}
-      {/* Reading a chapter must preserve the pending setup or open room editor. */}
+      {/* reading a chapter keeps the table, and the choice of a game that is open on it */}
       {screen.value === 'setup' || (screen.value === 'rules' && returnTo.value === 'setup') ?
-        <div style={{ display: screen.value === 'setup' ? 'contents' : 'none' }}><Setup /></div> : null}
+        <div style={{ display: screen.value === 'setup' ? 'contents' : 'none' }}><Solo open={openSolo} /></div> : null}
       {screen.value === 'online' || (screen.value === 'rules' && returnTo.value === 'online') ?
         <div style={{ display: screen.value === 'online' ? 'contents' : 'none' }}><Online /></div> : null}
       {screen.value === 'learn' ? <Learn /> : null}
       {screen.value === 'drills' ? <Drills /> : null}
       {screen.value === 'rules' ? <Rules /> : null}
-      {/* the game stays mounted under the rules page so the table keeps its state */}
-      {screen.value === 'game' || (screen.value === 'rules' && hasSession()) ? (
+      {/* the same for a game */}
+      {screen.value === 'game' || (screen.value === 'rules' && returnTo.value === 'game') ? (
         <div style={{ display: screen.value === 'game' ? 'contents' : 'none' }}>
           <Game />
         </div>
@@ -48,9 +49,4 @@ export function App() {
       <TileNameLayer />
     </>
   );
-}
-
-import { session } from '../state/app.ts';
-function hasSession() {
-  return session.value !== null;
 }

@@ -8,7 +8,7 @@ import { atlas, online, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
 import { roomById } from './scene/rooms.ts';
-import { stageRef } from './ui/game/Game.tsx';
+import { stageRef } from './ui/stage.ts';
 import { pendingInvite } from './ui/Online.tsx';
 import { INVITE } from './net/pairing.ts';
 import { t } from './i18n/index.ts';

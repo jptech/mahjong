@@ -105,7 +105,7 @@ const supported = typeof RTCPeerConnection !== 'undefined' && typeof Compression
 export function Pairing(props: PairProps) {
   if (supported) return <Pair {...props} />;
   return (
-    <div class="lobby">
+    <div class="pairing">
       <p>{t('Pairing needs a browser with WebRTC and compression support. Try updating your browser.')}</p>
       <div><button class="btn" onClick={props.done}>{t('Back')}</button></div>
     </div>
@@ -157,10 +157,10 @@ function Pair({ host, code, invite, done }: PairProps) {
     setShare(host ? pageAddress() + text : text);
     setBusy(false);
     setInput('');
-    root.current?.closest('.sheet-body')?.scrollTo(0, 0);
+    root.current?.closest('.sheet-card, .title-screen')?.scrollTo(0, 0);
   };
   useEffect(() => {
-    root.current?.closest('.sheet-body')?.scrollTo(0, 0);
+    root.current?.closest('.sheet-card, .title-screen')?.scrollTo(0, 0);
     if (host && code) {
       void prepare({ table: host.table, code, id: nonce() }).catch(() => fail(t('Could not create an invite. Check WebRTC access and try again.')));
     }
@@ -196,7 +196,7 @@ function Pair({ host, code, invite, done }: PairProps) {
   };
 
   return (
-    <div class="lobby" ref={root}>
+    <div class="pairing" ref={root}>
       <section class="pair-panel">
         {share && !failed && !scan ? <Share text={share} invite={!!host} /> : null}
         <div class="pair-step">
@@ -204,7 +204,7 @@ function Pair({ host, code, invite, done }: PairProps) {
           {!failed && <p>{host ? t('Have your guest scan the invite or open the link. Then scan their reply here. Each player needs a new invite.')
             : share ? t('Keep this page open. The host can scan this code or paste your reply into the original invite screen.')
             : t('Join the host’s Wi-Fi. Only accept invites from people you trust. The host’s device runs the game.')}</p>}
-          {error && <div class="seat-help" role="alert">{error}</div>}
+          {error && <p class="warning" role="alert">{error}</p>}
           {busy ? <p role="status">{host && share ? t('Connecting to player…') : t('Preparing connection…')}</p>
             : !failed && (host || !share) ? scan ? <Scanner read={submit} stop={msg => { setScan(false); setError(msg ?? ''); }} />
               : <>
