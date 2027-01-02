@@ -4,7 +4,7 @@
  * would not let one of them win (no yaku, too few faan, furiten), why. It reports the hand without
  * a tile you have just drawn, which is the hand you return to when you throw that tile back.
  */
-import type { PlayerView } from '@mahjong/engine';
+import { getVariant, type PlayerView } from '@mahjong/engine';
 import { handStatus, waitLabel, winningLeft } from '../../state/hints.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -13,6 +13,8 @@ export function HandStatus({ view }: { view: PlayerView }) {
   if (!st) return null;
   const { hint, note } = st;
   const dead = hint.shanten !== 0;
+  // where nobody wins on a discard, waiting for your own draw is how the game goes and no warning
+  const drawOnly = hint.ways === 'selfDraw' && !getVariant(view.variant).coreRules(view.config.opts).noDiscardWins;
   // the heading carries the gist by itself: on a small screen it is all there is room for
   const head = dead
     ? hint.ways === 'none' ? 'One tile from complete, but it can’t win yet' : 'No winning copies unseen'
@@ -23,7 +25,7 @@ export function HandStatus({ view }: { view: PlayerView }) {
         ? hint.reason === 'Self-draw or rob a kong' ? 'Ready by draw or robbing a kong' : 'Ready: self-draw only'
         : hint.ways === 'discard' ? 'Ready on a discard only' : 'Ready: waiting on';
   return (
-    <div class={`hand-status plaque${dead || hint.furiten || hint.ways === 'selfDraw' || hint.ways === 'discard' ? ' blocked' : ''}`} role="status">
+    <div class={`hand-status plaque${dead || hint.furiten || drawOnly || hint.ways === 'discard' ? ' blocked' : ''}`} role="status">
       <small class="head">{head}</small>
       <span class="tiles">
         {hint.anyTile ? <small class="num">{winningLeft(hint)} unseen</small> : hint.waits.map((w) => (

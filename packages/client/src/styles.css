@@ -1077,7 +1077,7 @@ details.more {
   letter-spacing: 0.02em;
 }
 .hand-status.blocked .head,
-.hand-status .note {
+.hand-status.blocked .note {
   color: #ffb4a6;
 }
 .hand-status .note {
