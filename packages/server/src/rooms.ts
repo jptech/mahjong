@@ -17,12 +17,13 @@
  *    Wrong protocol ⇒ error bad_protocol, then the socket is closed (4000). Any message other
  *    than hello/ping before hello ⇒ error hello_required.
  * 2. Lobby (room.phase 'lobby' or 'finished'):
- *      createRoom {config, timing?} ⇒ room   (you are host, seated at 0, other seats open)
+ *      createRoom {config, timing?, level?} ⇒ room   (you are host, seated at 0, other seats open)
  *      joinRoom {code}              ⇒ room   (you join as a spectator; code is case-insensitive;
  *                                              if a match is running you also get a snapshot)
  *      takeSeat {seat}              open seats only; moves you if you are already seated
  *      ready {ready}                seated humans only
  *      host only: setConfig {config, timing?} (resets everyone's ready flag),
+ *                 setLevel {level} (how hard the house plays),
  *                 setSeat {seat, kind:'bot'|'open', persona?} (a human in that seat is moved to
  *                 the spectators — this is also how the host can kick or unseat themself),
  *                 start
@@ -50,7 +51,7 @@
  * session_replaced, close code 4001). Flooding closes with 4008; a full server closes with 1013.
  * Empty rooms are deleted shortly after the last member leaves.
  */
-import { persona as personaById } from '@mahjong/ai';
+import { isLevel, persona as personaById, type Level } from '@mahjong/ai';
 import { seatCount, type RulesetConfig, type Seat } from '@mahjong/engine';
 import {
   DEFAULT_PACING,
@@ -190,6 +191,7 @@ export class Room {
     readonly code: string,
     public config: RulesetConfig,
     public timing: TimingConfig,
+    public level: Level,
   ) {
     this.seats = Array.from({ length: seatCount(config) }, () => ({ kind: 'open' }));
   }
@@ -416,7 +418,7 @@ export class Lobby {
     if (!s) return fail('hello_required', 'send hello first');
     switch (msg.t) {
       case 'createRoom':
-        return this.createRoom(s, msg.config, msg.timing);
+        return this.createRoom(s, msg.config, msg.timing, msg.level);
       case 'joinRoom':
         return this.joinRoom(s, msg.code);
       case 'leaveRoom':
@@ -425,6 +427,8 @@ export class Lobby {
         return;
       case 'setConfig':
         return this.setConfig(s, msg.config, msg.timing);
+      case 'setLevel':
+        return this.setLevel(s, msg.level);
       case 'setSeat':
         return this.setSeat(s, msg.seat, msg.kind, msg.persona);
       case 'takeSeat':
@@ -488,13 +492,14 @@ export class Lobby {
     this.sendSnapshot(s, room);
   }
 
-  private createRoom(s: Session, config: RulesetConfig, timing: TimingConfig | undefined): void {
+  private createRoom(s: Session, config: RulesetConfig, timing: TimingConfig | undefined, level = 'normal'): void {
     if (this.rooms.size >= this.o.maxRooms) return fail('server_full', 'too many rooms, try again later');
     const cfg = sanitizeConfig(config) ?? fail('bad_config', `unknown variant ${String(config.variant)}`);
+    if (!isLevel(level)) return fail('bad_level', `unknown level ${level}`);
     if (s.room) this.leave(s);
     let code = randomCode();
     while (this.rooms.has(code)) code = randomCode();
-    const room = new Room(code, cfg, { ...(timing ?? DEFAULT_TIMING) });
+    const room = new Room(code, cfg, { ...(timing ?? DEFAULT_TIMING) }, level);
     this.rooms.set(code, room);
     room.members.add(s);
     room.seats[0] = { kind: 'human', session: s, ready: false };
@@ -530,6 +535,14 @@ export class Lobby {
     room.config = next;
     if (timing) room.timing = { ...timing };
     for (const x of room.seats) if (x.kind === 'human') x.ready = false;
+    this.broadcastRoom(room);
+  }
+
+  private setLevel(s: Session, level: string): void {
+    const room = this.requireHost(s);
+    this.requireLobby(room);
+    if (!isLevel(level)) return fail('bad_level', `unknown level ${level}`);
+    room.level = level;
     this.broadcastRoom(room);
   }
 
@@ -656,7 +669,7 @@ export class Lobby {
     const seats: SeatSetup[] = room.seats.map((x) => {
       if (x.kind === 'human') return { kind: 'human', name: x.session.name, avatar: x.session.avatar, persona: AUTOPLAY_PERSONA };
       const p = personaById(x.kind === 'bot' ? x.persona : AUTOPLAY_PERSONA);
-      return { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id };
+      return { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id, level: room.level };
     });
     room.match?.dispose();
     const host = new MatchHost({ config: room.config, seats, seed: this.opts.seed?.(), timing: room.timing, ...this.matchOptions(room) });
@@ -720,7 +733,7 @@ export class Lobby {
   private botTakeover(room: Room, seat: Seat): void {
     const p = personaById(pickPersona(room.personas()));
     room.seats[seat] = { kind: 'bot', persona: p.id };
-    room.match?.replaceSeat(seat, { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id });
+    room.match?.replaceSeat(seat, { kind: 'bot', name: p.name, avatar: p.portrait, persona: p.id, level: room.level });
     this.persistSoon(room);
   }
 
@@ -809,6 +822,7 @@ export class Lobby {
       seats,
       phase: room.phase,
       timing: room.timing,
+      level: room.level,
       spectators: room.spectators().map((s) => ({ name: s.name, avatar: s.avatar, connected: s.client !== null, you: s === viewer })),
       youAreHost: viewer !== null && room.host === viewer,
     };
@@ -837,6 +851,7 @@ export class Lobby {
       code: room.code,
       savedAt: Date.now(),
       match: m.serialize(),
+      level: room.level,
       humans: room.seats.map((x) => (x.kind === 'human' ? member(x.session) : null)),
       spectators: room.spectators().map(member),
       hostToken: room.host?.token ?? null,
@@ -860,7 +875,7 @@ export class Lobby {
     if (this.rooms.has(data.code)) return false;
     const saved = data.match;
     const config = sanitizeConfig(saved.config) ?? fail('bad_config', `unknown variant ${String(saved.config.variant)}`);
-    const room = new Room(data.code, config, saved.timing);
+    const room = new Room(data.code, config, saved.timing, isLevel(data.level) ? data.level : 'hard');
     const host = MatchHost.restore(saved, this.matchOptions(room));
     if (host.over) {
       host.dispose();

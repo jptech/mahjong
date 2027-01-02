@@ -60,6 +60,8 @@ export interface RoomInfo {
   seats: SeatInfo[];
   phase: 'lobby' | 'playing' | 'finished';
   timing: TimingConfig;
+  /** How hard the house plays (a level id; absent from older hosts). */
+  level?: string;
   /** Unseated members (online server only). */
   spectators?: SpectatorInfo[];
   /** Is the recipient the host? (online server only; covers a spectating host) */
@@ -84,11 +86,12 @@ export const UNTIMED: TimingConfig = { enabled: false, turn: 8, claim: 6, bank: 
 
 export type ClientMessage =
   | { t: 'hello'; protocol: number; name: string; avatar: string; token?: string }
-  | { t: 'createRoom'; config: RulesetConfig; timing?: TimingConfig }
+  | { t: 'createRoom'; config: RulesetConfig; timing?: TimingConfig; level?: string }
   | { t: 'joinRoom'; code: string }
   | { t: 'leaveRoom' }
   | { t: 'setConfig'; config: RulesetConfig; timing?: TimingConfig }
   | { t: 'setSeat'; seat: Seat; kind: 'bot' | 'open'; persona?: string }
+  | { t: 'setLevel'; level: string }
   | { t: 'takeSeat'; seat: Seat }
   | { t: 'ready'; ready: boolean }
   | { t: 'start' }
@@ -115,7 +118,7 @@ export type ServerMessage =
  * - chat_rate_limited: too many chat lines
  * - server_full: room / connection / session cap reached
  * - room_not_found, room_full, not_in_room, not_host, not_seated, seat_taken, not_ready, bad_phase
- * - bad_config (unknown variant), bad_persona
+ * - bad_config (unknown variant), bad_persona, bad_level
  * - rejected: the match refused an `action` (message holds the reason, e.g. "stale decision")
  * - internal: unexpected server error (logged); the request had no effect or a partial one
  */
@@ -139,6 +142,7 @@ export type ErrorCode =
   | 'bad_phase'
   | 'bad_config'
   | 'bad_persona'
+  | 'bad_level'
   | 'rejected'
   | 'internal';
 
@@ -213,7 +217,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         ? (m as ClientMessage)
         : null;
     case 'createRoom':
-      return validConfig(m['config']) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
+      return validConfig(m['config']) && (m['level'] === undefined || isStr(m['level'], 16)) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
     case 'setConfig':
       return validConfig(m['config']) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
     case 'joinRoom':
@@ -222,6 +226,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isInt(m['seat'], 0, 3) && (m['kind'] === 'bot' || m['kind'] === 'open') && (m['persona'] === undefined || isStr(m['persona'], 32))
         ? (m as ClientMessage)
         : null;
+    case 'setLevel':
+      return isStr(m['level'], 16) ? (m as ClientMessage) : null;
     case 'takeSeat':
       return isInt(m['seat'], 0, 3) ? (m as ClientMessage) : null;
     case 'ready':

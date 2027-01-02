@@ -8,7 +8,7 @@ export interface Persona {
   title: string;
   portrait: string;
   blurb: string;
-  /** 0..1 — efficiency accuracy (low values make occasional suboptimal discards). */
+  /** 0..1 — how well they read a hand and the table. See `lapses` for what a low value costs. */
   skill: number;
   /** 0..1 — willingness to push against threats. */
   aggression: number;
@@ -36,3 +36,44 @@ export const PERSONA_BY_ID: Record<string, Persona> = Object.fromEntries(PERSONA
 export function persona(id: string): Persona {
   return PERSONA_BY_ID[id] ?? PERSONAS[0]!;
 }
+
+/**
+ * How hard the table plays. Temperament stays with the character (General Tiger pushes at every
+ * level); the level decides where on the skill scale the whole cast sits.
+ */
+export type Level = 'easy' | 'normal' | 'hard';
+
+export const LEVELS: { id: Level; name: string; blurb: string }[] = [
+  { id: 'easy', name: 'Easy', blurb: 'They misjudge their hands, miss chances and seldom notice danger.' },
+  { id: 'normal', name: 'Normal', blurb: 'They play a sensible game, with a few mistakes you can use.' },
+  { id: 'hard', name: 'Hard', blurb: 'They rarely waste a tile, and they watch what you discard.' },
+];
+
+/** The skill of the weakest and strongest character imaginable at each level. */
+const SKILL_RANGE: Record<Level, [number, number]> = { easy: [0, 0.2], normal: [0.45, 0.7], hard: [0.9, 1] };
+
+export function isLevel(x: unknown): x is Level {
+  return LEVELS.some((l) => l.id === x);
+}
+
+/** The character playing at a level. Without one (older saves) the house plays its best. */
+export function atLevel(p: Persona, level: Level | undefined): Persona {
+  const [lo, hi] = SKILL_RANGE[isLevel(level) ? level : 'hard'];
+  return { ...p, skill: lo + (hi - lo) * p.skill };
+}
+
+/** What falling short of perfect skill (1) costs. Mistakes are misjudgements, never random moves. */
+export function lapses(skill: number): { misread: number; overlook: number; notice: number } {
+  const gap = 1 - skill;
+  return {
+    /** Spread of the error when judging what a hand is worth: close choices go wrong, clear ones seldom do. */
+    misread: 0.42 * gap,
+    /** Chance of not seeing a call or a riichi at all. A win on offer is always seen. */
+    overlook: 0.3 * gap,
+    /** Share of an opponent's threat that registers. */
+    notice: Math.min(1, 0.15 + skill),
+  };
+}
+
+/** A roughly normal random number (mean 0, deviation 1). Exactly 0 from a steady 0.5. */
+export const wobble = (rand: () => number): number => 2 * (rand() + rand() + rand() - 1.5);

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { effect, signal } from '@preact/signals';
 import { defaultsOf, getVariant, VARIANT_LIST, WIND_KANJI, type RulesetConfig, type VariantId } from '@mahjong/engine';
-import { PERSONAS, persona } from '@mahjong/ai';
+import { LEVELS, PERSONAS, persona } from '@mahjong/ai';
 import { DEFAULT_TIMING, UNTIMED, type RoomInfo } from '@mahjong/protocol';
 import { BACKDROP, portrait } from './art.ts';
 import { go, online, screen, session } from '../state/app.ts';
@@ -11,7 +11,7 @@ import { OnlineClient, rememberedRoom } from '../net/online.ts';
 import { NearbyHost, serverEnabled, type Nearby } from '../net/nearby.ts';
 import { Pairing } from './Pairing.tsx';
 import { GameSession, type SeatDisplay } from '../state/session.ts';
-import { RulesetEditor, VariantList } from './Setup.tsx';
+import { LevelPicker, RulesetEditor, VariantList } from './Setup.tsx';
 import { KEYS } from '../state/storage.ts';
 
 function seatsOf(room: RoomInfo): SeatDisplay[] {
@@ -129,7 +129,7 @@ function Home({ c }: { c: OnlineClient }) {
           <p style={{ color: 'var(--ivory-2)', margin: '0 0 1rem', maxWidth: '50ch' }}>
             You get a room code to share. You can change the rules and seats before you start.
           </p>
-          <button class="btn primary" onClick={() => c.createRoom(config, DEFAULT_TIMING)}>
+          <button class="btn primary" onClick={() => c.createRoom(config, last.level, DEFAULT_TIMING)}>
             Create a room
           </button>
         </section>
@@ -201,6 +201,7 @@ function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: ()
   const [copied, setCopied] = useState(false);
   const [editRules, setEditRules] = useState(false);
   const v = getVariant(room.config.variant);
+  const level = LEVELS.find((l) => l.id === room.level);
   const humansReady = room.seats.every((s) => s.kind !== 'human' || s.ready || s.seat === room.hostSeat);
   const link = `${location.origin}${location.pathname}?room=${room.code}`;
   const setConfig = (config: RulesetConfig) => c.send({ t: 'setConfig', config, timing: room.timing });
@@ -253,7 +254,7 @@ function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: ()
                 <br />
                 <small style={{ color: 'var(--ivory-3)' }}>
                   {s.kind === 'bot'
-                    ? 'House player'
+                    ? `House player${level ? `, ${level.name.toLowerCase()}` : ''}`
                     : s.kind === 'open'
                       ? 'Waiting for a player, or the house fills it'
                       : !s.connected
@@ -294,6 +295,15 @@ function Room({ c, room, invite }: { c: OnlineClient; room: RoomInfo; invite: ()
               </span>
             </div>
           ))}
+          {host && level && room.phase !== 'playing' && room.seats.some((s) => s.kind !== 'human') ? (
+            <div class="house-level">
+              <h3>House players</h3>
+              <LevelPicker level={level.id} onLevel={(id) => {
+                updateSettings({ level: id });
+                c.send({ t: 'setLevel', level: id });
+              }} />
+            </div>
+          ) : null}
           {room.spectators?.length ? (
             <p style={{ color: 'var(--ivory-3)', fontSize: 'var(--t-sm)' }}>Watching: {room.spectators.map((x) => x.name).join(', ')}</p>
           ) : null}
@@ -367,7 +377,7 @@ function NearbyHome({ join }: { join: () => void }) {
   const supported = typeof RTCPeerConnection !== 'undefined' && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
   const host = () => {
     const variant = VARIANT_LIST.find(v => v.id === settings.value.lastVariant)?.id ?? 'riichi';
-    connect(new NearbyHost()).createRoom({ variant, opts: settings.value.lastOpts?.[variant] ?? {} }, UNTIMED);
+    connect(new NearbyHost()).createRoom({ variant, opts: settings.value.lastOpts?.[variant] ?? {} }, settings.value.level, UNTIMED);
   };
   return (
     <div class="lobby">

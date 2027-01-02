@@ -4,7 +4,7 @@ import {
   type Action, type AmericanPlan, type Meld, type PlayerView, type TileId,
 } from '@mahjong/engine';
 import { seenCounts } from './analysis.ts';
-import type { Persona } from './personas.ts';
+import { lapses, wobble, type Persona } from './personas.ts';
 
 interface Advice {
   say: string;
@@ -15,11 +15,16 @@ interface Advice {
   count?: number;
 }
 
+/** How far a full misreading moves a tile's worth (a tile the plan keeps is worth 25) and a call's merit. */
+const TILE_ERROR = 36;
+const MERIT_ERROR = 1.6;
+
 const ck = (t: TileId) => isBonusId(t) ? 34 : kindOf(t);
 const tile = (t: TileId) => '[' + tileToString(t, false) + ']';
 const rack = (v: PlayerView) => v.drawn === null ? v.hand : [...v.hand, v.drawn];
 
-function spareFirst(view: PlayerView, plan: AmericanPlan | null, defense: number) {
+/** `misjudged` is added to what each tile seems worth: 0 for a player who reads the rack perfectly. */
+function spareFirst(view: PlayerView, plan: AmericanPlan | null, defense: number, misjudged: () => number) {
   const tiles = rack(view);
   const unseen = seenCounts(view).unseen;
   const matches = new Map<number, number>();
@@ -40,7 +45,8 @@ function spareFirst(view: PlayerView, plan: AmericanPlan | null, defense: number
     }
     return weight + unseen[k]! * 0.18;
   };
-  return tiles.toSorted((a, b) => cost(a) - cost(b));
+  const worth = new Map(tiles.map((t) => [t, cost(t) + misjudged()]));
+  return tiles.toSorted((a, b) => worth.get(a)! - worth.get(b)!);
 }
 
 function exposure(view: PlayerView, tiles: TileId[]): Meld {
@@ -54,12 +60,16 @@ function afterCall(view: PlayerView, tiles: TileId[]) {
   return americanPlan(view, view.hand.filter((t) => !tiles.includes(t)), melds);
 }
 
-function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona): Action {
+function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona, rand: () => number = Math.random): Action {
   const o = view.options;
   if (!o || view.seat === null) throw new Error('No card decision');
   if (o.kind === 'continue') return { type: 'continue' };
+  const { misread, overlook, notice } = lapses(persona?.skill ?? 1);
+  const misjudged = (scale: number) => (misread > 0 ? misread * scale * wobble(rand) : 0);
+  const overlooked = () => overlook > 0 && rand() < overlook;
   if (o.kind === 'claim') {
     if (o.ron) return { type: 'ron' };
+    if (overlooked()) return { type: 'pass' };
     let best: Action = { type: 'pass' };
     let gain = 0;
     for (const tiles of o.expose ?? []) {
@@ -67,7 +77,7 @@ function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona):
       if (!next || next.blocked) continue;
       const locked = tiles.filter(isJoker).length;
       const penalty = next.distance <= 0 ? 0 : 0.18 + locked * 0.23 + (0.5 - (persona?.calls ?? 0.45)) * 0.65;
-      const improvement = next.merit - (plan?.merit ?? -100) - penalty;
+      const improvement = next.merit - (plan?.merit ?? -100) - penalty + misjudged(MERIT_ERROR);
       if (improvement > gain) {
         gain = improvement;
         best = { type: 'expose', tiles };
@@ -75,7 +85,7 @@ function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona):
     }
     return best;
   }
-  const ordered = spareFirst(view, plan, persona?.defense ?? 0.8);
+  const ordered = spareFirst(view, plan, (persona?.defense ?? 0.8) * notice, () => misjudged(TILE_ERROR));
   if (o.kind === 'exchange') {
     const naturals = ordered.filter((t) => !isJoker(t));
     const extra = naturals.filter((t) => !plan?.keep.includes(t)).length;
@@ -91,7 +101,7 @@ function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona):
   if (o.tsumo) return { type: 'tsumo' };
   let best: Action | null = null;
   let merit = plan?.merit ?? -100;
-  for (const swap of o.redeem ?? []) {
+  for (const swap of overlooked() ? [] : o.redeem ?? []) {
     const hand = ordered.map((t) => t === swap.tile ? swap.joker : t);
     const next = americanPlan(view, hand);
     if (next && next.merit >= merit && (!plan?.keep.includes(swap.tile) || next.merit > merit)) {
@@ -108,8 +118,8 @@ function choose(view: PlayerView, plan: AmericanPlan | null, persona?: Persona):
   return { type: 'discard', tile: ordered.find((t) => o.discard.includes(t))! };
 }
 
-export function americanMove(view: PlayerView, persona?: Persona): Action {
-  return choose(view, americanPlan(view, rack(view)), persona);
+export function americanMove(view: PlayerView, persona?: Persona, rand?: () => number): Action {
+  return choose(view, americanPlan(view, rack(view)), persona, rand);
 }
 
 function waitsText(view: PlayerView, discard: TileId) {

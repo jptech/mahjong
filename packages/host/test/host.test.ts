@@ -193,6 +193,15 @@ describe('MatchHost', () => {
     }
   });
 
+  test('a bot keeps its level through a save', () => {
+    const seats = bots().map((s) => ({ ...s, level: 'easy' as const }));
+    const opts = { scheduler: new FakeClock(), send: () => {}, pacing: INSTANT_PACING };
+    const host = new MatchHost({ ...opts, config: { variant: 'hk', opts: {} }, seats, timing: UNTIMED, seed: 'level' });
+    host.start();
+    const restored = MatchHost.restore(JSON.parse(JSON.stringify(host.serialize())), opts);
+    expect(restored.seatSetup(1)).toEqual(seats[1]!);
+  });
+
   test('restore keeps prepared walls', () => {
     const config = { variant: 'hk' as const, opts: { length: 'east' } };
     const wall = stackWall(config, { hands: ['123m456p789s1122z'] });

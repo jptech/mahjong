@@ -1,7 +1,7 @@
 /** Configure a table for the house or a room with friends. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { defaultsOf, seatCount, VARIANT_LIST, type OptionDef, type VariantId } from '@mahjong/engine';
-import { PERSONAS, persona } from '@mahjong/ai';
+import { atLevel, LEVELS, PERSONAS, persona, type Level } from '@mahjong/ai';
 import { BACKDROP, portrait } from './art.ts';
 import { go, returnTo, rulesPage, screen, session } from '../state/app.ts';
 import { TileString } from './Tile.tsx';
@@ -163,8 +163,23 @@ export function VariantList({ variant, onPick, disabled }: { variant: VariantId;
   );
 }
 
+export function LevelPicker({ level, onLevel }: { level: Level; onLevel: (l: Level) => void }) {
+  return (
+    <div class="level-picker">
+      <div class="segmented" role="group" aria-label="Difficulty">
+        {LEVELS.map((l) => (
+          <button key={l.id} aria-pressed={level === l.id} onClick={() => onLevel(l.id)}>
+            {l.name}
+          </button>
+        ))}
+      </div>
+      <p class="preset-note" aria-live="polite">{LEVELS.find((l) => l.id === level)?.blurb}</p>
+    </div>
+  );
+}
+
 function Skill({ value }: { value: number }) {
-  const n = Math.round(value * 5);
+  const n = Math.max(1, Math.round(value * 5));
   return (
     <span class="skill-dots" aria-label={`Skill ${n} of 5`}>
       {[0, 1, 2, 3, 4].map((i) => (
@@ -180,18 +195,20 @@ export function Setup() {
   const [coach, setCoach] = useState(s.coach);
   const [allOpts, setAllOpts] = useState<Record<string, Opts>>(s.lastOpts ?? {});
   const [opponents, setOpponents] = useState<string[]>(s.lastOpponents?.length === 3 ? s.lastOpponents : ['fox', 'tiger', 'crane']);
+  const [level, setLevel] = useState<Level>(s.level);
   const [editing, setEditing] = useState<number | null>(null);
   const opts = allOpts[variant] ?? {};
   const guests = opponents.slice(0, seatCount({ variant, opts }) - 1);
   const places = guests.length === 2 ? ['Right', 'Left'] : SEAT_NAMES;
 
   const start = () => {
-    updateSettings({ lastVariant: variant, lastOpts: allOpts, lastOpponents: opponents, coach });
+    updateSettings({ lastVariant: variant, lastOpts: allOpts, lastOpponents: opponents, level, coach });
     clearSave();
     const m = LocalMatch.start({
       config: { variant, opts },
       me: { name: s.name || 'You', avatar: s.avatar },
       opponents: guests,
+      level,
       speed: s.speed,
     });
     session.value = new GameSession(m, [
@@ -223,6 +240,7 @@ export function Setup() {
               </label>
               <section>
                 <h3>Opponents</h3>
+                <LevelPicker level={level} onLevel={setLevel} />
                 <div class="opponents">
                   {guests.map((p, i) => {
                     const per = persona(p);
@@ -232,7 +250,7 @@ export function Setup() {
                         <span class="seat-label">{places[i]}</span>
                         <b>{per.name}</b>
                         <small>
-                          {per.title} <Skill value={per.skill} />
+                          {per.title} <Skill value={atLevel(per, level).skill} />
                         </small>
                       </button>
                     );

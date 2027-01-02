@@ -6,7 +6,7 @@
  * Persistence is by deterministic replay: `serialize()` captures (config, seed, seats, action log)
  * and `MatchHost.restore()` rebuilds the exact state.
  */
-import { decide, persona as personaById, type Persona } from '@mahjong/ai';
+import { atLevel, decide, persona as personaById, type Level, type Persona } from '@mahjong/ai';
 import {
   Game,
   IllegalActionError,
@@ -33,6 +33,8 @@ export interface SeatSetup {
   avatar: string;
   /** Bot persona (also used to auto-play a disconnected human). */
   persona?: string;
+  /** How hard a bot plays. Without one (older saves, a player who is away) it plays its best. */
+  level?: Level;
 }
 
 export interface Scheduler {
@@ -377,7 +379,8 @@ export class MatchHost {
   }
 
   private personaFor(seat: Seat): Persona {
-    return personaById(this.seats[seat]!.setup.persona ?? DEFAULT_PERSONA);
+    const { persona, level } = this.seats[seat]!.setup;
+    return atLevel(personaById(persona ?? DEFAULT_PERSONA), level);
   }
 
   private deadlineFor(seat: Seat): DeadlineInfo | null {

@@ -75,7 +75,7 @@ Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGE
 ```
 packages/
   engine/    rules: tiles, hand analysis, the deterministic game loop, eleven variant plugins
-  ai/        the house players: eight personas over a shared shanten / efficiency / defence core
+  ai/        the house players: eight personas at three difficulty levels over a shared shanten / efficiency / defence core
   protocol/  wire messages and validators shared by client and server
   host/      MatchHost: engine + bots + timers + autoplay; transport-agnostic, runs in browser and server
   server/    Bun.serve WebSocket lobby: rooms, seats, reconnect tokens, persistence, rate limits

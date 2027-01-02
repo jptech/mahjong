@@ -6,6 +6,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seatCount } from '@mahjong/engine';
+import type { Level } from '@mahjong/ai';
 import type { SavedMatch } from '@mahjong/host';
 import { validConfig } from '@mahjong/protocol';
 import { isValidCode } from './util.ts';
@@ -21,6 +22,8 @@ export interface PersistedRoom {
   code: string;
   savedAt: number;
   match: SavedMatch;
+  /** How hard the house plays (absent from files written before there were levels). */
+  level?: Level;
   /** Per seat: the human session occupying it, or null for bots. */
   humans: (PersistedMember | null)[];
   spectators: PersistedMember[];

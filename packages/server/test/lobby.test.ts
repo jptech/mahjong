@@ -211,6 +211,27 @@ describe('lobby', () => {
     expect(sanitizeConfig({ variant: 'nope' as 'hk', opts: {} })).toBeNull();
   });
 
+  test('the host sets how hard the house plays; it reaches every bot, takeovers included', () => {
+    const store = new MemoryStore();
+    const env = setup({ store, persistDebounceMs: 500 });
+    const { host, code, players } = room(env, ['P1']);
+    expect(host.room!.level).toBe('normal');
+    players[0]!.send({ t: 'setLevel', level: 'easy' });
+    expect(players[0]!.errors.at(-1)).toBe('not_host');
+    host.send({ t: 'setLevel', level: 'brutal' });
+    expect(host.errors.at(-1)).toBe('bad_level');
+    players[0]!.send({ t: 'ready', ready: true });
+    host.send({ t: 'setLevel', level: 'easy' });
+    expect(players[0]!.room!.level).toBe('easy');
+    expect(players[0]!.room!.seats[1]!.ready).toBe(true);
+    host.send({ t: 'start' });
+    players[0]!.send({ t: 'leaveRoom' });
+    env.clock.advance(1000);
+    const saved = store.loadAll().find((r) => r.code === code)!;
+    expect(saved.level).toBe('easy');
+    expect(saved.match.seats.map((s) => s.level)).toEqual([undefined, 'easy', 'easy', 'easy']);
+  });
+
   test('host can unseat a player (to spectators) and give up their own seat', () => {
     const env = setup();
     const { host, players } = room(env, ['P1']);

@@ -31,11 +31,12 @@ import {
   type PlayerView,
   type TileId,
   type TurnOptions,
+  type VariantId,
 } from '@mahjong/engine';
 import { americanMove } from './american.ts';
 import { ALL_KINDS, kindsWhere, meldsCompatible, planShanten, planUkeire, readyChance, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
 import { assessThreats, totalDanger, type Threat } from './danger.ts';
-import type { Persona } from './personas.ts';
+import { lapses, wobble, type Persona } from './personas.ts';
 
 export type Random = () => number;
 
@@ -66,6 +67,25 @@ interface Why {
   fold: number;
   /** The discard is not the one the hand alone would choose: safety decided it. */
   defensive: boolean;
+}
+
+/**
+ * Where only a few kinds of hand can win, a hand's good and bad discards are worth very different
+ * amounts, and the same error seldom changes the choice. These keep a level equally hard at every
+ * table. (Tuned with `bun run levels`.)
+ */
+const MISREAD_SCALE: Partial<Record<VariantId, number>> = { shanghai: 1.7, sichuan: 1.8 };
+
+/** How far off this player's judgement of a hand is, as a factor. Exactly 1 at full skill, with no dice rolled. */
+function misjudge(ctx: Ctx): number {
+  const misread = lapses(ctx.persona.skill).misread * (MISREAD_SCALE[ctx.view.variant] ?? 1);
+  return misread > 0 ? Math.exp(misread * wobble(ctx.rand)) : 1;
+}
+
+/** A call or a riichi that this player does not even notice. */
+function overlooks(ctx: Ctx): boolean {
+  const { overlook } = lapses(ctx.persona.skill);
+  return overlook > 0 && ctx.rand() < overlook;
 }
 
 function myMelds(ctx: Ctx): Meld[] {
@@ -368,15 +388,13 @@ function keepValue(ctx: Ctx, k: Kind, plan: Plan | undefined): number {
 
 function scoreDiscards(ctx: Ctx, counts14: number[], kinds: Kind[], melds: Meld[], tiles14: TileId[]): DiscardScore[] {
   const out: DiscardScore[] = [];
-  const skill = ctx.persona.skill;
   for (const k of kinds) {
     counts14[k]!--;
     const evals = evaluateHand(ctx, counts14, melds, without(tiles14, k), k);
     counts14[k]!++;
     const best = evals[0] ?? null;
     const danger = ctx.threats.length ? totalDanger(ctx.view, k, ctx.threats, ctx.seen) : 0;
-    let score = best ? best.ev * 10 : -1e6;
-    if (best && skill < 0.35) score = -best.shanten * 1000 + best.ukeire * 3;
+    let score = best ? best.ev * 10 * misjudge(ctx) : -1e6;
     score -= keepValue(ctx, k, best?.plan) * 0.01 * (best?.plan.value ?? 1000) * 0.02;
     out.push({ kind: k, best, danger, score });
   }
@@ -453,9 +471,7 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     for (const s of scored) s.score = (s.score / scale) * (1 - fold) * 10 - s.danger * fold * 3;
     scored.sort((a, b) => b.score - a.score);
   }
-  // occasional imperfection for gentler personas
-  let choice = scored[0]!;
-  if (scored.length > 1 && rand() < (1 - persona.skill) * 0.22) choice = scored[Math.min(scored.length - 1, 1 + Math.floor(rand() * 2))]!;
+  const choice = scored[0]!;
 
   // A kan or a different riichi discard can destroy an already winning yakuman wait.
   if (choice.best?.yakuman) {
@@ -485,7 +501,7 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
 
   // riichi: count only the waits that can still win. A wait among your own discards (furiten)
   // leaves self-draw alone, which is rarely worth locking the hand for.
-  if (o.riichi.length) {
+  if (o.riichi.length && !overlooks(ctx)) {
     const riichiKinds = [...new Set(o.riichi.map(kindOf))];
     const mine = new Set(pr.discards.map((d) => kindOf(d.tile)));
     let bestR: { k: Kind; live: number } | null = null;
@@ -525,7 +541,7 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
   const now = evaluateHand(ctx, counts, melds, view.hand)[0];
   const fold = foldWeight(ctx, now ?? null);
   ctx.why = { before: now ?? null, after: null, fold, defensive: fold > 0.45 };
-  if (fold > 0.45) return { type: 'pass' };
+  if (fold > 0.45 || overlooks(ctx)) return { type: 'pass' };
   const tile = o.tile;
   const k = kindOf(tile);
 
@@ -569,6 +585,7 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
     if (e) cands.push({ action: { type: 'minkan' }, ev: e.ev * kongBonus, shanten: e.shanten, e });
   }
   if (!cands.length) return { type: 'pass' };
+  for (const c of cands) c.ev *= misjudge(ctx);
   cands.sort((a, b) => b.ev - a.ev);
   const best = cands[0]!;
   ctx.why.after = best.e;
@@ -669,10 +686,12 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
   if (!o || view.seat === null) throw new Error('no decision pending');
   const seat = view.seat;
   if (getVariant(view.variant).card) {
-    return { action: americanMove(view, persona), plan: null, before: null, fold: 0, defensive: false, threats: [], freeHand: false };
+    return { action: americanMove(view, persona, rand), plan: null, before: null, fold: 0, defensive: false, threats: [], freeHand: false };
   }
   const seen = seenCounts(view);
-  const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats: assessThreats(view, seat), rand, tilesLeft: view.wall.remaining };
+  const { notice } = lapses(persona.skill);
+  const threats = assessThreats(view, seat).map((t) => ({ ...t, level: t.level * notice }));
+  const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats, rand, tilesLeft: view.wall.remaining };
   let action: Action;
   switch (o.kind) {
     case 'turn':

@@ -235,13 +235,14 @@ export function Game() {
     if (s.transport.kind === 'local') clearSave();
     go(isOnline ? 'online' : 'title');
   };
+  const local = s.transport instanceof LocalMatch ? s.transport : null;
   const rematch =
-    s.transport.kind === 'local' && view
+    local && view
       ? () => {
           const seats = s.seats.value;
           const opponents = seats.slice(1).map((x) => x.persona ?? 'owl');
           s.close();
-          const m = LocalMatch.start({ config: view.config, me: { name: settings.value.name || 'You', avatar: settings.value.avatar }, opponents, speed: settings.value.speed });
+          const m = LocalMatch.start({ config: view.config, me: { name: settings.value.name || 'You', avatar: settings.value.avatar }, opponents, level: local.level, speed: settings.value.speed });
           session.value = new GameSession(m, [
             { name: 'You', avatar: settings.value.avatar, kind: 'human', connected: true, you: true },
             ...opponents.map((p) => ({ name: persona(p).name, avatar: p, kind: 'bot' as const, persona: p, connected: true })),

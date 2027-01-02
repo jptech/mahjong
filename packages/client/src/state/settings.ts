@@ -1,4 +1,5 @@
 import { effect, signal } from '@preact/signals';
+import type { Level } from '@mahjong/ai';
 import { KEYS } from './storage.ts';
 
 export interface Settings {
@@ -27,6 +28,8 @@ export interface Settings {
   lastVariant: string;
   lastOpts: Record<string, Record<string, boolean | number | string>>;
   lastOpponents: string[];
+  /** How hard the house plays. */
+  level: Level;
 }
 
 const KEY = KEYS.settings;
@@ -53,6 +56,7 @@ const DEFAULTS: Settings = {
   lastVariant: 'riichi',
   lastOpts: {},
   lastOpponents: ['fox', 'tiger', 'crane'],
+  level: 'normal',
 };
 
 function load(): Settings {

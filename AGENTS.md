@@ -26,6 +26,7 @@ bun run typecheck               # ~0.2 s (TypeScript 7)
 bun test                        # every package, or bun test packages/engine
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
 bun run sim presets 1           # full match per preset with point conservation and exact replay checks
+bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
 bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
@@ -49,7 +50,7 @@ packages/engine    rules only, no I/O
   core/variant.ts    the Variant interface every ruleset implements
   variants/          one entry per ruleset, index.ts (registry), shared.ts and traditional.ts (helpers)
   testing.ts         scoreHand({...}): score a hand from notation without a game
-packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts
+packages/ai        house players: bot.ts (decide, explain, handProgress), analysis.ts, danger.ts, personas.ts (the cast and the difficulty levels)
 packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerMessage
 packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in browser and server
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
@@ -96,7 +97,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - Always run `bun run typecheck && bun test`.
 - For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
 - For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
-- For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch.
+- For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch. Then check `bun run levels all 96`.
 - For anything visible, look at it in a browser:
   1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.
   2. Check desktop (1440×900), phone portrait (390×844) and phone landscape (844×390).

@@ -3,6 +3,7 @@
  * nearby connection needs a new pairing before it can reclaim a seat.
  */
 import { signal } from '@preact/signals';
+import type { Level } from '@mahjong/ai';
 import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
 import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type RoomInfo, type ServerMessage, type TimingConfig } from '@mahjong/protocol';
 import type { MatchTransport } from './transport.ts';
@@ -228,8 +229,8 @@ export class OnlineClient {
     else if (m.t !== 'ping') this.outbox.push(m);
   }
 
-  createRoom(config: RulesetConfig, timing?: TimingConfig): void {
-    this.send({ t: 'createRoom', config, ...(timing ? { timing } : {}) });
+  createRoom(config: RulesetConfig, level: Level, timing?: TimingConfig): void {
+    this.send({ t: 'createRoom', config, level, ...(timing ? { timing } : {}) });
   }
   joinRoom(code: string): void {
     this.send({ t: 'joinRoom', code: code.trim() });

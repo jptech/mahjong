@@ -2,6 +2,7 @@
  * Single-player: the authoritative MatchHost runs in the page with bot opponents. The match is
  * saved to localStorage after every change so a reload can resume it exactly (deterministic replay).
  */
+import type { Level } from '@mahjong/ai';
 import { MatchHost, DEFAULT_PACING, type Pacing, type SavedMatch, type SeatSetup } from '@mahjong/host';
 import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
 import { seatCount, type Action, type RulesetConfig } from '@mahjong/engine';
@@ -14,6 +15,7 @@ export interface LocalMatchOptions {
   config: RulesetConfig;
   me: { name: string; avatar: string };
   opponents: string[]; // persona ids for seats 1..3
+  level: Level;
   seed?: string;
   speed: number;
 }
@@ -40,7 +42,7 @@ export class LocalMatch implements MatchTransport {
   static start(o: LocalMatchOptions): LocalMatch {
     const seats: SeatSetup[] = [
       { kind: 'human', name: o.me.name, avatar: o.me.avatar },
-      ...o.opponents.slice(0, seatCount(o.config) - 1).map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p })),
+      ...o.opponents.slice(0, seatCount(o.config) - 1).map((p): SeatSetup => ({ kind: 'bot', name: p, avatar: p, persona: p, level: o.level })),
     ];
     const m = new LocalMatch(
       (send, pacing) =>
@@ -81,6 +83,11 @@ export class LocalMatch implements MatchTransport {
 
   get seats(): SeatSetup[] {
     return Array.from({ length: seatCount(this.host.game.state.config) }, (_, s) => this.host.seatSetup(s));
+  }
+
+  /** How hard the house is playing this match (one from before there were levels plays its best). */
+  get level(): Level {
+    return this.host.seatSetup(1).level ?? 'hard';
   }
 
   private deliver(u: GameUpdate): void {
