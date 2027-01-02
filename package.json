@@ -13,7 +13,8 @@
     "test": "bun test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "sim": "bun scripts/simulate.ts",
-    "levels": "bun scripts/levels.ts"
+    "levels": "bun scripts/levels.ts",
+    "perf": "bun scripts/perf.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

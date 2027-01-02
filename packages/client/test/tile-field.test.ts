@@ -57,8 +57,8 @@ test('picking agrees with the rendered mesh across faces, bevels, gaps and hidde
     }
   }
   for (let x = -12; x <= 12; x++) for (let y = -8; y <= 8; y++) points.push(new Vector2(x / 12, y / 8));
-  for (const saver of [false, true]) {
-    field.setSaver(saver);
+  for (const gloss of [true, false]) {
+    field.setFinish(gloss, gloss);
     for (const point of points) {
       reference.setFromCamera(point, camera);
       // A fresh layout allocates instances in placement order.
@@ -119,7 +119,7 @@ test('steady highlights and movement do not upload unchanged colors, dimming or 
   expect(tint.getX(0)).toBe(Math.fround(0.22));
   expect(dim.getX(0)).toBe(Math.fround(0.4));
   field.setLift('id:3', 1);
-  field.setSaver(true);
+  field.setFinish(false, false);
   field.update(16, 16);
   paint(1);
   expect(versions()).toEqual([t, d, c]);

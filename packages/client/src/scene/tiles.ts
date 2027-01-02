@@ -32,6 +32,7 @@ import { TD, TH, TW, type Placement, type Region } from './layout.ts';
 import type { Seat } from '@mahjong/engine';
 
 const CAPACITY = 168;
+const CLEARCOAT = 0.35;
 const BEVEL = 0.105;
 const TILE_RADIUS_SQ = (TW * TW + TH * TH + TD * TD) / 4;
 
@@ -142,7 +143,7 @@ export class TileField {
       color: 0xffffff,
       roughness: 0.36,
       metalness: 0,
-      clearcoat: 0.35,
+      clearcoat: CLEARCOAT,
       clearcoatRoughness: 0.22,
       sheen: 0.0,
     });
@@ -294,9 +295,14 @@ outgoingLight = mix(outgoingLight, vec3(1.65, 0.71, 0.095), highlight * (0.13 + 
     }
   }
 
-  setSaver(saver: boolean): void {
-    this.mesh.geometry = saver ? this.simpleGeometry : this.geometry;
-    this.mesh.material = saver ? this.matte : this.material;
+  /** `gloss`: full bevels and a clear coat. `lit`: glossy at all, and shaded by the room. */
+  setFinish(gloss: boolean, lit: boolean): void {
+    this.mesh.geometry = gloss ? this.geometry : this.simpleGeometry;
+    this.mesh.material = lit ? this.material : this.matte;
+    const coat = gloss ? CLEARCOAT : 0;
+    if (this.material.clearcoat === coat) return;
+    this.material.clearcoat = coat;
+    this.material.needsUpdate = true;
   }
 
   setTheme(theme: TileTheme): void {

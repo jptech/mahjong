@@ -67,7 +67,11 @@ Each DOM tile carries `data-kind` (and `data-red`), which is how `TileNames.tsx`
 - **`dice.ts`:** the deal's two dice (`view.wall.dice`), thrown at the start of a hand and left by the dealer's corner.
 - **`celebrate.ts` (`Celebration`):** the glow and falling petals of a win, sized by the ruleset's `grade`. Two draw calls while it plays, none after. Saver mode leaves out the petals.
 - **On-demand rendering:** the stage draws frames only while something moves or a hint is pulsing (hints settle to a steady highlight after about 3 s). Every method that changes the scene ends with `this.requestFrame()`. A new one must too, or nothing changes until the pointer moves.
-- **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it lowers the resolution and shadows (`full` → `balanced` → `saver`) for the rest of that table. The "low" quality setting starts in `saver`, which also simplifies tile bevels and lighting. `renderRatio` caps the canvas size. Tests are in `test/quality.test.ts`.
+- **Adaptive quality** (`quality.ts`): `FrameBudget` samples frame times during motion. If frames stay slow, it steps down (`full` → `balanced` → `saver`) and the device remembers the level for a day (`KEYS.quality`), so the next table opens there. Battery saver in the settings starts in `saver`; changing it forgets the remembered level and builds a new `Stage`, because a canvas keeps the antialiasing it was made with.
+  - On a weak graphics chip nearly all of a frame is pixel shading, so the levels differ there first. `balanced` swaps the lacquer, brass and clear coat for matte materials (`setFinish` in `table.ts` and `tiles.ts`) and halves the triangles. `saver` also drops shadows, tile reflections and antialiasing. The matte colours are matched to the average of the glossy ones, so adjust both together.
+  - `frameDue` draws at most every second refresh above 100 Hz, so a 120 Hz screen does the work of a 60 Hz one.
+  - The `Stage` builds its shaders before the first frame (`stage.ready`), and the session attaches after that.
+  - `bun run perf` measures all of this in headless Chrome with a software renderer: the cost of a frame, draw calls, triangles and pixels at each level, then idle frames and stalls. Run it before and after any change to the scene, its materials or lights. Compare its milliseconds only with each other. Tests are in `test/quality.test.ts`.
 - The Reduce motion setting also sets `data-still` on the body to suppress HUD and overlay motion. CSS respects the system preference independently.
 - **Tile art** (`art/`): `faces.ts` draws every face as SVG from extracted glyph outlines (`glyphs.ts`, generated). `atlas.ts` renders them, plus the painted bird and bonus tiles, into one canvas atlas. Red fives use cells 42–44, backs use 45 and the joker (kind 42) uses 46. The atlas is shared by WebGL and the DOM tiles, and is rebuilt when the "index marks" setting changes.
 
@@ -120,7 +124,7 @@ All CSS is in `src/styles.css`.
 2. Open `http://localhost:4600/?debug`. Get to the state you need with `globalThis.__mj`:
    - `__mj.screen.value = 'learn'` changes screen.
    - `__mj.session.value` is the live `GameSession`. Its `options.value` holds what you may do; act with `clickTile(id)` or `act({ type: 'pon', tiles: [a, b] })`.
-   - `__mj.settings.value` holds the settings.
+   - `__mj.settings.value` holds the settings, and `__mj.stage.value` is the live `Stage`.
    - `?autoplay` lets the house play your seat, which is a fast way to reach a hand result. `?autoplay=hold` stops there.
 3. Screenshot at 1440×900, 390×844 and 844×390. Hover tiles, open menus, and step through the flow you changed.
 4. Read the console. It should have no errors or warnings. A note about hot-update reloads is expected after you edit files.

@@ -6,6 +6,7 @@ import { settingsOpen } from '../state/app.ts';
 import { sound } from '../audio/sfx.ts';
 import { AVATAR_IDS, portrait } from './art.ts';
 import { persona } from '@mahjong/ai';
+import { saveLevel } from '../scene/quality.ts';
 
 const SPEEDS: [number, string][] = [
   [0.75, 'Relaxed'],
@@ -116,7 +117,11 @@ export function Settings() {
               </label>
               {toggle('reducedMotion', 'Reduce motion', 'Show tiles, buttons and scores instantly.')}
               <label class="switch">
-                <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' })} />
+                <input type="checkbox" checked={s.quality === 'low'} onChange={(e) => {
+                  // start afresh from the player's choice, whatever this device had settled on
+                  saveLevel(null);
+                  updateSettings({ quality: (e.target as HTMLInputElement).checked ? 'low' : 'high' });
+                }} />
                 <span class="text">
                   <b>Battery saver</b>
                   <small>Use a smaller canvas and simpler shadows. By default, the table adjusts automatically if play slows down.</small>

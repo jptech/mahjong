@@ -29,6 +29,7 @@ bun run sim presets 1           # full match per preset with point conservation 
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
+bun run perf                    # what a frame of the 3D table costs at each quality level (needs Chrome)
 bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
 ```
 
@@ -57,14 +58,14 @@ packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at 
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
   state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
-  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts
+  scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, room.ts (reflections), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
   tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
   styles.css         all styles
-scripts            simulate.ts, build.ts, assets/ (fonts, glyphs, images), art/ (image prompts + run.sh)
+scripts            simulate.ts, levels.ts, perf.ts, build.ts, assets/ (fonts, glyphs, images), art/ (image prompts + run.sh)
 assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game loads)
 ```
 
@@ -98,13 +99,14 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
 - For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
 - For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch. Then check `bun run levels all 96`.
+- For changes to the 3D scene, run `bun run perf` before and after.
 - For anything visible, look at it in a browser:
   1. Start `PORT=<free port> bun run dev` in the background and open `/?debug`.
   2. Check desktop (1440×900), phone portrait (390×844) and phone landscape (844×390).
   3. The console should show no errors or warnings.
   4. Stop the server you started.
 - Debug handles:
-  - `?debug` exposes `globalThis.__mj = { session, atlas, settings, screen }`, all Preact signals. Examples: `__mj.screen.value = 'learn'`; `__mj.session.value.options.value`; `__mj.session.value.clickTile(id)`; `__mj.session.value.act({ type: 'tsumo' })`.
+  - `?debug` exposes `globalThis.__mj = { session, atlas, settings, screen, stage }`, all Preact signals. Examples: `__mj.screen.value = 'learn'`; `__mj.session.value.options.value`; `__mj.session.value.clickTile(id)`; `__mj.session.value.act({ type: 'tsumo' })`.
   - `?autoplay` lets the house play your seat. `?autoplay=hold` also stops at each hand result.
   - Saving client code reloads the page to the title screen. Online matches survive `--hot` reloads, except after edits to the lobby code (`rooms.ts`, …), which need a restart.
 

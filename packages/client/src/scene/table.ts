@@ -11,6 +11,7 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   OctahedronGeometry,
@@ -321,6 +322,8 @@ export class Table {
   private felt: Mesh<PlaneGeometry, MeshStandardMaterial | MeshBasicMaterial>;
   private litFelt: MeshStandardMaterial;
   private flatFelt: MeshBasicMaterial;
+  /** The wood, brass and lacquer, each with a matte stand-in for the lower quality levels. */
+  private trim: { mesh: Mesh; gloss: MeshPhysicalMaterial; matte: MeshLambertMaterial }[] = [];
   private riichiSticks: Object3D[] = [];
   readonly marker: Mesh;
   readonly keyLight: SpotLight;
@@ -361,6 +364,14 @@ export class Table {
     box.castShadow = true;
     box.receiveShadow = true;
     this.group.add(box);
+    // A matte surface reflects none of the room, so a little of its light is mixed into the colours.
+    for (const [mesh, gloss, color, emissive] of [
+      [rim, woodMat, '#b39a86', '#4a342b'],
+      [inlay, brass, '#80683a', '#0d0803'],
+      [box, lacquer, '#2a1410', '#1c110d'],
+    ] as const) {
+      this.trim.push({ mesh, gloss, matte: new MeshLambertMaterial({ map: gloss.map, color, emissive }) });
+    }
     this.console = new ConsoleDisplay();
     const screen = new Mesh(
       new PlaneGeometry(CONSOLE_HALF * 2 - 0.36, CONSOLE_HALF * 2 - 0.36),
@@ -442,6 +453,11 @@ export class Table {
     shadow.mapSize.set(size, size);
   }
 
+  /** The rim alone is a third of a saver frame when it is lacquered. */
+  setFinish(gloss: boolean): void {
+    for (const t of this.trim) t.mesh.material = gloss ? t.gloss : t.matte;
+  }
+
   setRiichi(rel: number, on: boolean): void {
     const s = this.riichiSticks[rel];
     if (s) s.visible = on;
@@ -449,6 +465,7 @@ export class Table {
 
   dispose(): void {
     (this.felt.material === this.litFelt ? this.flatFelt : this.litFelt).dispose();
+    for (const t of this.trim) (t.mesh.material === t.gloss ? t.matte : t.gloss).dispose();
     this.group.traverse((item) => {
       if (item instanceof Mesh) {
         item.geometry.dispose();

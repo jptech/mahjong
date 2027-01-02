@@ -20,7 +20,7 @@ import { GameOver, ResultOverlay } from './Result.tsx';
 import { Coach } from './Coach.tsx';
 import { leaveLesson } from '../../tutorial/play.ts';
 
-const stageRef = signal<Stage | null>(null);
+export const stageRef = signal<Stage | null>(null);
 
 function MenuIcon() {
   return (
@@ -173,13 +173,17 @@ export function Game() {
       onClick: (tile) => s.clickTile(tile),
     });
     stageRef.value = stage;
-    s.attach(stage);
+    let left = false;
+    void stage.ready.then(() => {
+      if (!left) s.attach(stage);
+    });
     return () => {
+      left = true;
       s.detach();
       stage.dispose();
       stageRef.value = null;
     };
-  }, [s]);
+  }, [s, settings.value.quality]);
 
   // settings → stage
   useEffect(() => {

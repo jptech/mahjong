@@ -23,7 +23,7 @@ import { Dice } from './dice.ts';
 import { HOLD_MS, TilePress } from './press.ts';
 import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Region } from './layout.ts';
 import { roomEnvironment } from './room.ts';
-import { FrameBudget, QUALITY, renderRatio } from './quality.ts';
+import { FrameBudget, frameDue, openingLevel, QUALITY, renderRatio, savedLevel, saveLevel } from './quality.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
 
@@ -125,6 +125,11 @@ export class Stage {
   private pointerInside = false;
   private raf = 0;
   private last = 0;
+  /** When the last frame was drawn. */
+  private drawn = 0;
+  /** Resolves once the shaders are built, so the first deal is not held up by them. */
+  readonly ready: Promise<void>;
+  private warm = false;
   private budget: FrameBudget;
   private pulseUntil = 0;
   private settings: StageSettings;
@@ -147,8 +152,9 @@ export class Stage {
     private cb: StageCallbacks,
   ) {
     this.settings = settings;
-    this.budget = new FrameBudget(settings.quality === 'low' ? 'saver' : 'full');
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.budget = new FrameBudget(openingLevel(settings.quality, savedLevel(), Date.now()));
+    // A table that steps down keeps its antialiasing until the next one. The browser picks the graphics chip: this scene need not wake a laptop's second one.
+    this.renderer = new WebGLRenderer({ antialias: QUALITY[this.budget.level].smooth, alpha: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -180,6 +186,12 @@ export class Stage {
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
     this.resize();
+    // Where the browser can build shaders in the background, wait for them; elsewhere the first frame does.
+    const background = this.renderer.extensions.has('KHR_parallel_shader_compile');
+    this.ready = (background ? this.renderer.compileAsync(this.scene, this.camera) : Promise.resolve()).then(() => {
+      this.warm = true;
+      this.requestFrame();
+    });
   }
 
   private makeAtlasTexture(atlas: Atlas): CanvasTexture {
@@ -200,15 +212,11 @@ export class Stage {
     this.requestFrame();
   }
 
+  /** Everything but `quality`, which takes a new stage: a canvas keeps the antialiasing it was made with. */
   applySettings(s: StageSettings): void {
     if (s.felt !== this.settings.felt) this.table.setFelt(FELTS.find((f) => f.id === s.felt) ?? FELTS[0]!);
     if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
-    const qualityChanged = s.quality !== this.settings.quality;
     this.settings = s;
-    if (qualityChanged) {
-      this.budget = new FrameBudget(s.quality === 'low' ? 'saver' : 'full');
-      this.resize();
-    }
     this.requestFrame();
   }
 
@@ -738,10 +746,11 @@ export class Stage {
     const level = this.budget.level;
     const ratio = renderRatio(level, w, h, window.devicePixelRatio);
     this.renderer.setDrawingBufferSize(w, h, ratio);
-    const size = QUALITY[level].shadow;
+    const { shadow: size, gloss } = QUALITY[level];
     this.renderer.shadowMap.enabled = size > 0;
     this.table.setShadowSize(size);
-    this.tiles.setSaver(level === 'saver');
+    this.table.setFinish(gloss);
+    this.tiles.setFinish(gloss, level !== 'saver');
     this.requestFrame();
     this.camera.aspect = w / h;
     this.frame();
@@ -830,14 +839,19 @@ export class Stage {
   // All scene mutations wake the stage. A settled hand costs no WebGL
   // frames while waiting for input. Only moving geometry needs fresh shadows.
   private requestFrame = () => {
-    if (!this.disposed && !this.raf) this.raf = requestAnimationFrame(this.loop);
+    if (!this.disposed && this.warm && !this.raf) this.raf = requestAnimationFrame(this.loop);
   };
 
   private loop = (now: number) => {
     this.raf = 0;
     if (this.disposed) return;
+    if (!frameDue(now, this.drawn)) return this.requestFrame();
+    this.drawn = now;
     const dt = this.last ? now - this.last : 16;
-    if (this.last && this.budget.sample(dt)) this.resize();
+    if (this.last && this.budget.sample(dt)) {
+      saveLevel(this.budget.level);
+      this.resize();
+    }
     const rolling = this.dice.update(now);
     const moving = this.tiles.update(now, Math.min(dt, 64)) || rolling;
     const passing = [this.moveCamera(now), this.celebration.update(now)].some(Boolean);

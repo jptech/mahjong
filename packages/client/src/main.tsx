@@ -7,6 +7,7 @@ import { buildAtlas } from './art/atlas.ts';
 import { atlas, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
+import { stageRef } from './ui/game/Game.tsx';
 import { pendingInvite, resumeOnline } from './ui/Online.tsx';
 import { INVITE } from './net/pairing.ts';
 import { serverEnabled } from './net/nearby.ts';
@@ -44,7 +45,7 @@ async function boot() {
     }
   });
   const params = new URLSearchParams(location.search);
-  if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, atlas, settings, screen } });
+  if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, atlas, settings, screen, stage: stageRef } });
   if (params.has('autoplay')) (globalThis as { __autoplay?: boolean }).__autoplay = true;
   if (params.get('autoplay') === 'hold') (globalThis as { __autoplayHold?: boolean }).__autoplayHold = true;
   const room = params.get('room');
