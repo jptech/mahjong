@@ -2,6 +2,7 @@
  * Practice drills: one short question at a time, answered with tiles, with the reason straight
  * after. The exercises and their answers come from tutorial/drills.ts.
  */
+import { label, t } from '../i18n/index.ts';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { randomSeed, type Kind } from '@mahjong/engine';
 import { go, settingsOpen } from '../state/app.ts';
@@ -34,10 +35,10 @@ function WaitReasons({ p }: { p: WaitPuzzle }) {
             <span class="drill-groups">
               {finished(p, k).map((g, i) => (
                 <span key={i} class="tiles">
-                  {g.map((t, j) => {
-                    const hl = !marked && t === k;
+                  {g.map((x, j) => {
+                    const hl = !marked && x === k;
                     if (hl) marked = true;
-                    return <Tile key={j} kind={t} size={22} hl={hl} />;
+                    return <Tile key={j} kind={x} size={22} hl={hl} />;
                   })}
                 </span>
               ))}
@@ -58,8 +59,8 @@ function DiscardReasons({ p, picked }: { p: DiscardPuzzle; picked: Kind }) {
   // the sentence above has said it all already
   if (ok && p.best.length === 1 && !top.shanten) return null;
   const rows: { title: string; r: DiscardRank }[] = ok
-    ? p.best.map((k) => ({ title: k === picked ? 'Your discard' : 'Just as good', r: rank(k) })).sort((a, b) => Number(b.r === mine) - Number(a.r === mine))
-    : [...p.best.map((k) => ({ title: 'Best', r: rank(k) })), { title: 'Yours', r: mine }];
+    ? p.best.map((k) => ({ title: k === picked ? t('Your discard') : t('Just as good'), r: rank(k) })).sort((a, b) => Number(b.r === mine) - Number(a.r === mine))
+    : [...p.best.map((k) => ({ title: t('Best'), r: rank(k) })), { title: t('Yours'), r: mine }];
   return (
     <ul class="drill-reasons">
       {rows.map(({ title, r }) => (
@@ -69,11 +70,11 @@ function DiscardReasons({ p, picked }: { p: DiscardPuzzle; picked: Kind }) {
             <Tile kind={r.kind} size={28} />
           </span>
           {r.shanten > top.shanten ? (
-            <span class="muted">Breaks up part of the hand</span>
+            <span class="muted">{t('Breaks up part of the hand')}</span>
           ) : (
             <span class="drill-helps">
               <small class="num">
-                {r.shanten ? 'Helped by' : 'Ready on'} {r.live} unseen {r.live === 1 ? 'tile' : 'tiles'}
+                {r.shanten ? t('Helped by {n} unseen tile|Helped by {n} unseen tiles', { n: r.live }) : t('Ready on {n} unseen tile|Ready on {n} unseen tiles', { n: r.live })}
               </small>
               <span class="tiles">
                 {r.helps.map((k) => (
@@ -170,8 +171,8 @@ export function Drills() {
     return right.includes(k) ? ' right' : picked.includes(k) ? ' wrong' : '';
   };
   const word = (k: Kind): string => {
-    const s = state(k);
-    return `${kindName(k)}${s === ' right' ? ', right answer' : s === ' wrong' ? ', wrong' : ''}`;
+    const s = state(k), tile = kindName(k);
+    return s === ' right' ? t('{tile}, right answer', { tile }) : s === ' wrong' ? t('{tile}, wrong', { tile }) : tile;
   };
 
   return (
@@ -179,47 +180,49 @@ export function Drills() {
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <div class="sheet plaque learn drills" role="dialog" aria-labelledby="drills-title">
         <header class="learn-head">
-          <button class="icon-btn" aria-label="Back" title="Back to lessons" onClick={() => go('learn')}>
+          <button class="icon-btn" aria-label={t('Back')} title={t('Back to lessons')} onClick={() => go('learn')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 4l-6 6 6 6M3 10h14" />
             </svg>
           </button>
-          <h2 id="drills-title">Drills</h2>
+          <h2 id="drills-title">{t('Drills')}</h2>
           <p class="drill-streak num">
-            <span>Streak <b>{streak}</b></span>
-            <span>Best <b>{best}</b></span>
+            <span>{t('Streak')} <b>{streak}</b></span>
+            <span>{t('Best##streak')} <b>{best}</b></span>
           </p>
         </header>
         <div class="sheet-body" ref={body}>
           <div class="drill-pickers">
-            <div class="segmented" role="group" aria-label="Drill">
+            <div class="segmented" role="group" aria-label={t('Drill')}>
               {DRILLS.map((d) => (
                 <button key={d.id} aria-pressed={d.id === id} onClick={() => choose(d.id, drills.value[d.id].step)}>
-                  {d.name}
+                  {label(d.name)}
                 </button>
               ))}
             </div>
-            <div class="segmented" role="group" aria-label="Difficulty">
+            <div class="segmented" role="group" aria-label={t('Difficulty')}>
               {def.steps.map((s, i) => (
                 <button key={s.name} aria-pressed={i === step} onClick={() => choose(id, i)}>
-                  {s.name}
+                  {label(s.name)}
                 </button>
               ))}
             </div>
-            <small>{def.steps[step]!.blurb}</small>
+            <small>{label(def.steps[step]!.blurb)}</small>
           </div>
 
-          <section class={`drill-question ${puzzle.drill}`} aria-label="Question">
-            <h3>{def.ask}</h3>
+          <section class={`drill-question ${puzzle.drill}`} aria-label={t('Question')}>
+            <h3>{label(def.ask)}</h3>
             <p>
               {puzzle.drill === 'discard'
-                ? `${step === 1 ? 'Get ready with the widest wait.' : 'Keep the most tiles that bring you closer.'} Count four sets and a pair, and only the tiles you can see here.`
+                ? step === 1
+                  ? t('Get ready with the widest wait. Count four sets and a pair, and only the tiles you can see here.')
+                  : t('Keep the most tiles that bring you closer. Count four sets and a pair, and only the tiles you can see here.')
                 : puzzle.done === 1
-                  ? 'One set is already finished, so these tiles need to make three sets and a pair.'
-                  : 'Two sets are already finished, so these tiles need to make two sets and a pair.'}
+                  ? t('One set is already finished, so these tiles need to make three sets and a pair.')
+                  : t('Two sets are already finished, so these tiles need to make two sets and a pair.')}
             </p>
             {puzzle.drill === 'discard' ? (
-              <div class="drill-hand" role="group" aria-label="Your hand: choose a discard">
+              <div class="drill-hand" role="group" aria-label={t('Your hand: choose a discard')}>
                 {puzzle.hand.map((k, i) => (
                   <button key={i} class={`drill-tile${state(k)}`} disabled={checked} aria-label={word(k)} onClick={() => pick(k)}>
                     <Tile kind={k} />
@@ -228,14 +231,14 @@ export function Drills() {
               </div>
             ) : (
               <>
-                <div class="drill-hand" role="group" aria-label="The hand">
+                <div class="drill-hand" role="group" aria-label={t('The hand')}>
                   {puzzle.hand.map((k, i) => (
                     <Tile key={i} kind={k} />
                   ))}
                 </div>
                 <div class="drill-choices">
                   {puzzle.rows.map((row) => (
-                    <div key={row[0]} role="group" aria-label="Tiles to choose from">
+                    <div key={row[0]} role="group" aria-label={t('Tiles to choose from')}>
                       {row.map((k) => (
                         <button key={k} class={`drill-tile${state(k)}`} disabled={checked} aria-pressed={picked.includes(k)} aria-label={word(k)} onClick={() => pick(k)}>
                           <Tile kind={k} />
@@ -251,7 +254,7 @@ export function Drills() {
           <div aria-live="polite">
             {verdict ? (
               <section ref={reply} class={`drill-reply coach-verdict ${verdict.ok ? 'right' : 'wrong'}`}>
-                <b>{verdict.ok ? 'Right' : 'Not this time'}</b>
+                <b>{verdict.ok ? t('Right##answer') : t('Not this time')}</b>
                 <p>
                   <RichText text={verdict.say} size={22} />
                 </p>
@@ -263,14 +266,14 @@ export function Drills() {
         <footer class="drill-foot">
           {checked ? (
             <button key="next" ref={onward} class="btn primary" onClick={next}>
-              Next hand
+              {t('Next hand')}
             </button>
           ) : puzzle.drill === 'waits' ? (
             <button key="check" class="btn primary" disabled={!picked.length} onClick={() => answer(picked)}>
-              Check
+              {t('Check')}
             </button>
           ) : (
-            <span>Choose a tile to throw</span>
+            <span>{t('Choose a tile to throw')}</span>
           )}
         </footer>
       </div>

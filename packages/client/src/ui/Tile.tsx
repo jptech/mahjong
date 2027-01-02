@@ -1,4 +1,5 @@
 /** DOM tiles and compact notation for the rule book, action buttons, hints and the coach. */
+import { t } from '../i18n/index.ts';
 import { isRedId, kindOf } from '@mahjong/engine';
 import { atlas } from '../state/app.ts';
 import { tileInfo } from '../tiles/names.ts';
@@ -23,7 +24,7 @@ export function Tile({ id, kind, red, redFives = true, size, side, back, hl, tit
   const k = kind ?? (id !== undefined && id >= 0 ? kindOf(id) : -1);
   const r = red ?? (id !== undefined && id >= 0 ? isRedId(id, redFives) : false);
   const shown = k >= 0 && !back;
-  const label = title ?? (shown ? tileInfo(k, r).name : 'Hidden tile');
+  const label = title ?? (shown ? tileInfo(k, r).name : t('Hidden tile'));
   const cls = `tile${side ? ' side' : ''}${back || k < 0 ? ' back' : ''}${hl ? ' hl' : ''}`;
   const style = size ? { '--w': `${size}px` } : undefined;
   return (
@@ -59,8 +60,8 @@ export function TileString({ notation, size }: { notation: string; size?: number
       {notation.split(/\s+/).map((group, gi) => (
         <>
           {gi > 0 ? <span class="gap" /> : null}
-          {parseNotation(group).map((t, i) => (
-            <Tile key={`${gi}-${i}`} kind={t.kind} red={t.red} size={size} />
+          {parseNotation(group).map(({ kind, red }, i) => (
+            <Tile key={`${gi}-${i}`} kind={kind} red={red} size={size} />
           ))}
         </>
       ))}

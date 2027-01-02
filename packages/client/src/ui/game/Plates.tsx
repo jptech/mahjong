@@ -1,18 +1,19 @@
+import { t, tr } from '../../i18n/index.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
 import type { DeadlineInfo } from '@mahjong/protocol';
 import type { GameSession } from '../../state/session.ts';
 import { portrait } from '../art.ts';
 import { CountUp } from '../CountUp.tsx';
-import { SUIT_NAMES } from '../../tiles/names.ts';
+import { nameOfSeat } from '../../state/people.ts';
+import { SUIT_NAMES, suitName } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
 import { change, LONG, sum, TIGHT, unitOf, worth, writer } from '../../state/money.ts';
 import { relSeat } from '../../scene/layout.ts';
 import { HandStatus } from './HandStatus.tsx';
 import { Tile } from '../Tile.tsx';
 
-const SUIT_GLYPH = SUIT_NAMES.map((n) => n.glyph);
-const SUIT_WORD = SUIT_NAMES.map((n) => n.plural.toLowerCase());
+
 
 function TimerRing({ deadline }: { deadline: DeadlineInfo }) {
   const [now, setNow] = useState(Date.now());
@@ -30,7 +31,7 @@ function TimerRing({ deadline }: { deadline: DeadlineInfo }) {
   const frac = inBank ? Math.max(0, (total - used) / Math.max(1, deadline.bank)) : Math.max(0, (base - used) / base);
   const C = 2 * Math.PI * 29;
   return (
-    <svg class="ring" viewBox="0 0 64 64" aria-label={`${Math.ceil(left / 1000)} seconds left`}>
+    <svg class="ring" viewBox="0 0 64 64" aria-label={t('{n} second left|{n} seconds left', { n: Math.ceil(left / 1000) })}>
       <circle class="track" cx="32" cy="32" r="29" />
       <circle class={`fill${inBank ? ' bank' : ''}`} cx="32" cy="32" r="29" stroke-dasharray={`${C * frac} ${C}`} />
     </svg>
@@ -56,13 +57,13 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
         const active = (view.phase === 'turn' || view.phase === 'claim') && view.turn === p.seat;
         const thinking = active && !isYou && view.phase === 'turn';
         const delta = result?.deltas[p.seat] ?? 0;
-        const name = isYou ? (d?.name && d.name !== 'You' ? d.name : 'You') : (d?.name ?? `Seat ${p.seat + 1}`);
+        const name = isYou ? t('You') : nameOfSeat(d, p.seat);
         const prefix = d?.kind === 'bot' ? name.indexOf(' ') + 1 : 0;
         return (
-          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={`${name}, ${['East', 'South', 'West', 'North'][p.wind]} seat, ${worth(view, p.points)}`}>
+          <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={t('{name}, {wind} seat, {sum}', { name, wind: tr(['East', 'South', 'West', 'North'][p.wind]!), sum: worth(view, p.points) })}>
             <div class="face">
               <img src={portrait(d?.avatar)} alt="" />
-              <span class={`wind${p.seat === view.dealer ? ' dealer' : ''}`} title={p.seat === view.dealer ? 'Dealer' : undefined}>
+              <span class={`wind${p.seat === view.dealer ? ' dealer' : ''}`} title={p.seat === view.dealer ? t('Dealer') : undefined}>
                 {WIND_KANJI[p.wind]}
               </span>
               {isYou && deadline && s.decisionId.value ? <TimerRing deadline={deadline} /> : null}
@@ -71,7 +72,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
               <div class="who">
                 <span>{prefix > 0 && <span class="honorific">{name.slice(0, prefix)}</span>}{name.slice(prefix)}</span>
                 {thinking ? (
-                  <span class="thinking" aria-label="thinking">
+                  <span class={t('thinking')} aria-label={t('thinking')}>
                     <i />
                     <i />
                     <i />
@@ -85,21 +86,21 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
             </div>
             {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
             <div class="chips">
-              {p.riichi ? <span class="chip riichi">{p.riichi.double ? 'Double riichi' : 'Riichi'}</span> : null}
+              {p.riichi ? <span class="chip riichi">{p.riichi.double ? t('Double riichi') : t('Riichi##declared')}</span> : null}
               {p.reveal ? (
-                <span class="chip reveal" title="This hand lies open. Every payment to or from it is doubled.">
-                  Revealed
-                  {isYou || result ? null : <span class="tiles" aria-label="waiting on">{p.reveal.waits.map((k) => <Tile key={k} kind={k} size={18} />)}</span>}
+                <span class="chip reveal" title={t('This hand lies open. Every payment to or from it is doubled.')}>
+                  {t('Revealed')}
+                  {isYou || result ? null : <span class="tiles" aria-label={t('waiting on')}>{p.reveal.waits.map((k) => <Tile key={k} kind={k} size={18} />)}</span>}
                 </span>
               ) : null}
-              {p.won ? <span class="chip won">Won</span> : null}
+              {p.won ? <span class="chip won">{t('Won')}</span> : null}
               {p.missingSuit !== null ? (
-                <span class="chip que" title={`Missing suit: ${SUIT_WORD[p.missingSuit]}`}>
-                  缺 {SUIT_GLYPH[p.missingSuit]}
+                <span class="chip que" title={t('Missing suit: {suit}', { suit: suitName(p.missingSuit).toLowerCase() })}>
+                  缺 {SUIT_NAMES[p.missingSuit]!.glyph}
                 </span>
               ) : null}
-              {d && d.kind === 'human' && !d.connected ? <span class="chip away">Reconnecting</span> : null}
-              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' && !p.reveal ? <span class="chip">Ready</span> : null}
+              {d && d.kind === 'human' && !d.connected ? <span class="chip away">{t('Reconnecting')}</span> : null}
+              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' && !p.reveal ? <span class="chip">{t('Ready')}</span> : null}
             </div>
           </div>
         );

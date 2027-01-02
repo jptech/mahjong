@@ -4,6 +4,7 @@
  *   bun packages/client/test/advice-sample.ts [games]            one sentence per kind of reason
  *   bun packages/client/test/advice-sample.ts [games] --hands    each kind with the hand it was said of
  *   bun packages/client/test/advice-sample.ts [games] --hands --grep "Seven Pairs"
+ *   bun packages/client/test/advice-sample.ts [games] --zh       in Chinese
  *
  * With --hands every line shows what the player could see: the hand (drawn tile after "+"), melds,
  * their own discards and who is threatening. Read the advice against that, never against anything
@@ -11,11 +12,14 @@
  */
 import { Game, kindOf, kindToString, projectView, Rng, VARIANT_LIST, type PlayerView, type TileId } from '@mahjong/engine';
 import { decide, PERSONAS } from '@mahjong/ai';
+import { setLang } from '../src/i18n/index.ts';
+import { personaName } from '../src/state/people.ts';
 import { advise } from '../src/tutorial/coach.ts';
 
 const args = process.argv.slice(2);
 const games = Number(args.find((a) => /^\d+$/.test(a)) ?? 2);
 const hands = args.includes('--hands');
+if (args.includes('--zh')) setLang('zh');
 const grep = args.includes('--grep') ? args[args.indexOf('--grep') + 1] : undefined;
 const only = args.includes('--variant') ? args[args.indexOf('--variant') + 1] : undefined;
 
@@ -63,7 +67,7 @@ for (const v of VARIANT_LIST) {
       const d = g.decisions()[0]!;
       const view = projectView(g, d.seat);
       if (d.seat === 0) {
-        const adv = advise(view, (s) => PERSONAS[s]!.name);
+        const adv = advise(view, (s) => personaName(PERSONAS[s]!.id));
         if (adv) {
           count++;
           // group by the sentence with tiles and numbers blanked out

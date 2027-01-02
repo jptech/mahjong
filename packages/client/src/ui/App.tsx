@@ -1,4 +1,5 @@
 /** Mount the active screens and apply the same motion preference to the HUD and table. */
+import { lang, LANGUAGES, t } from '../i18n/index.ts';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { settings } from '../state/settings.ts';
 import { returnTo, screen, settingsOpen } from '../state/app.ts';
@@ -20,9 +21,14 @@ export function App() {
   useEffect(() => {
     document.body.dataset['screen'] = screen.value;
   }, [screen.value]);
+  useLayoutEffect(() => {
+    document.documentElement.lang = LANGUAGES.find((l) => l.id === lang.value)!.tag;
+    document.title = t('Mahjong');
+    document.querySelector('meta[name="description"]')?.setAttribute('content', t('Learn and play fourteen styles of three- and four-player mahjong including Hong Kong, American, Riichi and Competition Rules. Try a guided lesson, play against the house or invite nearby friends.'));
+  }, [lang.value]);
   return (
     <>
-      {screen.value === 'loading' ? <div class="loading">Setting out the tiles…</div> : null}
+      {screen.value === 'loading' ? <div class="loading">{t('Setting out the tiles…')}</div> : null}
       {screen.value === 'title' ? <Title /> : null}
       {/* Reading a chapter must preserve the pending setup or open room editor. */}
       {screen.value === 'setup' || (screen.value === 'rules' && returnTo.value === 'setup') ?

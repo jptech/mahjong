@@ -42,6 +42,7 @@ const notices = [
   ['Mahjong', 'LICENSE'],
   ['Alegreya Sans', 'assets/fonts/AlegreyaSans-OFL.txt'],
   ['Kaisei Decol', 'assets/fonts/KaiseiDecol-OFL.txt'],
+  ['Noto Serif SC', 'assets/fonts/NotoSerifSC-OFL.txt'],
   ['Preact', 'packages/client/node_modules/preact/LICENSE'],
   ['Preact Signals and Signals Core', 'packages/client/node_modules/@preact/signals/LICENSE'],
   ['Three.js', 'packages/client/node_modules/three/LICENSE'],

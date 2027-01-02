@@ -9,8 +9,7 @@
  * Tile notation inside square brackets (e.g. [123m], [555z], [0p], [1234f]) is rendered as small
  * tile images. `example` fields hold bare notation (no brackets) for a representative hand.
  */
-import { getVariant, type VariantId } from '@mahjong/engine';
-import { matchFacts } from '../state/match.ts';
+import type { VariantId } from '@mahjong/engine';
 import { TAIWAN } from './taiwan.ts';
 import { AMERICAN } from './american.ts';
 import { MCR } from './mcr.ts';
@@ -1233,37 +1232,8 @@ const SHANGHAI: VariantGuide = {
   ],
 };
 
-/** The match options and formats, read from the engine so the numbers cannot drift from the game. */
-function matchSection(id: VariantId): RuleSection {
-  const v = getVariant(id);
-  const def = (...keys: string[]) => v.optionDefs.find((d) => d.group === 'match' && keys.includes(d.key));
-  /** "1,000, 2,000 or 5,000. Default: 2,000." */
-  const choices = (...keys: string[]) => {
-    const d = def(...keys)!;
-    const labels = d.choices!.map((c) => c.label);
-    return `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)}. Default: ${d.choices!.find((c) => c.value === d.default)!.label}.`;
-  };
-  const broke = def('bust', 'tobi');
-  const { exact } = v.matchHands(Object.fromEntries(v.optionDefs.map((d) => [d.key, d.default])));
-  return {
-    id: 'match',
-    title: 'Match formats',
-    body: [
-      `The format decides how long you play${def('startingPoints') ? ' and for how many points' : ''}. It never changes how a hand scores. Pick one below, or set each part yourself.`,
-      `Length: ${choices('length', 'hands')}${exact ? '' : ' A dealer who keeps the deal plays another hand, so the number of hands is a minimum.'}`,
-      ...(def('startingPoints') ? [`Starting points: ${choices('startingPoints')}`] : []),
-      ...(def('stakes') ? [`Stakes: ${choices('stakes')} Every payment between players is multiplied, for wins, kongs and draws alike. The values in this rule book are for ordinary stakes.`] : []),
-      `Play for: ${choices('money')} Money is another way to read the same scores. Every point stands for a fixed sum, kept to a round number, so a stack can come out a little above or below the one named. Against the house, what you win and lose adds up from match to match on this device, and being down never closes a table to you. It is play money. It has no real value and can’t be bought or cashed in.`,
-      ...(broke ? [`Going broke: if the option is on, the match ends after a hand that leaves anyone below zero. Exactly zero plays on, and so does a player who is below zero in the middle of a hand but recovers by the end. Payments are always made in full. It is ${broke.default ? 'on' : 'off'} by default.`] : []),
-    ],
-    table: {
-      head: ['Format', 'What you play', 'In numbers'],
-      rows: v.formats.map((f) => [f.name, f.description, matchFacts(id, f.opts).join(' · ')]),
-    },
-  };
-}
-
-const TEXTS: Record<VariantId, VariantGuide> = {
+/** The chapters in English. `rules/local.ts` has them in the player’s language, with the match section added. */
+export const GUIDES: Record<VariantId, VariantGuide> = {
   riichi: RIICHI,
   sanma: sanmaGuide(RIICHI),
   kawuxing: KAWUXING,
@@ -1279,10 +1249,6 @@ const TEXTS: Record<VariantId, VariantGuide> = {
   hangzhou: HANGZHOU,
   wuhan: WUHAN,
 };
-
-export const GUIDES = Object.fromEntries(
-  Object.values(TEXTS).map((g) => [g.id, { ...g, sections: [...g.sections, matchSection(g.id)] }]),
-) as Record<VariantId, VariantGuide>;
 
 // ───────────────────────────── Controls ─────────────────────────────
 

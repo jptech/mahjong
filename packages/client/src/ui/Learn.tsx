@@ -1,7 +1,9 @@
+import { label, t, tr, type MessageKey } from '../i18n/index.ts';
 import { useLayoutEffect } from 'preact/hooks';
 import { atlas, go, returnTo, rulesPage } from '../state/app.ts';
 import { updateSettings } from '../state/settings.ts';
 import { LESSONS, TRACKS } from '../tutorial/lessons.ts';
+import { localLesson } from '../tutorial/local.ts';
 import { lessonsDone, startLesson } from '../tutorial/play.ts';
 import type { Lesson } from '../tutorial/types.ts';
 import { drills } from '../state/drills.ts';
@@ -43,9 +45,10 @@ const examples: Record<string, string> = {
 
 function LessonButton({ lesson, number, next }: { lesson: Lesson; number: number; next: boolean }) {
   const done = lessonsDone.value.has(lesson.id);
-  const status = done ? 'Completed' : next ? (lesson === LESSONS[0] ? 'Start here' : 'Up next') : '';
+  const status = done ? t('Completed') : next ? (lesson === LESSONS[0] ? t('Start here') : t('Up next')) : '';
   const course = lesson.track === 'basics' || lesson.track === 'strategy';
-  const track = TRACKS.find((t) => t.id === lesson.track)!;
+  const track = TRACKS.find((x) => x.id === lesson.track)!;
+  const text = localLesson(lesson);
   const tiles = parseNotation(examples[lesson.id] ?? '1s');
   return (
     <li>
@@ -56,31 +59,31 @@ function LessonButton({ lesson, number, next }: { lesson: Lesson; number: number
           ))}
         </span>
         <span class="lesson-text">
-          <small>{course ? `Lesson ${number}` : track.name}{status && ` · ${status}`}</small>
-          <b>{lesson.title}</b>
-          {course && <span>{lesson.blurb}</span>}
+          <small>{course ? t('Lesson {number}', { number }) : tr(track.name)}{status && ` · ${status}`}</small>
+          <b>{text.title}</b>
+          {course && <span>{text.blurb}</span>}
         </span>
         <span class="lesson-go" aria-hidden="true">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d={done ? 'M4 10l4 4 8-9' : 'M8 5l5 5-5 5'} />
           </svg>
         </span>
-        <span class="sr-only">{done ? 'Replay lesson' : 'Play lesson'}{!course && `. ${lesson.blurb}`}</span>
+        <span class="sr-only">{done ? t('Replay lesson') : t('Play lesson')} {!course && text.blurb}</span>
       </button>
     </li>
   );
 }
 
-const COURSES = [
+const COURSES: { title: MessageKey; class: string; blurb: MessageKey; has: (l: Lesson) => boolean }[] = [
   { title: 'The basics', class: 'foundations', blurb: 'Play a short hand with a coach to guide each turn.', has: (l: Lesson) => l.track === 'basics' },
   { title: 'Play well', class: 'foundations strategy', blurb: 'You make the decisions, and the coach explains what each one leads to.', has: (l: Lesson) => l.track === 'strategy' },
   { title: 'Regional rules', class: 'variants', blurb: 'Pick a ruleset to learn what makes it different.', has: (l: Lesson) => l.track !== 'basics' && l.track !== 'strategy' },
 ];
 
 const DRILL_TILES: Record<DrillId, string> = { waits: '45p', discard: '3z' };
-const DRILL_BLURBS: Record<DrillId, string> = { waits: 'Spot every tile that finishes a hand.', discard: 'Find the tile a hand can best spare.' };
+const DRILL_BLURBS: Record<DrillId, MessageKey> = { waits: 'Spot every tile that finishes a hand.', discard: 'Find the tile a hand can best spare.' };
 
-function DrillButton({ id, name }: { id: DrillId; name: string }) {
+function DrillButton({ id, name }: { id: DrillId; name: MessageKey }) {
   const best = Math.max(...drills.value[id].best);
   return (
     <li>
@@ -91,9 +94,9 @@ function DrillButton({ id, name }: { id: DrillId; name: string }) {
           ))}
         </span>
         <span class="lesson-text">
-          <small>Drill{best ? ` · Best streak ${best}` : ''}</small>
-          <b>{name}</b>
-          <span>{DRILL_BLURBS[id]}</span>
+          <small>{best ? t('Drill · Best streak {best}', { best }) : t('Drill')}</small>
+          <b>{label(name)}</b>
+          <span>{label(DRILL_BLURBS[id])}</span>
         </span>
         <span class="lesson-go" aria-hidden="true">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -122,14 +125,14 @@ export function Learn() {
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
       <div class="sheet plaque learn" role="dialog" aria-labelledby="learn-title">
         <header class="learn-head">
-          <button class="icon-btn" aria-label="Back" title="Back to main menu" onClick={() => go('title')}>
+          <button class="icon-btn" aria-label={t('Back')} title={t('Back to main menu')} onClick={() => go('title')}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 4l-6 6 6 6M3 10h14" />
             </svg>
           </button>
-          <h2 id="learn-title">Learn to play</h2>
+          <h2 id="learn-title">{t('Learn to play')}</h2>
           <div class="learn-progress num">
-            {completed} of {LESSONS.length} lessons complete
+            {t('{done} of {all} lessons complete', { done: completed, all: LESSONS.length })}
             <span aria-hidden="true">{LESSONS.map((l, i) => <i key={l.id} class={i < completed ? 'filled' : ''} />)}</span>
           </div>
           <button
@@ -140,7 +143,7 @@ export function Learn() {
               go('rules');
             }}
           >
-            Rule book
+            {t('Rule book')}
           </button>
         </header>
         <div class="sheet-body">
@@ -148,9 +151,9 @@ export function Learn() {
             {COURSES.flatMap((c, i) => [
               // practice comes between the courses and the regional rules
               i === 2 ? (
-                <section key="practice" class="foundations practice-set" aria-label="Practice">
-                  <h3>Practice</h3>
-                  <p>Short exercises, as many as you like, or a full game with advice on each move.</p>
+                <section key="practice" class="foundations practice-set" aria-label={t('Practice')}>
+                  <h3>{t('Practice')}</h3>
+                  <p>{t('Short exercises, as many as you like, or a full game with advice on each move.')}</p>
                   <ol class="lessons">
                     {DRILLS.map((d) => (
                       <DrillButton key={d.id} id={d.id} name={d.name} />
@@ -167,9 +170,9 @@ export function Learn() {
                           <img class="face" src={portrait('owl')} alt="" draggable={false} />
                         </span>
                         <span class="lesson-text">
-                          <small>Full game</small>
-                          <b>Coached game</b>
-                          <span>Play the house with a coach beside you.</span>
+                          <small>{t('Full game')}</small>
+                          <b>{t('Coached game')}</b>
+                          <span>{t('Play the house with a coach beside you.')}</span>
                         </span>
                         <span class="lesson-go" aria-hidden="true">
                           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -181,9 +184,9 @@ export function Learn() {
                   </ol>
                 </section>
               ) : null,
-              <section key={c.title} class={c.class} aria-label={c.title}>
-                <h3>{c.title}</h3>
-                <p>{c.blurb}</p>
+              <section key={c.title} class={c.class} aria-label={label(c.title)}>
+                <h3>{label(c.title)}</h3>
+                <p>{label(c.blurb)}</p>
                 <ol class="lessons">
                   {LESSONS.filter(c.has).map((lesson, index) => (
                     <LessonButton key={lesson.id} lesson={lesson} number={index + 1} next={lesson === next} />

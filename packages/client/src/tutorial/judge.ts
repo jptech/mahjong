@@ -5,6 +5,7 @@
  */
 import { seenCounts } from '@mahjong/ai';
 import { countIds, formsOf, kindOf, shanten, type Action, type HandForms, type Kind, type PlayerView } from '@mahjong/engine';
+import { pack, para, t } from '../i18n/index.ts';
 import { callWord } from '../state/words.ts';
 import { kindNotation } from '../tiles/names.ts';
 
@@ -56,15 +57,15 @@ export function rankDiscards(c: number[], melds: number, forms: HandForms, unsee
 export const bestOf = (ranks: readonly DiscardRank[]): DiscardRank[] =>
   ranks.filter((r) => r.shanten === ranks[0]!.shanten && r.live === ranks[0]!.live);
 
-export const kinds = (ks: readonly Kind[]): string => ks.map(kindNotation).join(' ');
-const tiles = (n: number) => `${n} unseen ${n === 1 ? 'tile' : 'tiles'}`;
+export const kinds = (ks: readonly Kind[]): string => ks.map(kindNotation).join(pack() ? '' : ' ');
 
 /** What a discard leaves, in the same words everywhere. */
 export function leaves(r: DiscardRank): string {
-  if (!r.live) return `${kindNotation(r.kind)} leaves nothing unseen that helps`;
+  const tile = kindNotation(r.kind);
+  if (!r.live) return t('{tile} leaves nothing unseen that helps.', { tile });
   return r.shanten === 0
-    ? `${kindNotation(r.kind)} leaves you ready on ${kinds(r.helps)}, ${tiles(r.live)}`
-    : `${kindNotation(r.kind)} leaves ${tiles(r.live)} that ${r.live === 1 ? 'helps' : 'help'}`;
+    ? t('{tile} leaves you ready on {waits}, {n} unseen tile.|{tile} leaves you ready on {waits}, {n} unseen tiles.', { tile, waits: kinds(r.helps), n: r.live })
+    : t('{tile} leaves {n} unseen tile that helps.|{tile} leaves {n} unseen tiles that help.', { tile, n: r.live });
 }
 
 /** Is this discard as good as any, and how does it compare? */
@@ -72,19 +73,24 @@ export function judgeDiscard(ranks: readonly DiscardRank[], kind: Kind): Verdict
   const best = bestOf(ranks);
   const mine = ranks.find((r) => r.kind === kind);
   const top = best[0]!;
-  if (!mine) return { ok: false, say: 'You can’t discard that tile now.' };
+  if (!mine) return { ok: false, say: t('You can’t discard that tile now.') };
   if (best.includes(mine)) {
     const others = best.filter((r) => r !== mine);
     return {
       ok: true,
-      say: `${leaves(mine)}. ${others.length ? `${kinds(others.map((r) => r.kind))} would do just as well.` : 'No other discard leaves as many.'}`,
+      say: para(leaves(mine), others.length ? t('{tiles} would do just as well.', { tiles: kinds(others.map((r) => r.kind)) }) : t('No other discard leaves as many.')),
     };
   }
   if (mine.shanten > top.shanten) {
-    const where = top.shanten === 0 ? 'ready' : `${top.shanten} ${top.shanten === 1 ? 'step' : 'steps'} from ready`;
-    return { ok: false, say: `${kindNotation(kind)} is doing a job, and throwing it sets you back. Another tile keeps the hand ${where}.` };
+    return {
+      ok: false,
+      say: para(
+        t('{tile} is doing a job, and throwing it sets you back.', { tile: kindNotation(kind) }),
+        top.shanten === 0 ? t('Another tile keeps the hand ready.') : t('Another tile keeps the hand {n} step from ready.|Another tile keeps the hand {n} steps from ready.', { n: top.shanten }),
+      ),
+    };
   }
-  return { ok: false, say: `${leaves(mine)}. Another discard leaves ${top.live}.` };
+  return { ok: false, say: para(leaves(mine), t('Another discard leaves {count}.', { count: top.live })) };
 }
 
 /** Judge any move in a lesson where the learner plays the hand alone. */
@@ -94,7 +100,7 @@ export function judgeMove(view: PlayerView, a: Action): Verdict {
   const canWin = o.kind === 'turn' ? o.tsumo : o.ron;
   if (canWin) {
     const ok = a.type === 'tsumo' || a.type === 'ron';
-    return { ok, say: ok ? '' : 'That tile completes your hand. Take the win.' };
+    return { ok, say: ok ? '' : t('That tile completes your hand. Take the win.') };
   }
   const forms = formsOf(view);
   const melds = view.players[view.seat]!.melds.length;
@@ -109,22 +115,22 @@ export function judgeMove(view: PlayerView, a: Action): Verdict {
     const after = c.slice();
     after[kind] = 0;
     const ok = shanten(after, melds + (a.type === 'ankan' ? 1 : 0), forms) <= ranks[0]!.shanten;
-    return { ok, say: ok ? 'The kong keeps your set and earns an extra draw.' : 'One of those four tiles is needed elsewhere in your hand.' };
+    return { ok, say: ok ? t('The kong keeps your set and earns an extra draw.') : t('One of those four tiles is needed elsewhere in your hand.') };
   }
   const now = shanten(c, melds, forms);
   const after = (used: readonly number[]) => {
-    const left = countIds(ids.filter((t) => !used.includes(t)));
+    const left = countIds(ids.filter((x) => !used.includes(x)));
     return rankDiscards(left, melds + 1, forms, unseen)[0]!.shanten;
   };
   const closer = [...o.pon, ...o.chi].filter((pair) => after(pair) < now);
   const word = (x: Action) => callWord(view.variant, x.type === 'chi' ? 'chi' : x.type === 'pon' ? 'pon' : 'kan').toLowerCase();
   if (a.type === 'pass') {
     return closer.length
-      ? { ok: false, say: `${kindNotation(kindOf(o.tile))} finishes a set you need and brings you a step closer. Any complete hand wins here, so take it.` }
-      : { ok: true, say: 'Right to pass. That tile would not have brought you closer.' };
+      ? { ok: false, say: t('{tile} finishes a set you need and brings you a step closer. Any complete hand wins here, so take it.', { tile: kindNotation(kindOf(o.tile)) }) }
+      : { ok: true, say: t('Right to pass. That tile would not have brought you closer.') };
   }
   const ok = (a.type === 'chi' || a.type === 'pon') && closer.some((pair) => pair.every((t) => a.tiles.includes(t)));
-  return { ok, say: ok ? `That ${word(a)} finishes a set and brings you a step closer.` : `That ${word(a)} uses tiles you already had plans for. It brings you no closer.` };
+  return { ok, say: ok ? t('That {call} finishes a set and brings you a step closer.', { call: word(a) }) : t('That {call} uses tiles you already had plans for. It brings you no closer.', { call: word(a) }) };
 }
 
 /** A move `judgeMove` accepts, for tests and the lesson driver. */

@@ -1,8 +1,10 @@
 /** Main menu for the static and server editions. */
+import { t, tr } from '../i18n/index.ts';
 import { useMemo } from 'preact/hooks';
 import { serverEnabled } from '../net/nearby.ts';
 import { getVariant, VARIANT_LIST } from '@mahjong/engine';
 import { KEYART } from './art.ts';
+import { LanguageSwitch } from './LanguageSwitch.tsx';
 import { go, returnTo, rulesPage, session, settingsOpen } from '../state/app.ts';
 import { loadSave, LocalMatch } from '../net/local.ts';
 import { GameSession } from '../state/session.ts';
@@ -50,19 +52,20 @@ export function Title() {
   return (
     <div class="title-screen">
       <div class="backdrop" style={{ backgroundImage: `url(${KEYART})` }} />
+      <LanguageSwitch />
       <header class="title-lockup">
         <div class="title-ornament" aria-hidden="true">
           <span class="seal" lang="zh-Hant">麻將</span>
         </div>
-        <h1>Mahjong</h1>
+        <h1>{t('Mahjong')}</h1>
         <div class="title-variants">
-          <span>Riichi</span><span>Hong Kong</span><span>Taiwanese</span><span>{VARIANT_LIST.length - 3} more styles</span>
+          <span>{t('Riichi##style')}</span><span>{t('Hong Kong')}</span><span>{t('Taiwanese')}</span><span>{t('{count} more styles', { count: VARIANT_LIST.length - 3 })}</span>
         </div>
       </header>
-      <nav class="title-menu" aria-label="Main menu">
+      <nav class="title-menu" aria-label={t('Main menu')}>
         {save ? (
           <button class="btn primary" onClick={resume}>
-            <MenuIcon name="resume" /> <span>Continue game <small>{getVariant(save.config.variant).name}</small></span>
+            <MenuIcon name="resume" /> <span>{t('Continue game')} <small>{tr(getVariant(save.config.variant).name)}</small></span>
           </button>
         ) : null}
         <button
@@ -72,7 +75,7 @@ export function Title() {
             go('setup');
           }}
         >
-          <MenuIcon name="house" /> <span>Play against the house {winnings.value ? <small>{standing(winnings.value)}</small> : null}</span>
+          <MenuIcon name="house" /> <span>{t('Play against the house')} {winnings.value ? <small>{standing(winnings.value)}</small> : null}</span>
         </button>
         <button
           class="btn"
@@ -81,7 +84,7 @@ export function Title() {
             go('online');
           }}
         >
-          <MenuIcon name="friends" /> {serverEnabled ? 'Play with friends' : 'Play nearby'}
+          <MenuIcon name="friends" /> {serverEnabled ? t('Play with friends') : t('Play nearby')}
         </button>
         <button
           class="btn"
@@ -90,7 +93,7 @@ export function Title() {
             go('learn');
           }}
         >
-          <MenuIcon name="learn" /> Learn to play
+          <MenuIcon name="learn" /> {t('Learn to play')}
         </button>
         <button
           class="btn utility"
@@ -100,10 +103,10 @@ export function Title() {
             go('rules');
           }}
         >
-          <MenuIcon name="rules" /> Rule book
+          <MenuIcon name="rules" /> {t('Rule book')}
         </button>
         <button class="btn utility" onClick={() => (settingsOpen.value = true)}>
-          <MenuIcon name="settings" /> Settings
+          <MenuIcon name="settings" /> {t('Settings')}
         </button>
       </nav>
     </div>

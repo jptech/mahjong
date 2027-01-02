@@ -30,7 +30,9 @@ import { autoMove, NO_AUTOS, type Autos } from './auto.ts';
 import { stakesOf } from './match.ts';
 import { change, pointValueOf, sum } from './money.ts';
 import { declaration } from './hints.ts';
-import { CALL_GLYPH, callWord } from './words.ts';
+import { both, listed, pack, para, t, tr } from '../i18n/index.ts';
+import { nameOfSeat } from './people.ts';
+import { callGlyph, callWord } from './words.ts';
 import { kindNotation, tileInfo, tileWords as wordsFor } from '../tiles/names.ts';
 
 export interface SeatDisplay {
@@ -122,10 +124,10 @@ export class GameSession {
     this.seats.value = seats;
     this.unsub = transport.subscribe((u) => this.receive(u));
     // a lesson step, or the coach's suggestion, changes what the table points at
-    const t = this.tutorial;
+    const lesson = this.tutorial;
     this.unguide = effect(() => {
       if (settings.value.reducedMotion && (this.animating || this.resultPending) && this.latest) this.receive(asSnapshot(this.latest));
-      void t?.guide.value;
+      void lesson?.guide.value;
       void this.advice.value;
       this.syncInteraction();
     });
@@ -308,7 +310,7 @@ export class GameSession {
       case 'handStart':
         sound.play('shuffle');
         this.schedule(() => sound.play('dice'), 120 / settings.value.speed);
-        this.say(`${view.handLabel}. ${e.dealer === me ? 'You deal' : seatName(this, e.dealer) + ' deals'}.`);
+        this.say(e.dealer === me ? t('{hand}. You deal.', { hand: tr(view.handLabel) }) : t('{hand}. {name} deals.', { hand: tr(view.handLabel), name: seatName(this, e.dealer) }));
         break;
       case 'exchangeDone': {
         if (me === null) break;
@@ -316,14 +318,14 @@ export class GameSession {
         const to = ((me + e.direction) % 4) as Seat;
         const from = ((me - e.direction + 4) % 4) as Seat;
         if (got.length) {
-          const tiles = got.map((t) => kindNotation(kindOf(t))).join(' ');
+          const tiles = got.map((x) => kindNotation(kindOf(x))).join(pack() ? '' : ' ');
           if (getVariant(variant).card) {
-            this.say(`You received ${got.map(t => tileWords(t, view)).join(', ')}.`);
+            this.say(t('You received {tiles}.', { tiles: listed(got.map(x => tileWords(x, view))) }));
             break;
           }
           const text = to === from
-            ? `You swapped three tiles with ${seatName(this, to)} and received ${tiles}.`
-            : `Your three tiles went to ${seatName(this, to)}. ${seatName(this, from)} passed you ${tiles}.`;
+            ? t('You swapped three tiles with {name} and received {tiles}.', { name: seatName(this, to), tiles })
+            : t('Your three tiles went to {to}. {from} passed you {tiles}.', { to: seatName(this, to), from: seatName(this, from), tiles });
           this.notify(text, 'info', 7000);
         }
         break;
@@ -333,18 +335,23 @@ export class GameSession {
         const to = e.transfers[0]!.to;
         if (to === 'pot') break;
         const kong = callWord(variant, 'kan').toLowerCase();
-        const payers = e.transfers.filter((t) => t.from !== 'pot');
-        const total = payers.reduce((a, t) => a + t.amount, 0);
-        const n = (x: number) => sum(view, x);
-        const mine = payers.find((t) => t.from === me);
-        const even = payers.every((t) => t.amount === payers[0]!.amount);
-        const each = payers.length > 1 ? (even ? `${n(payers[0]!.amount)} from each player still in` : `${n(total)} in all`) : `${n(total)} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
+        const payers = e.transfers.flatMap((x) => (x.from === 'pot' ? [] : [{ from: x.from, amount: x.amount }]));
+        const first = payers[0];
+        if (!first) break;
+        const mine = payers.find((x) => x.from === me);
+        const name = seatName(this, to), payer = seatName(this, first.from);
+        const even = payers.every((x) => x.amount === first.amount);
+        const all = { kong, sum: sum(view, payers.reduce((a, x) => a + x.amount, 0)) }, each = { kong, sum: sum(view, first.amount) };
         if (to === me) {
-          this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
+          this.notify(payers.length === 1 ? t('Your {kong} pays at once: you collect {sum} from {payer}.', { ...all, payer })
+            : even ? t('Your {kong} pays at once: you collect {sum} from each player still in.', each)
+            : t('Your {kong} pays at once: you collect {sum} in all.', all), 'gain');
           if (pointValueOf(view)) sound.play('cash', 250);
         }
-        else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${n(mine.amount)}.`, 'loss');
-        else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
+        else if (mine) this.notify(t('{name}’s {kong} pays at once: you pay {sum}.', { name, kong, sum: sum(view, mine.amount) }), 'loss');
+        else this.notify(payers.length === 1 ? t('{name}’s {kong} pays at once: {sum} from {payer}.', { ...all, name, payer })
+          : even ? t('{name}’s {kong} pays at once: {sum} from each player still in.', { ...each, name })
+          : t('{name}’s {kong} pays at once: {sum} in all.', { ...all, name }), 'info');
         break;
       }
       case 'draw':
@@ -354,57 +361,60 @@ export class GameSession {
         sound.play('discard', 0, { pan: this.pan(e.seat, me), soft: e.seat !== me });
         if (e.riichi) {
           sound.play('riichi');
-          this.stamp(e.seat, '立直', callWord(variant, 'riichi'), 'riichi');
+          this.stamp(e.seat, callGlyph(variant, 'riichi'), callWord(variant, 'riichi'), 'riichi');
         }
         const shown = e.reveal && view.players[e.seat]!.reveal;
         if (shown) {
           sound.play('riichi');
           sound.play('reveal', 260);
-          this.stamp(e.seat, CALL_GLYPH.reveal, callWord(variant, 'reveal'), 'riichi');
-          if (e.seat !== me) this.notify(`${seatName(this, e.seat)} revealed a ready hand, waiting on ${shown.waits.map(kindNotation).join(' ')}.`, 'info');
+          this.stamp(e.seat, callGlyph(variant, 'reveal'), callWord(variant, 'reveal'), 'riichi');
+          if (e.seat !== me) this.notify(t('{name} revealed a ready hand, waiting on {tiles}.', { name: seatName(this, e.seat), tiles: shown.waits.map(kindNotation).join(pack() ? '' : ' ') }), 'info');
         }
-        const who = e.seat === me ? 'You discard' : seatName(this, e.seat) + ' discards';
-        const declare = e.seat === me ? ' and declare riichi' : ' and declares riichi';
-        this.say(`${who} ${tileWords(e.tile, view)}${e.riichi ? declare : ''}${shown ? `${e.seat === me ? ' and reveal your' : ' and reveals a'} ready hand, waiting on ${shown.waits.map((k) => tileInfo(k).name).join(' and ')}` : ''}.`);
+        const tile = tileWords(e.tile, view), name = seatName(this, e.seat), mine = e.seat === me;
+        const waits = shown ? both(shown.waits.map((k) => tileInfo(k).name)) : '';
+        this.say(shown ? (mine ? t('You discard {tile} and reveal your ready hand, waiting on {waits}.', { tile, waits }) : t('{name} discards {tile} and reveals a ready hand, waiting on {waits}.', { name, tile, waits }))
+          : e.riichi ? (mine ? t('You discard {tile} and declare riichi.', { tile }) : t('{name} discards {tile} and declares riichi.', { name, tile }))
+          : mine ? t('You discard {tile}.', { tile }) : t('{name} discards {tile}.', { name, tile }));
         break;
       }
       case 'call': {
         if (e.meld.type === 'expose') {
           sound.play('select');
-          this.stamp(e.seat, String(e.meld.tiles.length), 'Expose', 'call');
-          this.say(`${seatName(this, e.seat)} exposed a group of ${e.meld.tiles.length}.`);
+          this.stamp(e.seat, String(e.meld.tiles.length), t('Expose'), 'call');
+          this.say(t('{name} exposed a group of {count}.', { name: seatName(this, e.seat), count: e.meld.tiles.length }));
           break;
         }
         const kind = e.meld.type === 'chi' ? 'chi' : e.meld.type === 'pon' ? 'pon' : 'kan';
         sound.play('call');
-        this.stamp(e.seat, kind === 'chi' ? '吃' : kind === 'pon' ? '碰' : '槓', callWord(variant, kind), 'call');
-        this.say(`${e.seat === me ? 'You call' : seatName(this, e.seat) + ' calls'} ${callWord(variant, kind)}.`);
+        const call = callWord(variant, kind);
+        this.stamp(e.seat, callGlyph(variant, kind), call, 'call');
+        this.say(e.seat === me ? t('You call {call}.', { call }) : t('{name} calls {call}.', { name: seatName(this, e.seat), call }));
         break;
       }
       case 'redeem':
         sound.play('select');
-        this.stamp(e.seat, 'J', 'Joker exchange', 'call');
-        this.say(`${seatName(this, e.seat)} exchanged ${tileWords(e.tile, view)} for a joker.`);
+        this.stamp(e.seat, t('J##stamp'), t('Joker exchange'), 'call');
+        this.say(t('{name} exchanged {tile} for a joker.', { name: seatName(this, e.seat), tile: tileWords(e.tile, view) }));
         break;
       case 'kita':
         sound.play('select');
         if (getVariant(variant).coreRules(view.config.opts).soloKongs) {
-          const word = callWord(variant, 'kan');
-          this.stamp(e.seat, '槓', word, 'call');
-          this.say(`${e.seat === me ? 'You lay' : `${seatName(this, e.seat)} lays`} ${tileWords(e.tile, view)} down as a ${word.toLowerCase()}.`);
+          const tile = tileWords(e.tile, view), kong = callWord(variant, 'kan').toLowerCase();
+          this.stamp(e.seat, callGlyph(variant, 'kan'), callWord(variant, 'kan'), 'call');
+          this.say(e.seat === me ? t('You lay {tile} down as a {kong}.', { tile, kong }) : t('{name} lays {tile} down as a {kong}.', { name: seatName(this, e.seat), tile, kong }));
           break;
         }
-        this.stamp(e.seat, '北', 'Kita', 'flower');
-        this.say(`${seatName(this, e.seat)} set North aside for a replacement tile.`);
+        this.stamp(e.seat, '北', t('Kita'), 'flower');
+        this.say(t('{name} set North aside for a replacement tile.', { name: seatName(this, e.seat) }));
         break;
       case 'kan':
         sound.play('call');
-        this.stamp(e.seat, '槓', callWord(variant, 'kan'), 'call');
+        this.stamp(e.seat, callGlyph(variant, 'kan'), callWord(variant, 'kan'), 'call');
         break;
       case 'flower': {
         const season = isSeasonKind(kindOf(e.tile));
         sound.play('clack');
-        this.stamp(e.seat, season ? '季' : '花', season ? 'Season' : 'Flower', 'flower');
+        this.stamp(e.seat, season ? '季' : '花', season ? t('Season') : t('Flower'), 'flower');
         break;
       }
       case 'win': {
@@ -413,9 +423,9 @@ export class GameSession {
         this.schedule(() => sound.play('slam', 0, { pan: this.pan(w.seat, me) }), 430 / settings.value.speed);
         this.schedule(() => sound.play(w.seat === me ? 'win' : 'lose', 0, { grade: w.evaluation.grade }), 200 / settings.value.speed);
         const word = w.tsumo ? callWord(variant, 'tsumo') : callWord(variant, 'ron');
-        const glyph = getVariant(variant).coreRules(view.config.opts).riichi ? (w.tsumo ? '自摸' : '和') : w.tsumo ? '自摸' : '胡';
-        const taken = w.transfers.filter((t) => t.to === w.seat).reduce((a, t) => a + t.amount, 0);
-        this.stamp(w.seat, glyph, word, 'win', { detail: w.evaluation.title, grade: w.evaluation.grade, ...(money ? { sum: change(view, taken) } : {}) });
+        const glyph = pack() ? word : w.tsumo ? '自摸' : getVariant(variant).coreRules(view.config.opts).riichi ? '和' : '胡';
+        const taken = w.transfers.filter((x) => x.to === w.seat).reduce((a, x) => a + x.amount, 0);
+        this.stamp(w.seat, glyph, word, 'win', { detail: tr(w.evaluation.title), grade: w.evaluation.grade, ...(money ? { sum: change(view, taken) } : {}) });
         this.handWins.value = [...this.handWins.value, w];
         const notice = this.winNotice(w, view);
         if (money && notice[1] === 'gain') this.schedule(() => sound.play('cash', 0, { grade: w.evaluation.grade }), 900 / settings.value.speed);
@@ -464,24 +474,45 @@ export class GameSession {
     const me = view.seat;
     const handGoesOn = view.phase !== 'handEnd' && view.phase !== 'gameEnd';
     const mine = w.seat === me;
-    let how = 'by self-draw';
-    if (w.from !== null) {
-      const whose = w.from === me ? 'your' : `${seatName(this, w.from)}’s`;
-      how = w.robbedKita ? `on ${whose} North extraction` : w.robbedKong ? `by robbing ${whose} ${callWord(view.variant, 'kan').toLowerCase()}` : `on ${whose} discard`;
-    }
+    const title = tr(w.evaluation.title), stakes = stakesOf(view);
+    const hand = stakes > 1 ? t('{title}, ×{stakes} stakes', { title, stakes }) : title;
     // In Classical a player can pay the winner and collect score differences from others.
-    const paid = w.transfers.filter((t) => t.from === me).reduce((a, t) => a + t.amount, 0);
-    const got = w.transfers.filter((t) => t.to === me).reduce((a, t) => a + t.amount, 0);
+    const paid = w.transfers.filter((x) => x.from === me).reduce((a, x) => a + x.amount, 0);
+    const got = w.transfers.filter((x) => x.to === me).reduce((a, x) => a + x.amount, 0);
     const net = got - paid;
-    const stakes = stakesOf(view);
-    const n = (x: number) => sum(view, x);
-    let text = `${mine ? 'You win' : seatName(this, w.seat) + ' wins'} ${how} (${w.evaluation.title}${stakes > 1 ? `, ×${stakes} stakes` : ''}).`;
-    if (got && paid) text += net ? ` You ${net > 0 ? 'gain' : 'lose'} ${n(Math.abs(net))} overall.` : pointValueOf(view) ? ' You break even.' : ' Your points stay the same.';
-    else if (net > 0) text += ` You collect ${n(net)}.`;
-    else if (net < 0) text += ` You pay ${n(-net)}.`;
-    else if (!mine && me !== null) text += ' It costs you nothing.';
-    if (handGoesOn) text += mine ? ' The others play on.' : ' The hand plays on.';
+    const amount = { sum: sum(view, Math.abs(net)) };
+    const text = para(
+      this.winLine(w, view, hand),
+      got && paid
+        ? net > 0 ? t('You gain {sum} overall.', amount) : net < 0 ? t('You lose {sum} overall.', amount)
+          : pointValueOf(view) ? t('You break even.') : t('Your points stay the same.')
+        : net > 0 ? t('You collect {sum}.', amount) : net < 0 ? t('You pay {sum}.', amount)
+        : !mine && me !== null && t('It costs you nothing.'),
+      handGoesOn && (mine ? t('The others play on.') : t('The hand plays on.')),
+    );
     return [text, net > 0 ? 'gain' : net < 0 ? 'loss' : 'info', handGoesOn ? 6500 : 4000];
+  }
+
+  /** "Lady Crane wins on your discard (3 faan)." */
+  private winLine(w: WinRecord, view: PlayerView, hand: string): string {
+    const name = seatName(this, w.seat), kong = callWord(view.variant, 'kan').toLowerCase();
+    if (w.seat === view.seat) {
+      if (w.from === null) return t('You win by self-draw ({hand}).', { hand });
+      const from = seatName(this, w.from);
+      return w.robbedKita ? t('You win on {from}’s North extraction ({hand}).', { from, hand })
+        : w.robbedKong ? t('You win by robbing {from}’s {kong} ({hand}).', { from, kong, hand })
+        : t('You win on {from}’s discard ({hand}).', { from, hand });
+    }
+    if (w.from === null) return t('{name} wins by self-draw ({hand}).', { name, hand });
+    if (w.from === view.seat) {
+      return w.robbedKita ? t('{name} wins on your North extraction ({hand}).', { name, hand })
+        : w.robbedKong ? t('{name} wins by robbing your {kong} ({hand}).', { name, kong, hand })
+        : t('{name} wins on your discard ({hand}).', { name, hand });
+    }
+    const from = seatName(this, w.from);
+    return w.robbedKita ? t('{name} wins on {from}’s North extraction ({hand}).', { name, from, hand })
+      : w.robbedKong ? t('{name} wins by robbing {from}’s {kong} ({hand}).', { name, from, kong, hand })
+      : t('{name} wins on {from}’s discard ({hand}).', { name, from, hand });
   }
 
   /** Debug / away mode: let the house AI decide for this seat. */
@@ -631,9 +662,7 @@ export class GameSession {
 }
 
 export function seatName(s: GameSession, seat: Seat): string {
-  const d = s.seats.value[seat];
-  if (!d) return `Seat ${seat + 1}`;
-  return d.you ? 'You' : d.name;
+  return nameOfSeat(s.seats.value[seat], seat);
 }
 
 /** A tile in words, with red fives named under rules that use them. */

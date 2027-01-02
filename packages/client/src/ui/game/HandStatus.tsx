@@ -4,6 +4,7 @@
  * would not let one of them win (no yaku, too few faan, furiten), why. It reports the hand without
  * a tile you have just drawn, which is the hand you return to when you throw that tile back.
  */
+import { t } from '../../i18n/index.ts';
 import { getVariant, type PlayerView } from '@mahjong/engine';
 import { handStatus, waitLabel, winningLeft } from '../../state/hints.ts';
 import { Tile } from '../Tile.tsx';
@@ -17,18 +18,18 @@ export function HandStatus({ view }: { view: PlayerView }) {
   const drawOnly = hint.ways === 'selfDraw' && !getVariant(view.variant).coreRules(view.config.opts).noDiscardWins;
   // the heading carries the gist by itself: on a small screen it is all there is room for
   const head = dead
-    ? hint.ways === 'none' ? 'One tile from complete, but it can’t win yet' : 'No winning copies unseen'
-    : hint.anyTile && !hint.furiten ? 'Ready: any tile wins'
+    ? hint.ways === 'none' ? t('One tile from complete, but it can’t win yet') : t('No winning copies unseen')
+    : hint.anyTile && !hint.furiten ? t('Ready: any tile wins')
     : hint.furiten
-      ? hint.passedUntil === 'discard' ? 'Ready, but you passed a win' : 'Ready, but furiten: self-draw only'
+      ? hint.passedUntil === 'discard' ? t('Ready, but you passed a win') : t('Ready, but furiten: self-draw only')
       : hint.ways === 'selfDraw'
-        ? hint.reason === 'Self-draw or rob a kong' ? 'Ready by draw or robbing a kong' : 'Ready: self-draw only'
-        : hint.ways === 'discard' ? 'Ready on a discard only' : 'Ready: waiting on';
+        ? hint.reason === 'Self-draw or rob a kong' ? t('Ready by draw or robbing a kong') : t('Ready: self-draw only')
+        : hint.ways === 'discard' ? t('Ready on a discard only') : t('Ready: waiting on');
   return (
     <div class={`hand-status plaque${dead || hint.furiten || drawOnly || hint.ways === 'discard' ? ' blocked' : ''}`} role="status">
       <small class="head">{head}</small>
       <span class="tiles">
-        {hint.anyTile ? <small class="num">{winningLeft(hint)} unseen</small> : hint.waits.map((w) => (
+        {hint.anyTile ? <small class="num">{t('{count} unseen', { count: winningLeft(hint) })}</small> : hint.waits.map((w) => (
           <span key={w.kind} class={`wait${w.left && (w.ron || w.tsumo) ? '' : ' dead'}`}>
             <Tile kind={w.kind} size={24} />
             <small class="num">{waitLabel(hint, w)}</small>

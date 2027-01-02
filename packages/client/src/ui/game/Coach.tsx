@@ -2,11 +2,13 @@
  * The coach's card: in a lesson, the current step (with Next, nudges and the finish); in an
  * ordinary game with the coach on, a suggestion for each decision.
  */
+import { t, tr } from '../../i18n/index.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { screen, settingsOpen } from '../../state/app.ts';
 import type { GameSession } from '../../state/session.ts';
 import { updateSettings } from '../../state/settings.ts';
 import { leaveLesson, startLesson } from '../../tutorial/play.ts';
+import { localLesson } from '../../tutorial/local.ts';
 import { nextLesson, TRACKS } from '../../tutorial/lessons.ts';
 import { STRATEGY } from '../../tutorial/strategy.ts';
 import type { TutorialMatch } from '../../tutorial/runner.ts';
@@ -14,8 +16,7 @@ import { openDrill } from '../Drills.tsx';
 import { RichText } from '../Tile.tsx';
 
 export function Coach({ s }: { s: GameSession }) {
-  const t = s.tutorial;
-  if (t) return <LessonCoach t={t} />;
+  if (s.tutorial) return <LessonCoach m={s.tutorial} />;
   return <PracticeCoach s={s} />;
 }
 
@@ -30,19 +31,19 @@ function usePoint(point: string | null) {
   }, [point]);
 }
 
-function LessonCoach({ t }: { t: TutorialMatch }) {
+function LessonCoach({ m }: { m: TutorialMatch }) {
   const [min, setMin] = useState(false);
-  const L = t.lesson;
-  const beat = t.beat;
-  const active = t.active.value;
-  const complete = t.complete.value;
-  const step = t.step.value;
-  const verdict = t.verdict.value;
-  const isNext = t.reading;
+  const L = localLesson(m.lesson);
+  const active = m.active.value;
+  const complete = m.complete.value;
+  const step = m.step.value;
+  const beat = m.beat && L.beats[step];
+  const verdict = m.verdict.value;
+  const isNext = m.reading;
   const asking = active && !isNext && beat?.expect.do === 'ask' ? beat.expect.answers : null;
   const deciding = active && !isNext && (beat?.expect.do === 'ask' || beat?.expect.do === 'decide');
   const reply = useRef<HTMLDivElement>(null);
-  usePoint(complete ? null : t.guide.value.point);
+  usePoint(complete ? null : m.guide.value.point);
 
   useEffect(() => {
     if (!isNext && !asking) return;
@@ -52,15 +53,15 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
       if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       if (isNext && (e.key === 'Enter' || e.key === 'ArrowRight')) {
         e.preventDefault();
-        t.next();
+        m.next();
       } else if (asking && /^[1-9]$/.test(e.key) && asking[Number(e.key) - 1]) {
         e.preventDefault();
-        t.answer(Number(e.key) - 1);
+        m.answer(Number(e.key) - 1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isNext, asking, t]);
+  }, [isNext, asking, m]);
   // on a short screen the reply can land below the fold of the card
   useEffect(() => {
     if (verdict) reply.current?.scrollIntoView({ block: 'nearest' });
@@ -73,22 +74,22 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
 
   if (min) {
     return (
-      <button class="coach-pill plaque" onClick={() => setMin(false)} aria-label="Show the lesson">
+      <button class="coach-pill plaque" onClick={() => setMin(false)} aria-label={t('Show the lesson')}>
         <span class="seal small" aria-hidden="true">
           學
         </span>
-        Lesson
+        {t('Lesson')}
       </button>
     );
   }
   return (
-    <section class={`coach plaque${verdict ? ' replying' : ''}`} aria-label="Lesson" aria-live="polite">
+    <section class={`coach plaque${verdict ? ' replying' : ''}`} aria-label={t('Lesson')} aria-live="polite">
       <div class="coach-rail" aria-hidden="true">
         <span style={{ width: `${progress * 100}%` }} />
       </div>
       <header class="coach-head">
-        <span class="coach-kicker">{track?.name}</span>
-        <button class="coach-min" onClick={() => setMin(true)} aria-label="Hide the lesson" title="Hide">
+        <span class="coach-kicker">{track && tr(track.name)}</span>
+        <button class="coach-min" onClick={() => setMin(true)} aria-label={t('Hide the lesson')} title={t('Hide')}>
           –
         </button>
       </header>
@@ -102,9 +103,9 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
             </p>
           )}
           {asking ? (
-            <div class="coach-answers" role="group" aria-label="Answers">
+            <div class="coach-answers" role="group" aria-label={t('Answers')}>
               {asking.map((a, i) => (
-                <button key={`${step}-${i}`} class={t.tried.value.has(i) ? 'tried' : ''} aria-keyshortcuts={String(i + 1)} onClick={() => t.answer(i)}>
+                <button key={`${step}-${i}`} class={m.tried.value.has(i) ? 'tried' : ''} aria-keyshortcuts={String(i + 1)} onClick={() => m.answer(i)}>
                   <RichText text={a.label} size={24} />
                 </button>
               ))}
@@ -112,53 +113,53 @@ function LessonCoach({ t }: { t: TutorialMatch }) {
           ) : null}
           {verdict ? (
             <div key={verdict.say} ref={reply} class={`coach-verdict ${verdict.ok ? 'right' : 'wrong'}`}>
-              <b>{verdict.ok ? (beat.expect.do === 'ask' ? 'That’s right' : 'Good choice') : beat.expect.do === 'ask' ? 'Not quite' : 'There’s a better move'}</b>
+              <b>{verdict.ok ? (beat.expect.do === 'ask' ? t('That’s right') : t('Good choice')) : beat.expect.do === 'ask' ? t('Not quite') : t('There’s a better move')}</b>
               <p>
                 <RichText text={verdict.say} size={22} />
               </p>
             </div>
           ) : null}
-          {t.nudge.value ? <p class="coach-nudge">{t.nudge.value}</p> : null}
+          {m.nudge.value ? <p class="coach-nudge">{m.nudge.value}</p> : null}
           <div class="coach-foot">
             <span class="coach-count num">
-              {step + 1} of {L.beats.length}
-              {deciding && !verdict ? <em>You decide</em> : null}
+              {t('{step} of {all}', { step: step + 1, all: L.beats.length })}
+              {deciding && !verdict ? <em>{t('You decide')}</em> : null}
             </span>
             {deciding && verdict ? (
-              <button class="btn small quiet coach-again" onClick={() => t.askAgain()}>
-                Try again
+              <button class="btn small quiet coach-again" onClick={() => m.askAgain()}>
+                {t('Try again')}
               </button>
             ) : null}
             {isNext ? (
-              <button class="btn small primary" onClick={() => t.next()} autoFocus>
-                Next <kbd>Enter</kbd>
+              <button class="btn small primary" onClick={() => m.next()} autoFocus>
+                {t('Next')} <kbd>Enter</kbd>
               </button>
             ) : null}
           </div>
         </>
       ) : (
-        <p class="coach-wait">{t.waiting.value || '…'}</p>
+        <p class="coach-wait">{m.waiting.value || '…'}</p>
       )}
     </section>
   );
 }
 
 /** Finish buttons on the result sheet. */
-export function LessonDone({ t }: { t: TutorialMatch }) {
-  const next = nextLesson(t.lesson.id);
+export function LessonDone({ m }: { m: TutorialMatch }) {
+  const next = nextLesson(m.lesson.id);
   return (
     <div class="lesson-done">
       <p class="coach-say">
-        <RichText text={t.lesson.done} size={24} />
+        <RichText text={localLesson(m.lesson).done} size={24} />
       </p>
       <div class="coach-foot">
         <button class="btn small quiet" onClick={() => leaveLesson()}>
-          All lessons
+          {t('All lessons')}
         </button>
-        <button class="btn small quiet" onClick={() => startLesson(t.lesson)}>
-          Again
+        <button class="btn small quiet" onClick={() => startLesson(m.lesson)}>
+          {t('Again')}
         </button>
-        {t.lesson.id === STRATEGY.at(-1)!.id ? (
+        {m.lesson.id === STRATEGY.at(-1)!.id ? (
           <button
             class="btn small quiet"
             onClick={() => {
@@ -166,12 +167,12 @@ export function LessonDone({ t }: { t: TutorialMatch }) {
               openDrill('waits');
             }}
           >
-            Drills
+            {t('Drills')}
           </button>
         ) : null}
         {next ? (
           <button class="btn small primary" onClick={() => startLesson(next)}>
-            Next: {next.title}
+            {t('Next: {title}', { title: localLesson(next).title })}
           </button>
         ) : null}
       </div>
@@ -185,19 +186,19 @@ function PracticeCoach({ s }: { s: GameSession }) {
   if (!a) return null;
   if (min) {
     return (
-      <button class="coach-pill plaque" onClick={() => setMin(false)} aria-label="Show the coach">
+      <button class="coach-pill plaque" onClick={() => setMin(false)} aria-label={t('Show the coach')}>
         <span class="seal small" aria-hidden="true">
           學
         </span>
-        Coach
+        {t('Coach')}
       </button>
     );
   }
   return (
-    <section class="coach plaque practice" aria-label="Coach" aria-live="polite">
+    <section class="coach plaque practice" aria-label={t('Coach')} aria-live="polite">
       <header class="coach-head">
-        <span class="coach-kicker">Coach</span>
-        <button class="coach-min" onClick={() => setMin(true)} aria-label="Hide the coach" title="Hide">
+        <span class="coach-kicker">{t('Coach')}</span>
+        <button class="coach-min" onClick={() => setMin(true)} aria-label={t('Hide the coach')} title={t('Hide')}>
           –
         </button>
       </header>
@@ -206,7 +207,7 @@ function PracticeCoach({ s }: { s: GameSession }) {
       </p>
       <div class="coach-foot">
         <button class="btn small quiet" onClick={() => updateSettings({ coach: false })}>
-          Turn the coach off
+          {t('Turn the coach off')}
         </button>
       </div>
     </section>

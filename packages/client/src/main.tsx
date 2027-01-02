@@ -3,6 +3,7 @@ import { KEYS } from './state/storage.ts';
 import { render } from 'preact';
 import { effect, signal } from '@preact/signals';
 import { App } from './ui/App.tsx';
+import { loadDisplayFont } from './i18n/fonts.ts';
 import { buildAtlas } from './art/atlas.ts';
 import { atlas, screen, session } from './state/app.ts';
 import { settings } from './state/settings.ts';
@@ -28,7 +29,7 @@ effect(() => {
 async function boot() {
   try {
     await Promise.race([
-      Promise.all([document.fonts.load('700 40px "Kaisei Decol"'), document.fonts.load('800 20px "Alegreya Sans"'), document.fonts.load('500 20px "Alegreya Sans"')]),
+      Promise.all([document.fonts.load('700 40px "Kaisei Decol"'), loadDisplayFont(), document.fonts.load('800 20px "Alegreya Sans"'), document.fonts.load('500 20px "Alegreya Sans"')]),
       new Promise((r) => setTimeout(r, 2500)),
     ]);
   } catch {

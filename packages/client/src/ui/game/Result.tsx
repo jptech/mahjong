@@ -1,4 +1,5 @@
 /** The hand, scoring breakdown and settlement at the end of play. */
+import { both, label, listed, nativeName, pack, para, patternName, t, tr, type MessageKey } from '../../i18n/index.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { doraFromIndicator, getVariant, kindOf, type Transfer, type HandResult, type Meld, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
 import type { GameSession } from '../../state/session.ts';
@@ -9,7 +10,7 @@ import { settings } from '../../state/settings.ts';
 import { brokeSeats, stakesOf } from '../../state/match.ts';
 import { change, pointValueOf, sum, unitOf, worth, writer } from '../../state/money.ts';
 import { standing, winnings } from '../../state/winnings.ts';
-import { callWord } from '../../state/words.ts';
+import { callWord, wildWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
 import { explainDraw, explainWin, patternDescription } from '../../rules/scoring.ts';
 import { kindName } from '../../tiles/names.ts';
@@ -17,7 +18,7 @@ import { RichText, Tile } from '../Tile.tsx';
 import { CountUp } from '../CountUp.tsx';
 import { LessonDone } from './Coach.tsx';
 
-const ABORT_TEXT: Record<string, string> = {
+const ABORT_TEXT: Record<string, MessageKey> = {
   kyuushu: 'Nine different terminals and honors were declared, so the hand is redealt.',
   suufon: 'All four players discarded the same wind on the first turn.',
   suucha: 'All four players declared riichi.',
@@ -25,11 +26,17 @@ const ABORT_TEXT: Record<string, string> = {
   sanchahou: 'Three players called ron on the same tile.',
 };
 
+function abortText(result: HandResult): string {
+  const why = ABORT_TEXT[result.abortive ?? ''];
+  return why ? label(why) : t('The hand ends without a winner.');
+}
+
 /** In a bloody battle some have already won when the wall runs out. The notes below name the others who were ready. */
 function stillIn(result: HandResult): string {
-  const others = result.wins.length === 2 ? 'two' : 'three';
-  const none = result.wins.length === 2 ? ', and neither was ready' : ', and none of them was ready';
-  return `The wall ran out with ${others} players still in${result.tenpai.length ? '' : none}.`;
+  if (result.wins.length === 2) {
+    return result.tenpai.length ? t('The wall ran out with two players still in.') : t('The wall ran out with two players still in, and neither was ready.');
+  }
+  return result.tenpai.length ? t('The wall ran out with three players still in.') : t('The wall ran out with three players still in, and none of them was ready.');
 }
 
 function MeldTiles({ m, redFives, owner, players }: { m: Meld; redFives: boolean; owner: number; players: number }) {
@@ -38,13 +45,13 @@ function MeldTiles({ m, redFives, owner, players }: { m: Meld; redFives: boolean
   const tiles = m.tiles.slice().sort((a, b) => a - b);
   return (
     <span class="tiles">
-      {tiles.map((t, i) => (
+      {tiles.map((id, i) => (
         <Tile
-          key={t}
-          id={t}
+          key={id}
+          id={id}
           redFives={redFives}
           back={m.type === 'ankan' && (i === 0 || i === 3)}
-          side={m.called === t && rel >= 0}
+          side={m.called === id && rel >= 0}
         />
       ))}
     </span>
@@ -55,7 +62,7 @@ function Indicator({ id, redFives, kita }: { id: number; redFives: boolean; kita
   return (
     <span class="tiles">
       <Tile id={id} size={22} redFives={redFives} />
-      <span aria-label="indicates">→</span>
+      <span aria-label={t('indicates')}>→</span>
       <Tile kind={doraFromIndicator(kindOf(id), kita)} size={22} />
     </span>
   );
@@ -69,22 +76,22 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
   const concealed = w.hand.filter((t) => t !== w.tile).sort((a, b) => kindOf(a) - kindOf(b) || a - b);
   return (
     <div class="result-hand">
-      <span class={`tiles${split ? ' grouped' : ''}`} aria-label={split ? 'The winning hand, in the sets it was scored as' : 'The winning hand'}>
+      <span class={`tiles${split ? ' grouped' : ''}`} aria-label={split ? t('The winning hand, in the sets it was scored as') : t('The winning hand')}>
         {split ? (
           split.map((g, i) => (
             <span class="tiles" key={i}>
-              {g.map((t: Stand) => (
-                <span key={t.id} class={t.as === undefined ? undefined : 'stands-in'}>
-                  <Tile id={t.id} redFives={redFives} hl={t.win} title={t.as === undefined ? undefined : `${kindName(kindOf(t.id))}, wild, as ${kindName(t.as)}`} />
-                  {t.as === undefined ? null : <Tile kind={t.as} redFives={redFives} size={13} />}
+              {g.map((x: Stand) => (
+                <span key={x.id} class={x.as === undefined ? undefined : 'stands-in'}>
+                  <Tile id={x.id} redFives={redFives} hl={x.win} title={x.as === undefined ? undefined : t('{tile}, wild, as {other}', { tile: kindName(kindOf(x.id)), other: kindName(x.as) })} />
+                  {x.as === undefined ? null : <Tile kind={x.as} redFives={redFives} size={13} />}
                 </span>
               ))}
             </span>
           ))
         ) : (
           <>
-            {concealed.map((t) => (
-              <Tile key={t} id={t} redFives={redFives} />
+            {concealed.map((id) => (
+              <Tile key={id} id={id} redFives={redFives} />
             ))}
             <span class="gap" />
             <Tile id={w.tile} redFives={redFives} hl />
@@ -95,20 +102,20 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
         ))}
         {w.flowers.length ? (
           <span class="tiles">
-            {w.flowers.map((t) => (
-              <Tile key={t} id={t} size={26} />
+            {w.flowers.map((id) => (
+              <Tile key={id} id={id} size={26} />
             ))}
           </span>
         ) : null}
       </span>
       {w.wild !== undefined && w.hand.some((t) => kindOf(t) === w.wild) ? (
-        <div class="result-dora"><span class="tiles">Wild tile <Tile kind={w.wild} size={22} /></span></div>
+        <div class="result-dora"><span class="tiles">{pack() ? wildWord(view.variant) : 'Wild tile'} <Tile kind={w.wild} size={22} /></span></div>
       ) : null}
       {w.doraIndicators.length ? (
         <div class="result-dora">
           {[w.doraIndicators, w.uraIndicators].map((ids, i) => ids.length > 0 && (
             <span class="tiles" key={i}>
-              {i === 0 ? 'Indicator → Dora' : 'Hidden → Ura dora'}
+              {i === 0 ? t('Indicator → Dora') : t('Hidden → Ura dora')}
               {ids.map((id) => <Indicator kita={view.players.length === 3} key={id} id={id} redFives={redFives} />)}
             </span>
           ))}
@@ -119,17 +126,14 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
 }
 
 function itemValue(value: number, unit: string, limit?: boolean): string {
-  if (value === 1 && unit === 'units') return '1 unit';
-  if (value === 1 && unit === 'doubles') return '1 double';
   if (unit === 'times') return `×${value}`;
-  if (unit === '×') return value > 1 ? `Yakuman ×${value}` : 'Yakuman';
-  if (unit === 'flowers' && value === 1) return '1 flower';
-  if (limit && unit === 'pts') return 'Limit';
-  if (limit) return `${value} ${unit} (limit)`;
-  return `${value} ${unit}`;
+  if (unit === '×') return tr(value > 1 ? `Yakuman ×${value}` : 'Yakuman');
+  if (limit && unit === 'pts') return t('Limit');
+  const amount = tr(`${value} ${value === 1 && ['units', 'doubles', 'flowers'].includes(unit) ? unit.slice(0, -1) : unit}`);
+  return limit ? t('{value} (limit)', { value: amount }) : amount;
 }
 
-const reasons: Record<string, string> = {
+const reasons: Record<string, MessageKey> = {
   tsumo: 'Self-draw', ron: 'Discard', 'self-drawn': 'Self-draw', discard: 'Discard', share: 'Shared payment',
   base: 'Base payment', pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
   'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
@@ -139,14 +143,18 @@ const reasons: Record<string, string> = {
 };
 
 function Transfers({ s, view, transfers, showRecipient, robbery }: { s: GameSession; view: PlayerView; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
-  const name = (seat: Transfer['from']) => seat === 'pot' ? 'Table' : seatName(s, seat);
-  const reason = (t: Transfer) => robbery && (t.reason === 'ron' || t.reason === 'discard') ? robbery : reasons[t.reason] ?? t.reason.charAt(0).toUpperCase() + t.reason.slice(1);
+  const name = (seat: Transfer['from']) => seat === 'pot' ? t('Table##pot') : seatName(s, seat);
+  const reason = (x: Transfer) => {
+    if (robbery && (x.reason === 'ron' || x.reason === 'discard')) return robbery;
+    const known = reasons[x.reason];
+    return known ? label(known) : tr(x.reason.charAt(0).toUpperCase() + x.reason.slice(1));
+  };
   return (
     <ul class="score-lines">
-      {transfers.map((t, i) => (
+      {transfers.map((x, i) => (
         <li key={i}>
-          <span>{name(t.from)}{showRecipient && ` → ${name(t.to)}`} <small>{reason(t)}</small></span>
-          <b class="num">{sum(view, t.amount)}</b>
+          <span>{name(x.from)}{showRecipient && ` → ${name(x.to)}`} <small>{reason(x)}</small></span>
+          <b class="num">{sum(view, x.amount)}</b>
         </li>
       ))}
     </ul>
@@ -162,8 +170,13 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
   const scores = w.evaluation.extra?.scores;
   const differences = w.transfers.filter(t => t.to !== w.seat);
   const kong = callWord(view.variant, 'kan').toLowerCase();
-  const owner = w.from === view.seat ? 'your' : w.from !== null ? `${seatName(s, w.from)}’s` : '';
-  const how = w.tsumo ? 'Self-drawn' : w.robbedKita ? `On ${owner} North extraction` : w.robbedKong ? `Robbed ${owner} ${kong}` : `On ${owner} discard`;
+  const from = { name: w.from !== null ? seatName(s, w.from) : '' };
+  const yours = w.from === view.seat;
+  const how = w.from === null ? t('Self-drawn')
+    : w.robbedKita ? (yours ? t('On your North extraction') : t('On {name}’s North extraction', from))
+    : w.robbedKong ? (yours ? t('Robbed your {kong}', { kong }) : t('Robbed {name}’s {kong}', { ...from, kong }))
+    : yours ? t('On your discard') : t('On {name}’s discard', from);
+  const title = tr(w.evaluation.title);
   const fu = w.evaluation.summary['fu'];
   const han = w.evaluation.summary['han'];
   return (
@@ -171,24 +184,24 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
       <div class="result-head">
         <img src={portrait(s.seats.value[w.seat]?.avatar)} alt="" />
         <div>
-          <h2>{seatName(s, w.seat) === 'You' ? 'You win' : `${seatName(s, w.seat)} wins`}</h2>
+          <h2>{s.seats.value[w.seat]?.you ? t('You win') : t('{name} wins', { name: seatName(s, w.seat) })}</h2>
           <p>
             {how}
-            {getVariant(view.variant).coreRules(view.config.opts).riichi && han !== undefined && fu !== undefined && !w.evaluation.title.includes('han') ? ` · ${han} han ${fu} fu` : ''}
+            {getVariant(view.variant).coreRules(view.config.opts).riichi && han !== undefined && fu !== undefined && !w.evaluation.title.includes('han') ? ` · ${tr(`${han} han ${fu} fu`)}` : ''}
           </p>
         </div>
         <div class="value">
           <b class="num">
             <CountUp value={gained * unitOf(view)} from={0} ms={(pointValueOf(view) ? 1100 : 650) + w.evaluation.grade * 250} prefix="+" format={writer(view)} />
           </b>
-          <small>{w.evaluation.title}{stakes > 1 ? ` · ×${stakes} stakes` : ''}</small>
+          <small>{title}{stakes > 1 ? ` · ${t('×{stakes} stakes', { stakes })}` : ''}</small>
         </div>
       </div>
       <WinHand view={view} w={w} redFives={redFives} />
       <div class="score-guide">
         <button class="score-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <span>How this hand scored</span>
-          <small>{expanded ? 'Hide details' : 'Show details'} <span aria-hidden="true">{expanded ? '−' : '+'}</span></small>
+          <span>{t('How this hand scored')}</span>
+          <small>{expanded ? t('Hide details') : t('Show details')} <span aria-hidden="true">{expanded ? '−' : '+'}</span></small>
         </button>
         <div class={expanded ? 'score-columns' : ''}>
           <ul class="score-lines patterns">
@@ -196,30 +209,30 @@ function WinDetail({ s, view, w }: { s: GameSession; view: PlayerView; w: WinRec
               const description = expanded && patternDescription(view.variant, it);
               return (
                 <li key={it.key}>
-                  <span>{it.name} <small>{it.native}</small></span>
+                  <span>{patternName(it)} <small>{nativeName(it)}</small></span>
                   <b class="num">{itemValue(it.value, it.unit, it.limit)}</b>
                   {description && <p><RichText text={description} size={16} /></p>}
                 </li>
               );
             })}
             {!w.evaluation.items.length && w.evaluation.summary.tai !== undefined ? (
-              <li><span>Base payment only</span><b class="num">0 tai</b></li>
+              <li><span>{t('Base payment only')}</span><b class="num">{tr('0 tai')}</b></li>
             ) : !w.evaluation.items.length && (
               <li>
-                <span>Plain hand <small>雞糊</small></span>
-                <b class="num">0 faan</b>
-                <p>A complete hand with no scoring pattern. It wins only where the minimum is set to 0 faan.</p>
+                <span>{t('Plain hand')} <small>{nativeName({ native: '雞糊' })}</small></span>
+                <b class="num">{tr('0 faan')}</b>
+                <p>{t('A complete hand with no scoring pattern. It wins only where the minimum is set to 0 faan.')}</p>
               </li>
             )}
           </ul>
           {expanded && (
             <div class="score-math">
               {explainWin(view, w).map((line) => <p key={line}>{line}</p>)}
-              <h3>{w.seat === view.seat ? 'Payments to you' : `Payments to ${seatName(s, w.seat)}`}</h3>
-              <Transfers s={s} view={view} transfers={w.transfers.filter(t => t.to === w.seat)} robbery={w.robbedKong ? `Robbed ${kong}` : undefined} />
-              <div class="score-sum">Total received <b class="num">{change(view, gained)}</b></div>
+              <h3>{w.seat === view.seat ? t('Payments to you') : t('Payments to {name}', { name: seatName(s, w.seat) })}</h3>
+              <Transfers s={s} view={view} transfers={w.transfers.filter(t => t.to === w.seat)} robbery={w.robbedKong ? t('Robbed {kong}', { kong }) : undefined} />
+              <div class="score-sum">{t('Total received')} <b class="num">{change(view, gained)}</b></div>
               {Array.isArray(scores) && <>
-                <h3>Other hands</h3>
+                <h3>{t('Other hands')}</h3>
                 <p>{view.players.filter(p => p.seat !== w.seat).map(p => `${seatName(s, p.seat)} ${sum(view, scores[p.seat])}`).join(' · ')}</p>
                 {!!differences.length && <Transfers s={s} view={view} transfers={differences} showRecipient />}
               </>}
@@ -264,7 +277,7 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [s]);
-  if (o?.kind !== 'continue') return <span class="note">Waiting for the other players…</span>;
+  if (o?.kind !== 'continue') return <span class="note">{t('Waiting for the other players…')}</span>;
   return (
     <button class="btn primary" onClick={() => s.act({ type: 'continue' })}>
       {label}
@@ -275,8 +288,8 @@ function ContinueButton({ s, label }: { s: GameSession; label: string }) {
 /** "Lady Crane is below zero", "You and Lady Crane are below zero". */
 function goneBroke(s: GameSession, seats: Seat[]): string {
   const names = seats.map((x) => seatName(s, x));
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-  return `${list} ${names.length > 1 || names[0] === 'You' ? 'are' : 'is'} below zero`;
+  if (names.length > 1) return t('{names} are below zero', { names: both(names) });
+  return s.seats.value[seats[0]!]?.you ? t('You are below zero') : t('{name} is below zero', { name: names[0]! });
 }
 
 export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView }) {
@@ -312,18 +325,18 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
     return (
       <div class="banner plaque" style={{ top: 'auto', bottom: '24px' }}>
         <button class="btn small primary" onClick={() => setHidden(false)}>
-          Show results
+          {t('Show results')}
         </button>
       </div>
     );
   }
   const stakes = stakesOf(view);
-  const staked = stakes > 1 ? ` These amounts include the ×${stakes} stakes.` : '';
+  const staked = stakes > 1 && t('These amounts include the ×{stakes} stakes.', { stakes });
   const broke = result ? brokeSeats(view, result.points) : [];
   const wins = result?.wins ?? (lessonWin ? [lessonWin] : []);
   const w = wins[Math.min(tab, wins.length - 1)];
   return (
-    <div class="overlay" role="dialog" aria-modal="true" aria-label="Hand result">
+    <div class="overlay" role="dialog" aria-modal="true" aria-label={t('Hand result')}>
       <div class="result plaque">
         {w && (
           <>
@@ -342,17 +355,17 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
         {result && result.kind !== 'win' && (
           <div class="result-head">
             <div>
-              <h2>{result.kind === 'abortive' ? 'Hand abandoned' : 'Exhaustive draw'}</h2>
+              <h2>{result.kind === 'abortive' ? t('Hand abandoned') : t('Exhaustive draw')}</h2>
               <p>
                 {result.kind === 'abortive'
-                  ? ABORT_TEXT[result.abortive ?? ''] ?? 'The hand ends without a winner.'
+                  ? abortText(result)
                   : !result.wins.length && !result.tenpai.length && !result.transfers.length
-                    ? 'The wall ran out without a winner. There is no draw payment.'
+                    ? t('The wall ran out without a winner. There is no draw payment.')
                   : result.wins.length
                     ? stillIn(result)
                   : result.tenpai.length
-                    ? `The wall ran out with no winner. Ready: ${result.tenpai.map((x) => seatName(s, x)).join(', ')}.`
-                    : 'The wall ran out without a winner.'}
+                    ? t('The wall ran out with no winner. Ready: {names}.', { names: listed(result.tenpai.map((x) => seatName(s, x))) })
+                    : t('The wall ran out without a winner.')}
               </p>
             </div>
           </div>
@@ -360,47 +373,47 @@ export function ResultOverlay({ s, view }: { s: GameSession; view: PlayerView })
         {result?.notes.length ? (
           <ul style={{ margin: 0, paddingLeft: '1.1rem', color: 'var(--ivory-2)' }}>
             {result.notes.map((n, i) => (
-              <li key={i}>{n.seat !== null ? `${seatName(s, n.seat)}: ${n.text}` : n.text}</li>
+              <li key={i}>{n.seat !== null ? t('{name}: {news}', { name: seatName(s, n.seat), news: tr(n.text) }) : tr(n.text)}</li>
             ))}
           </ul>
         ) : null}
         {result?.kongPayments && (
           <div class="score-math">
-            <h3>Kong payments</h3>
-            <p>Paid during play and included in the hand totals below.{staked}</p>
+            <h3>{t('Kong payments')}</h3>
+            <p>{para(t('Paid during play and included in the hand totals below.'), staked)}</p>
             <Transfers s={s} view={view} transfers={result.kongPayments} showRecipient />
           </div>
         )}
         {result && result.transfers.length > 0 && (
           <div class="score-math">
-            <h3>Draw payments</h3>
+            <h3>{t('Draw payments')}</h3>
             {explainDraw(result.transfers).map((line) => <p key={line}>{line}</p>)}
-            {staked ? <p>{staked.trim()}</p> : null}
+            {staked ? <p>{staked}</p> : null}
             <Transfers s={s} view={view} transfers={result.transfers} showRecipient />
           </div>
         )}
         {result && (
           <div class="hand-net">
-            <h3>Scores after the hand</h3>
-            {view.players.some((p) => p.riichi?.accepted) && <p>Each riichi declaration costs {worth(view, 1000)}. The hand totals below include that cost.</p>}
+            <h3>{t('Scores after the hand')}</h3>
+            {view.players.some((p) => p.riichi?.accepted) && <p>{t('Each riichi declaration costs {sum}. The hand totals below include that cost.', { sum: worth(view, 1000) })}</p>}
             <Payments s={s} view={view} result={result} />
           </div>
         )}
         <div class="result-foot">
-          <span class="note">{broke.length ? `${goneBroke(s, broke)}, so the match ends here.` : result?.dealerRepeats ? 'The dealer keeps the deal.' : ''}</span>
+          <span class="note">{broke.length ? t('{who}, so the match ends here.', { who: goneBroke(s, broke) }) : result?.dealerRepeats ? t('The dealer keeps the deal.') : ''}</span>
           <button class="btn quiet small" onClick={() => {
             rulesPage.value = view.variant;
             returnTo.value = 'game';
             go('rules');
-          }}>Rule book</button>
+          }}>{t('Rule book')}</button>
           <button class="btn quiet small" onClick={() => setHidden(true)}>
-            View table
+            {t('View table')}
           </button>
-          {s.tutorial ? null : <ContinueButton s={s} label={view.over || broke.length ? 'See final standings' : 'Next hand'} />}
+          {s.tutorial ? null : <ContinueButton s={s} label={view.over || broke.length ? t('See final standings') : t('Next hand')} />}
         </div>
         {s.tutorial?.complete.value ? (
           <div class="result-lesson">
-            <LessonDone t={s.tutorial} />
+            <LessonDone m={s.tutorial} />
           </div>
         ) : null}
       </div>
@@ -416,14 +429,16 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
   const money = pointValueOf(view) > 0;
   const record = money && s.transport.kind === 'local' ? winnings.value : null;
   return (
-    <div class="overlay" role="dialog" aria-modal="true" aria-label="Final standings">
+    <div class="overlay" role="dialog" aria-modal="true" aria-label={t('Final standings')}>
       <div class="result plaque">
         <div class="result-head">
           <div>
-            <h2>Final standings</h2>
+            <h2>{t('Final standings')}</h2>
             <p>
-              {getVariant(view.variant).name}, {view.handsPlayed === 1 ? 'one hand' : `${view.handsPlayed} hands`} played.
-              {broke.length ? ` ${goneBroke(s, broke)}, which ended the match.` : ''}
+              {para(
+                t('{ruleset}, one hand played.|{ruleset}, {n} hands played.', { ruleset: tr(getVariant(view.variant).name), n: view.handsPlayed }),
+                broke.length > 0 && t('{who}, which ended the match.', { who: goneBroke(s, broke) }),
+              )}
             </p>
           </div>
         </div>
@@ -440,20 +455,20 @@ export function GameOver({ s, view, onLeave, onRematch }: { s: GameSession; view
                   {sum(view, x.points)}
                   {/* without a stack to start from, the total already is the change */}
                   {money && rules.startingPoints ? <small class={`delta ${x.points < rules.startingPoints ? 'down' : 'up'}`}>{change(view, x.points - rules.startingPoints)}</small> : null}
-                  {rules.riichi ? <small>{x.score > 0 ? `+${x.score.toFixed(1)}` : x.score.toFixed(1)} after uma</small> : null}
-                  {rules.placementPoints && <small>{x.score.toLocaleString('en-US', { maximumFractionDigits: 2 })} table {x.score === 1 ? 'point' : 'points'}</small>}
+                  {rules.riichi ? <small>{t('{score} after uma', { score: (x.score > 0 ? '+' : '') + x.score.toFixed(1) })}</small> : null}
+                  {rules.placementPoints && <small>{t('{n} table point|{n} table points', { n: x.score.toLocaleString('en-US', { maximumFractionDigits: 2 }) })}</small>}
                 </span>
               </div>
             ))}
         </div>
-        {record ? <p class="winnings">{standing(record)} after {record.matches === 1 ? 'your first match' : `${record.matches} matches`} for money against the house.</p> : null}
+        {record ? <p class="winnings">{t('{standing} after your first match for money against the house.|{standing} after {n} matches for money against the house.', { standing: standing(record), n: record.matches })}</p> : null}
         <div class="result-foot">
           <button class="btn quiet" onClick={onLeave}>
-            Back to the title
+            {t('Back to the title')}
           </button>
           {onRematch ? (
             <button class="btn primary" onClick={onRematch}>
-              Play again
+              {t('Play again')}
             </button>
           ) : null}
         </div>

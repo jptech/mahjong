@@ -1,10 +1,11 @@
 /** Choosing rules and a match separately, and every sentence that states points at higher stakes. */
 import { expect, test } from 'bun:test';
 import { defaultsOf, Game, getVariant, projectView, Rng, seatCount, VARIANT_LIST, type HandResult, type OptionValue, type VariantId } from '@mahjong/engine';
-import { americanAdvice, decide, PERSONAS } from '@mahjong/ai';
+import { decide, PERSONAS } from '@mahjong/ai';
 import { brokeSeats, formatOf, lengthNote, matchFacts, presetOf, withFormat, withPreset } from '../src/state/match.ts';
 import { explainWin } from '../src/rules/scoring.ts';
-import { GUIDES } from '../src/rules/content.ts';
+import { guide } from '../src/rules/local.ts';
+import { americanAdvice } from '../src/tutorial/american.ts';
 
 type Opts = Record<string, OptionValue>;
 const preset = (id: VariantId, name: string) => getVariant(id).presets.find((p) => p.id === name)!;
@@ -51,7 +52,7 @@ test('a match is described by what it really comes to', () => {
 
 test('the rule book lists every format and every match option with its default', () => {
   for (const v of VARIANT_LIST) {
-    const section = GUIDES[v.id].sections.find((s) => s.id === 'match')!;
+    const section = guide(v.id).sections.find((s) => s.id === 'match')!;
     expect(section.table!.rows.map((r) => r[0]!)).toEqual(v.formats.map((f) => f.name));
     const text = section.body.join(' ');
     for (const d of v.optionDefs.filter((x) => x.group === 'match')) {

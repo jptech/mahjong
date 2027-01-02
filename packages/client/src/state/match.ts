@@ -5,6 +5,7 @@
  * the table and the rule book agree.
  */
 import { defaultsOf, getVariant, type Format, type OptionValue, type Preset, type Seat, type Variant, type VariantId } from '@mahjong/engine';
+import { t } from '../i18n/index.ts';
 import { dollars, pointValueOf, sum } from './money.ts';
 
 export type Opts = Record<string, OptionValue>;
@@ -59,13 +60,16 @@ export function matchFacts(id: VariantId, opts: Opts): string[] {
   const table = { variant: id, config: { opts: full } };
   const value = pointValueOf(table);
   const { hands, exact } = v.matchHands(full);
-  const count = hands === 1 ? 'one hand' : `${hands} hands`;
-  const length = exact ? count[0]!.toUpperCase() + count.slice(1) : `At least ${count}`;
+  const length = rules.bust
+    ? exact ? t('One hand, unless somebody goes broke first|{n} hands, unless somebody goes broke first', { n: hands })
+      : t('At least one hand, unless somebody goes broke first|At least {n} hands, unless somebody goes broke first', { n: hands })
+    : exact ? t('One hand|{n} hands', { n: hands }) : t('At least one hand|At least {n} hands', { n: hands });
+  const each = sum(table, rules.startingPoints);
   return [
-    length + (rules.bust ? ', unless somebody goes broke first' : ''),
-    ...(rules.startingPoints ? [`${sum(table, rules.startingPoints)}${value ? '' : ' points'} each`] : []),
-    ...(value ? [`${dollars(value)} a point`] : []),
-    ...((rules.stakes ?? 1) > 1 ? [`payments ×${rules.stakes}`] : []),
+    length,
+    ...(rules.startingPoints ? [value ? t('{sum} each', { sum: each }) : t('{sum} points each', { sum: each })] : []),
+    ...(value ? [t('{sum} a point', { sum: dollars(value) })] : []),
+    ...((rules.stakes ?? 1) > 1 ? [t('payments ×{stakes}', { stakes: rules.stakes! })] : []),
   ];
 }
 
@@ -75,6 +79,6 @@ export function lengthNote(id: VariantId, opts: Opts): string | null {
   const full = fullOpts(v, opts);
   if (v.matchHands(full).exact) return null;
   return v.coreRules(full).bust
-    ? 'A dealer who wins deals again, so a match where nobody goes broke can run longer.'
-    : 'A dealer who wins deals again, so most matches run longer.';
+    ? t('A dealer who wins deals again, so a match where nobody goes broke can run longer.')
+    : t('A dealer who wins deals again, so most matches run longer.');
 }

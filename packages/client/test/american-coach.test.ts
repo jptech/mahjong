@@ -4,7 +4,8 @@ import {
   americanPlan, Game, isJoker, kindOf, projectView, stackWall,
   type RulesetConfig, type WallSpec,
 } from '@mahjong/engine';
-import { americanAdvice, americanMove, decide, handProgress, persona, seenCounts } from '../src/index.ts';
+import { americanMove, decide, handProgress, persona, seenCounts } from '@mahjong/ai';
+import { americanAdvice } from '../src/tutorial/american.ts';
 
 function deal(spec: WallSpec, charleston = false, seed = 'rack') {
   const config: RulesetConfig = { variant: 'american', opts: { charleston } };

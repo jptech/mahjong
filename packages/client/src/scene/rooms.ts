@@ -5,14 +5,15 @@
  * no room costs more per frame than another beyond one texture read for a cast shadow.
  */
 import type { Ambience } from '../audio/ambience.ts';
+import type { MessageKey } from '../i18n/index.ts';
 
 type Spot = [x: number, y: number, z: number];
 
 export interface RoomTheme {
   id: string;
-  name: string;
+  name: MessageKey;
   /** A few words for the settings screen. */
-  blurb: string;
+  blurb: MessageKey;
   sound: Ambience;
   /** The light from above, which casts the shadows; `cast` is the shape it has come through. */
   key: { colour: string; power: number; at: Spot; cast?: 'leaves' | 'panes' };

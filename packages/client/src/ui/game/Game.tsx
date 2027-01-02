@@ -1,7 +1,8 @@
 /** The playable table, its HUD and in-game menu. */
+import { pack, para, t, tr } from '../../i18n/index.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import { getVariant, type PlayerView } from '@mahjong/engine';
+import { getVariant, type PlayerView, type VariantId } from '@mahjong/engine';
 import { persona } from '@mahjong/ai';
 import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
@@ -14,6 +15,7 @@ import { GameSession, tileWords } from '../../state/session.ts';
 import { LocalMatch, clearSave } from '../../net/local.ts';
 import { ROOM_ART } from '../art.ts';
 import { roomById } from '../../scene/rooms.ts';
+import { wildWord } from '../../state/words.ts';
 import { kindName } from '../../tiles/names.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
@@ -45,11 +47,13 @@ function Stamps({ s, view }: { s: GameSession; view: PlayerView }) {
         return (
           <div key={st.id} class={`stamp ${st.tone}${st.grade ? ` grade-${st.grade}` : ''}`} style={{ left: `${a.x}px`, top: `${a.y}px` }} aria-hidden="true">
             <div class="ink">{st.glyph}</div>
-            <div class="label">
-              {st.label}
-              {st.detail ? <b>{st.detail}</b> : null}
-              {st.sum ? <b class="sum num">{st.sum}</b> : null}
-            </div>
+            {st.label !== st.glyph || st.detail || st.sum ? (
+              <div class="label">
+                {st.label === st.glyph ? null : st.label}
+                {st.detail ? <b>{st.detail}</b> : null}
+                {st.sum ? <b class="sum num">{st.sum}</b> : null}
+              </div>
+            ) : null}
           </div>
         );
       })}
@@ -78,16 +82,16 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
   const { riichi, stakes = 1 } = getVariant(view.variant).coreRules(view.config.opts);
   return (
     <div class="topbar">
-      <button class="icon-btn" aria-label="Menu" onClick={onMenu}>
+      <button class="icon-btn" aria-label={t('Menu')} onClick={onMenu}>
         <MenuIcon />
       </button>
       <div class="round-card plaque">
-        <b>{view.handLabel}</b>
+        <b>{tr(view.handLabel)}</b>
         <span class="num">
-          {view.wall.remaining} tiles left
-          {stakes > 1 ? <span title={`Every payment is multiplied by ${stakes}`}>{` · ×${stakes} stakes`}</span> : null}
-          {riichi && view.honba > 0 ? <span title={`Each honba adds ${worth(view, (view.players.length - 1) * 100)} to the next win`}>{` · ${view.honba} honba`}</span> : null}
-          {riichi && view.pot > 0 ? <span title="Riichi deposits on the table go to the next winner">{` · ${sum(view, view.pot)} in riichi sticks`}</span> : null}
+          {t('{count} tiles left', { count: view.wall.remaining })}
+          {stakes > 1 ? <span title={t('Every payment is multiplied by {stakes}', { stakes })}>{` · ${t('×{stakes} stakes', { stakes })}`}</span> : null}
+          {riichi && view.honba > 0 ? <span title={t('Each honba adds {sum} to the next win', { sum: worth(view, (view.players.length - 1) * 100) })}>{` · ${t('{count} honba', { count: view.honba })}`}</span> : null}
+          {riichi && view.pot > 0 ? <span title={t('Riichi deposits on the table go to the next winner')}>{` · ${t('{sum} in riichi sticks', { sum: sum(view, view.pot) })}`}</span> : null}
         </span>
       </div>
     </div>
@@ -95,12 +99,13 @@ function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
 }
 
 /** The wild tile, and where it came from when one is turned over each hand. */
-function WildCard({ kind, indicator }: NonNullable<PlayerView['wild']>) {
+function WildCard({ variant, kind, indicator }: NonNullable<PlayerView['wild']> & { variant: VariantId }) {
+  const word = pack() ? wildWord(variant) : 'Wild tile';
   return (
-    <div class="dora-card wild-card plaque" role="group" aria-label={`Wild tile: ${kindName(kind)}`}>
-      <small>Wild tile</small>
+    <div class="dora-card wild-card plaque" role="group" aria-label={t('{wild}: {tile}', { wild: word, tile: kindName(kind) })}>
+      <small>{word}</small>
       <span class="tiles">
-        {indicator ? <><Tile id={indicator.tile} redFives={false} size={22} /><span class="next" aria-label="makes the next tile wild">→</span></> : null}
+        {indicator ? <><Tile id={indicator.tile} redFives={false} size={22} /><span class="next" aria-label={t('makes the next tile wild')}>→</span></> : null}
         <Tile kind={kind} size={28} hl />
       </span>
     </div>
@@ -108,15 +113,15 @@ function WildCard({ kind, indicator }: NonNullable<PlayerView['wild']>) {
 }
 
 function DoraCard({ view }: { view: PlayerView }) {
-  if (view.wild) return <WildCard {...view.wild} />;
+  if (view.wild) return <WildCard variant={view.variant} {...view.wild} />;
   if (!view.doraIndicators.length) return null;
   const red = getVariant(view.variant).coreRules(view.config.opts).redFives;
   return (
-    <div class="dora-card plaque" aria-label="Dora indicators">
-      <small>Dora indicators</small>
+    <div class="dora-card plaque" aria-label={t('Dora indicators')}>
+      <small>{t('Dora indicators')}</small>
       <span class="tiles">
-        {view.doraIndicators.map((t) => (
-          <Tile key={t} id={t} redFives={red} size={28} />
+        {view.doraIndicators.map((id) => (
+          <Tile key={id} id={id} redFives={red} size={28} />
         ))}
       </span>
     </div>
@@ -142,16 +147,17 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const view = s.view.value;
+  const format = view && formatOf(view.variant, view.config.opts);
   return (
     <div class="drawer plaque" role="menu">
       {view && !s.tutorial ? (
         <p class="drawer-note" role="presentation">
-          <b>{`${formatOf(view.variant, view.config.opts)?.name ?? 'Custom'} match, hand ${view.handsPlayed + Number(!view.over)}`}</b>
+          <b>{t('{format} match, hand {number}', { format: format ? tr(format.name) : t('Custom'), number: view.handsPlayed + Number(!view.over) })}</b>
           {matchFacts(view.variant, view.config.opts).join(' · ')}
         </p>
       ) : null}
       <button class="btn quiet" role="menuitem" onClick={() => { onClose(); settingsOpen.value = true; }}>
-        Settings
+        {t('Settings')}
       </button>
       <button
         class="btn quiet"
@@ -163,20 +169,20 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
           go('rules');
         }}
       >
-        Rules of {view ? getVariant(view.variant).name : 'this game'}
+        {view ? t('Rules of {ruleset}', { ruleset: tr(getVariant(view.variant).name) }) : t('Rule book')}
       </button>
       {s.transport.kind === 'online' && online.value?.nearby instanceof NearbyHost && (
-        <button class="btn quiet" role="menuitem" onClick={() => go('online')}>Reconnect a player</button>
+        <button class="btn quiet" role="menuitem" onClick={() => go('online')}>{t('Reconnect a player')}</button>
       )}
       <button class="btn quiet" role="menuitem" onClick={leave}>
-        {s.tutorial ? 'Leave the lesson' : s.transport.kind === 'online' ? 'Leave the table' : 'Save and leave'}
+        {s.tutorial ? t('Leave the lesson') : s.transport.kind === 'online' ? t('Leave the table') : t('Save and leave')}
       </button>
       {s.transport.kind === 'local' ? (
         <button class="btn quiet" role="menuitem" aria-pressed={settings.value.coach} onClick={() => {
           onClose();
           updateSettings({ coach: !settings.value.coach });
         }}>
-          {settings.value.coach ? 'Turn the coach off' : 'Turn the coach on'}
+          {settings.value.coach ? t('Turn the coach off') : t('Turn the coach on')}
         </button>
       ) : null}
     </div>
@@ -194,7 +200,7 @@ export function Game() {
     const a = atlas.value;
     if (!host.current || !a || !s) return;
     const st = settings.value;
-    const stage = new Stage(host.current, a, { room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks }, {
+    const stage = new Stage(host.current, a, { room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks, lang: st.lang }, {
       onHover: (tile, anchor, own) => s.setHover(tile !== null && anchor ? { tile, x: anchor.x, y: anchor.y, own } : null),
       onClick: (tile) => s.clickTile(tile),
     });
@@ -214,7 +220,7 @@ export function Game() {
   // settings → stage
   useEffect(() => {
     const st = settings.value;
-    stageRef.value?.applySettings({ room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks });
+    stageRef.value?.applySettings({ room: st.room, felt: st.felt, tiles: st.tiles, speed: st.speed, reducedMotion: st.reducedMotion, quality: st.quality, discardMarks: st.discardMarks, lang: st.lang });
   }, [settings.value]);
   useEffect(() => {
     if (atlas.value) stageRef.value?.setAtlas(atlas.value);
@@ -238,11 +244,11 @@ export function Game() {
         e.preventDefault();
         const next = focus < 0 ? (e.key === 'ArrowLeft' ? tiles.length - 1 : 0) : (focus + (e.key === 'ArrowLeft' ? -1 : 1) + tiles.length) % tiles.length;
         setFocus(next);
-        const t = tiles[next]!;
+        const tile = tiles[next]!;
         const stage = stageRef.value;
-        const anchor = stage?.anchorOfTile(t);
-        s.setHover(anchor ? { tile: t, x: anchor.x, y: anchor.y, own: true } : null);
-        stage?.focusTile(t);
+        const anchor = stage?.anchorOfTile(tile);
+        s.setHover(anchor ? { tile, x: anchor.x, y: anchor.y, own: true } : null);
+        stage?.focusTile(tile);
       } else if (e.key === 'Enter' && focus >= 0 && tiles[focus] !== undefined) {
         e.preventDefault();
         s.clickTile(tiles[focus]!);
@@ -301,18 +307,20 @@ export function Game() {
           <ResultOverlay s={s} view={view} />
           <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
-          {s.connection.value !== 'ok' ? <div class="banner plaque">Reconnecting to the table…</div> : null}
+          {s.connection.value !== 'ok' ? <div class="banner plaque">{t('Reconnecting to the table…')}</div> : null}
         </div>
       ) : (
-        <div class="loading">Setting the table…</div>
+        <div class="loading">{t('Setting the table…')}</div>
       )}
       <div class="sr-only" aria-live="polite">
         {s.announcement.value}
       </div>
       {view && o?.kind === 'turn' ? (
         <div class="sr-only" aria-live="polite">
-          Your turn. Use the left and right arrow keys to choose a tile and Enter to discard it.
-          {view.drawn !== null ? ` You drew ${tileWords(view.drawn, view)}.` : ''}
+          {para(
+            t('Your turn. Use the left and right arrow keys to choose a tile and Enter to discard it.'),
+            view.drawn !== null && t('You drew {tile}.', { tile: tileWords(view.drawn, view) }),
+          )}
         </div>
       ) : null}
     </div>

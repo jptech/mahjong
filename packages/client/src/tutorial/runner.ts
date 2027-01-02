@@ -6,7 +6,7 @@
  *
  * Nothing here touches the DOM, so lessons are tested headlessly (test/tutorial.test.ts).
  */
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { MatchHost, realScheduler, type Pacing, type Scheduler, type SeatSetup } from '@mahjong/host';
 import { UNTIMED, type GameUpdate } from '@mahjong/protocol';
 import {
@@ -27,7 +27,9 @@ import {
 } from '@mahjong/engine';
 import type { MatchTransport } from '../net/transport.ts';
 import { pacingFor } from '../net/local.ts';
+import { t } from '../i18n/index.ts';
 import { callWord } from '../state/words.ts';
+import { localLesson } from './local.ts';
 import { judgeMove, type Verdict } from './judge.ts';
 import type { Beat, Expect, Lesson, Point } from './types.ts';
 
@@ -230,34 +232,34 @@ function hasMove(o: Options | null): boolean {
 function nudgeFor(e: Expect, variant: VariantId): string {
   switch (e.do) {
     case 'discard':
-      return e.tile ? 'Not that one: discard the tile the coach points to.' : 'Pick a tile to discard.';
+      return e.tile ? t('Not that one: discard the tile the coach points to.') : t('Pick a tile to discard.');
     case 'riichi':
-      return 'Press Riichi first, then choose the tile to discard.';
+      return t('Press {button} first, then choose the tile to discard.', { button: callWord(variant, 'riichi') });
     case 'reveal':
-      return `Press ${callWord(variant, 'reveal')} first, then choose the tile to discard.`;
+      return t('Press {button} first, then choose the tile to discard.', { button: callWord(variant, 'reveal') });
     case 'pon':
     case 'chi':
-      return `Claim the tile with the ${callWord(variant, e.do)} button.`;
+      return t('Claim the tile with the {button} button.', { button: callWord(variant, e.do) });
     case 'kan':
-      return `Use the ${callWord(variant, 'kan')} button.`;
+      return t('Use the {button} button.', { button: callWord(variant, 'kan') });
     case 'kita':
-      return e.tile ? `Use the ${callWord(variant, 'kan')} button.` : 'Press Kita to set North aside and draw again.';
+      return e.tile ? t('Use the {button} button.', { button: callWord(variant, 'kan') }) : t('Press Kita to set North aside and draw again.');
     case 'expose':
-      return 'Claim this discard to expose the matching group.';
+      return t('Claim this discard to expose the matching group.');
     case 'redeem':
-      return 'Exchange the matching tile for the exposed joker.';
+      return t('Exchange the matching tile for the exposed joker.');
     case 'ron':
     case 'tsumo':
-      return `This is the winning tile. Press ${callWord(variant, e.do)}.`;
+      return t('This is the winning tile. Press {button}.', { button: callWord(variant, e.do) });
     case 'pass':
-      return 'Let this one go: press Pass.';
+      return t('Let this one go: press Pass.');
     case 'exchange':
-      if (e.count === 0) return 'Skip the optional pass this time.';
-      return e.tiles ? 'Choose the three tiles the coach points to.' : 'Choose three tiles of one suit.';
+      if (e.count === 0) return t('Skip the optional pass this time.');
+      return e.tiles ? t('Choose the three tiles the coach points to.') : t('Choose three tiles of one suit.');
     case 'dingque':
-      return 'Choose the suit the coach suggests.';
+      return t('Choose the suit the coach suggests.');
     default:
-      return 'Follow the coach for now.';
+      return t('Follow the coach for now.');
   }
 }
 
@@ -265,11 +267,11 @@ function waitingText(b: Beat): string {
   if (b.wait) return b.wait;
   switch (b.when) {
     case 'turn':
-      return 'The others take their turns…';
+      return t('The others take their turns…');
     case 'claim':
-      return 'Watch what the others discard…';
+      return t('Watch what the others discard…');
     case 'setup':
-      return 'Dealing…';
+      return t('Dealing…');
     default:
       return '';
   }
@@ -295,12 +297,19 @@ export class TutorialMatch implements MatchTransport {
   readonly step = signal(0);
   /** The current beat's moment has come (its text is the live instruction). */
   readonly active = signal(false);
+  // What is said is worded when it is read, so that it follows a change of language.
+  private idle = signal(false);
   /** Shown while the current beat waits for its moment. */
-  readonly waiting = signal('');
+  readonly waiting = computed(() => {
+    const b = localLesson(this.lesson).beats[this.step.value];
+    return b && this.idle.value ? waitingText(b) : '';
+  });
+  private strayed = signal(false);
   /** A gentle correction after a wrong move. */
-  readonly nudge = signal<string | null>(null);
+  readonly nudge = computed(() => (this.strayed.value && this.beat ? nudgeFor(this.beat.expect, this.lesson.config.variant) : null));
+  private judged = signal<(() => Verdict) | null>(null);
   /** What to say about the learner's last answer. A right one stays up until they press Next. */
-  readonly verdict = signal<Verdict | null>(null);
+  readonly verdict = computed<Verdict | null>(() => this.judged.value?.() ?? null);
   /** Wrong answers already given to this question, by index. */
   readonly tried = signal<ReadonlySet<number>>(new Set());
   readonly complete = signal(false);
@@ -390,7 +399,7 @@ export class TutorialMatch implements MatchTransport {
 
   /** Put the correction away and look at the question afresh. Trying another answer works too. */
   askAgain(): void {
-    if (!this.settled) this.verdict.value = null;
+    if (!this.settled) this.judged.value = null;
   }
 
   /** Answer the question on the card. */
@@ -398,9 +407,13 @@ export class TutorialMatch implements MatchTransport {
     const e = this.beat?.expect;
     if (!this.active.value || e?.do !== 'ask' || this.settled) return;
     const a = e.answers[i];
+    const step = this.step.value;
     if (!a) return;
     if (!a.right) this.tried.value = new Set(this.tried.value).add(i);
-    this.verdict.value = { ok: !!a.right, say: a.say };
+    this.judged.value = () => {
+      const text = localLesson(this.lesson).beats[step]!.expect;
+      return { ok: !!a.right, say: text.do === 'ask' ? text.answers[i]!.say : a.say };
+    };
     this.updateGuide();
   }
 
@@ -417,15 +430,16 @@ export class TutorialMatch implements MatchTransport {
     const b = this.beat;
     const e = this.active.value ? b?.expect : undefined;
     const deciding = e?.do === 'decide' || e?.do === 'play';
-    const verdict = e && deciding ? this.judge(e, action) : null;
+    const judge = e && deciding ? this.judge(action) : null;
+    const verdict = judge?.();
     if (verdict && !verdict.ok) {
-      this.verdict.value = verdict;
+      this.judged.value = judge;
       this.represent();
       return;
     }
     const guided = !!b && !!e && !deciding;
     if (guided && !accepts(b.expect, action)) {
-      this.nudge.value = nudgeFor(b.expect, this.lesson.config.variant);
+      this.strayed.value = true;
       this.represent();
       return;
     }
@@ -440,9 +454,9 @@ export class TutorialMatch implements MatchTransport {
       return;
     }
     this.raw = null;
-    this.nudge.value = null;
+    this.strayed.value = false;
     if (verdict) {
-      this.verdict.value = verdict.say ? verdict : null;
+      this.judged.value = verdict.say ? judge : null;
       if (e?.do === 'decide') {
         // a win speaks for itself; anything else waits while the learner reads why it was good
         if (action.type === 'ron' || action.type === 'tsumo') this.enter(this.step.value + 1);
@@ -454,10 +468,16 @@ export class TutorialMatch implements MatchTransport {
     for (const u of answered) this.fromHost(u);
   }
 
-  private judge(e: Expect, action: Action): Verdict {
-    if (e.do !== 'decide') return this.raw ? judgeMove(this.raw.view, action) : { ok: true, say: '' };
-    const c = e.choices.find((x) => accepts(x.move, action));
-    return c ? { ok: !!c.right, say: c.say } : { ok: false, say: e.other };
+  /** What to say about a move, for now or after a change of language. */
+  private judge(action: Action): () => Verdict {
+    const view = this.raw?.view;
+    const step = this.step.value;
+    return () => {
+      const e = localLesson(this.lesson).beats[step]!.expect;
+      if (e.do !== 'decide') return view ? judgeMove(view, action) : { ok: true, say: '' };
+      const c = e.choices.find((x) => accepts(x.move, action));
+      return c ? { ok: !!c.right, say: c.say } : { ok: false, say: e.other };
+    };
   }
 
   resync(): void {
@@ -475,18 +495,18 @@ export class TutorialMatch implements MatchTransport {
   private enter(i: number): void {
     this.step.value = i;
     this.active.value = false;
-    this.nudge.value = null;
-    this.verdict.value = null;
+    this.strayed.value = false;
+    this.judged.value = null;
     this.tried.value = new Set();
     const b = this.beat;
     if (!b) {
-      this.waiting.value = '';
+      this.idle.value = false;
       this.sched.resume();
       if (this.raw) this.checkComplete(this.raw);
       this.updateGuide();
       return;
     }
-    this.waiting.value = waitingText(b);
+    this.idle.value = true;
     if ((b.when ?? 'now') === 'now' || (this.raw && this.matches(b, this.raw))) {
       this.activate();
       this.represent();
@@ -498,7 +518,7 @@ export class TutorialMatch implements MatchTransport {
 
   private activate(): void {
     this.active.value = true;
-    this.waiting.value = '';
+    this.idle.value = false;
     const b = this.beat!;
     if (b.expect.do === 'next' || b.expect.do === 'ask') this.sched.pause();
     else this.sched.resume();
@@ -532,7 +552,7 @@ export class TutorialMatch implements MatchTransport {
     if (b && !(b.when === 'end' && !this.active.value)) return;
     if (b) this.step.value = this.lesson.beats.length;
     this.complete.value = true;
-    this.waiting.value = '';
+    this.idle.value = false;
     // Freeze the table on the finished hand (bloody battle would otherwise play on).
     this.sched.pause();
     this.updateGuide();

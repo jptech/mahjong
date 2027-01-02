@@ -25,6 +25,8 @@ import { layout, relSeat, seatHandWorld, wallSlotWorld, type Placement, type Reg
 import { roomEnvironment } from './room.ts';
 import { roomById } from './rooms.ts';
 import { FrameBudget, frameDue, openingLevel, QUALITY, renderRatio, savedLevel, saveLevel } from './quality.ts';
+import { loadDisplayFont } from '../i18n/fonts.ts';
+import { tr, type Lang } from '../i18n/index.ts';
 import { LONG, pointValueOf, sum } from '../state/money.ts';
 import { Table, FELTS, type FeltTheme } from './table.ts';
 import { TileField, THEMES, type TileTheme } from './tiles.ts';
@@ -39,6 +41,8 @@ export interface StageSettings {
   quality: 'high' | 'low';
   /** Shade discards that were drawn and thrown straight back. */
   discardMarks: boolean;
+  /** The console at the centre has words on it. */
+  lang: Lang;
 }
 
 export interface Interaction {
@@ -239,8 +243,14 @@ export class Stage {
     }
     if (s.felt !== this.settings.felt) this.table.setFelt(FELTS.find((f) => f.id === s.felt) ?? FELTS[0]!);
     if (s.tiles !== this.settings.tiles) this.tiles.setTheme(THEMES[s.tiles] ?? THEMES['jade']!);
+    const translated = s.lang !== this.settings.lang;
     this.settings = s;
     this.requestFrame();
+    if (translated) void loadDisplayFont().then(() => {
+      if (this.disposed) return;
+      this.updateConsole(true);
+      this.requestFrame();
+    });
   }
 
   static felts(): FeltTheme[] {
@@ -583,7 +593,7 @@ export class Stage {
 
   // ───────────────────────────── console ─────────────────────────────
 
-  private updateConsole(): void {
+  private updateConsole(anew = false): void {
     const v = this.view;
     if (!v) return;
     const seats = [0, 1, 2, 3].map((rel) => {
@@ -599,10 +609,10 @@ export class Stage {
     });
     this.table.console.draw({
       roundGlyph: WIND_KANJI[v.roundWind] ?? '東',
-      label: v.handLabel,
+      label: tr(v.handLabel),
       remaining: v.wall.remaining,
       seats,
-    });
+    }, anew);
   }
 
   // ───────────────────────────── interaction ─────────────────────────────

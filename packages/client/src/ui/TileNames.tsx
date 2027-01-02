@@ -3,6 +3,7 @@
  * face, or tap it on a touch screen, and a small card says what it is. The 3D table has its own
  * card (TileTip), which also carries discard hints.
  */
+import { tr } from '../i18n/index.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { settings } from '../state/settings.ts';
 import { tileInfo } from '../tiles/names.ts';
@@ -70,12 +71,10 @@ export function TileNameLayer() {
   return (
     <div ref={card} class={`plaque tile-tip floating${tip.below ? ' below' : ''}`} style={{ top: `${tip.y}px` }} role="tooltip">
       <div class="tip-name">
-        <span class="tip-native" lang="zh-Hant">
-          {info.native}
-        </span>
+        {info.native ? <span class="tip-native" lang="zh-Hant">{info.native}</span> : null}
         <span class="tip-words">
           <strong>{info.name}</strong>
-          <small>{info.category}</small>
+          <small>{tr(info.category)}</small>
         </span>
       </div>
     </div>

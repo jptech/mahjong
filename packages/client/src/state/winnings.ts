@@ -7,6 +7,7 @@
  */
 import { signal } from '@preact/signals';
 import type { Game } from '@mahjong/engine';
+import { t } from '../i18n/index.ts';
 import { dollars, pointValueOf } from './money.ts';
 import { KEYS } from './storage.ts';
 
@@ -28,7 +29,8 @@ export const counted = (w: Winnings | null, seed: string, now: number): Winnings
 /** "You’re up $480,000", with the sign in words. */
 export function standing(w: Winnings): string {
   const total = totalOf(w);
-  return total ? `You’re ${total > 0 ? 'up' : 'down'} ${dollars(Math.abs(total))}` : 'You’re even';
+  const sum = dollars(Math.abs(total));
+  return total > 0 ? t('You’re up {sum}', { sum }) : total < 0 ? t('You’re down {sum}', { sum }) : t('You’re even');
 }
 
 function load(): Winnings | null {

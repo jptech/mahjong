@@ -26,13 +26,15 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { displayFamily } from '../i18n/fonts.ts';
+import { t, type MessageKey } from '../i18n/index.ts';
 import { CONSOLE_HALF, CONSOLE_TOP, STICK_Z, TABLE_HALF } from './layout.ts';
 import { castTexture } from './room.ts';
 import type { RoomTheme } from './rooms.ts';
 
 export interface FeltTheme {
   id: string;
-  name: string;
+  name: MessageKey;
   felt: string;
   /** Second felt colour for the fibre noise. */
   fiber: string;
@@ -254,9 +256,10 @@ export class ConsoleDisplay {
     this.texture.anisotropy = 8;
   }
 
-  draw(info: ConsoleInfo | null): void {
+  /** `anew`: the words are the same but their font has just arrived. */
+  draw(info: ConsoleInfo | null, anew = false): void {
     const key = JSON.stringify(info);
-    if (key === this.last) return;
+    if (key === this.last && !anew) return;
     this.last = key;
     const N = 1024;
     const ctx = this.canvas.getContext('2d')!;
@@ -287,11 +290,11 @@ export class ConsoleDisplay {
       ctx.font = '700 218px "Kaisei Decol", serif';
       ctx.fillText(info.roundGlyph, 512, 394);
       ctx.fillStyle = ivory;
-      ctx.font = '700 84px "Kaisei Decol", serif';
+      ctx.font = `700 84px ${displayFamily()}`;
       ctx.fillText(info.label, 512, 558, 510);
       ctx.fillStyle = brass;
       ctx.font = '700 94px "Alegreya Sans", sans-serif';
-      ctx.fillText(`${info.remaining} left`, 512, 689);
+      ctx.fillText(t('{count} left', { count: info.remaining }), 512, 689);
       for (const [rel, seat] of info.seats.entries()) {
         ctx.save();
         ctx.translate(512, 512);

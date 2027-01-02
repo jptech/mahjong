@@ -1,4 +1,6 @@
+/** What calls and special tiles are called, in the words of the ruleset at the table. */
 import type { VariantId } from '@mahjong/engine';
+import { pack } from '../i18n/index.ts';
 
 export type CallKind = 'pon' | 'chi' | 'kan' | 'ron' | 'tsumo' | 'riichi' | 'reveal' | 'pass' | 'kyuushu';
 
@@ -8,6 +10,8 @@ const WORDS: Record<'riichi' | 'chinese', Record<CallKind, string>> = {
 };
 
 export function callWord(variant: VariantId, kind: CallKind): string {
+  const own = pack();
+  if (own) return own.call(variant, kind);
   if (variant === 'sichuan' && (kind === 'ron' || kind === 'tsumo')) return kind === 'ron' ? 'Hu' : 'Self-drawn hu';
   if (variant === 'american' && (kind === 'ron' || kind === 'tsumo')) return 'Mahjong';
   return WORDS[variant === 'riichi' || variant === 'sanma' ? 'riichi' : 'chinese'][kind];
@@ -24,3 +28,9 @@ export const CALL_GLYPH: Record<CallKind, string> = {
   pass: '',
   kyuushu: '流',
 };
+
+/** The stamp at a seat that makes a call. Where the word is Chinese, it is the stamp. */
+export const callGlyph = (variant: VariantId, kind: CallKind): string => pack()?.call(variant, kind) ?? CALL_GLYPH[kind];
+
+/** "wild tile", or the name the tile goes by at this table. */
+export const wildWord = (variant: VariantId): string => pack()?.wild(variant) ?? 'wild tile';

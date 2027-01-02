@@ -4,6 +4,7 @@
  * there is no answer key to get wrong. Nothing here touches the DOM (see ui/Drills.tsx).
  */
 import { decompose, Rng, shantenOrphans, shantenSevenPairs, suitOf, waitsOf, type HandForms, type Kind } from '@mahjong/engine';
+import { para, t, type MessageKey } from '../i18n/index.ts';
 import { bestOf, judgeDiscard, kinds, rankDiscards, type DiscardRank, type Verdict } from './judge.ts';
 
 export type DrillId = 'waits' | 'discard';
@@ -11,7 +12,7 @@ export type DrillId = 'waits' | 'discard';
 /** Drills are about four sets and a pair. Hands close to another pattern are never dealt. */
 const PLAIN: HandForms = { sevenPairs: false, thirteenOrphans: false };
 
-export const DRILLS: { id: DrillId; name: string; ask: string; steps: { name: string; blurb: string }[] }[] = [
+export const DRILLS: { id: DrillId; name: MessageKey; ask: MessageKey; steps: { name: MessageKey; blurb: MessageKey }[] }[] = [
   {
     id: 'waits',
     name: 'Find the waits',
@@ -154,11 +155,14 @@ export function gradeWaits(p: WaitPuzzle, picked: readonly Kind[]): WaitVerdict 
   const missed = p.waits.filter((k) => !picked.includes(k));
   const extra = picked.filter((k) => !p.waits.includes(k)).sort((a, b) => a - b);
   const n = p.waits.length;
-  if (!missed.length && !extra.length) return { ok: true, missed, extra, say: n === 1 ? 'That’s the only one.' : n === 2 ? 'You found both.' : `You found all ${n}.` };
-  const parts = [];
-  if (extra.length) parts.push(`${kinds(extra)} ${extra.length === 1 ? 'doesn’t' : 'don’t'} complete the hand.`);
-  if (missed.length) parts.push(`You missed ${kinds(missed)}.`);
-  return { ok: false, missed, extra, say: parts.join(' ') };
+  if (!missed.length && !extra.length) return { ok: true, missed, extra, say: n === 1 ? t('That’s the only one.') : n === 2 ? t('You found both.') : t('You found all {count}.', { count: n }) };
+  return {
+    ok: false, missed, extra,
+    say: para(
+      extra.length > 0 && t('{tiles} doesn’t complete the hand.|{tiles} don’t complete the hand.', { n: extra.length, tiles: kinds(extra) }),
+      missed.length > 0 && t('You missed {tiles}.', { tiles: kinds(missed) }),
+    ),
+  };
 }
 
 export const gradeDiscard = (p: DiscardPuzzle, kind: Kind): Verdict => judgeDiscard(p.ranks, kind);

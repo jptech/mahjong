@@ -1,4 +1,5 @@
 /** Camera and text pairing for a single nearby guest. Only the two players exchange codes. */
+import { t } from '../i18n/index.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import encodeQR from 'qr';
 import decodeQR from 'qr/decode.js';
@@ -15,7 +16,7 @@ function Scanner({ read, stop }: { read: (s: string) => void; stop: (error?: str
       const camera = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false,
       });
-      if (!active) return camera.getTracks().forEach(t => t.stop());
+      if (!active) return camera.getTracks().forEach(x => x.stop());
       stream = camera;
       const el = video.current!;
       el.srcObject = camera;
@@ -40,23 +41,23 @@ function Scanner({ read, stop }: { read: (s: string) => void; stop: (error?: str
       }, 220);
     };
     void scan().catch(() => {
-      if (active) stop('Camera unavailable. Paste the code instead.');
+      if (active) stop(t('Camera unavailable. Paste the code instead.'));
     });
     return () => {
       active = false;
       window.clearInterval(timer);
-      stream?.getTracks().forEach(t => t.stop());
+      stream?.getTracks().forEach(x => x.stop());
     };
   }, []);
   return (
     <div class="pair-step">
-      <video ref={video} muted playsInline aria-label="Scan the square code" />
-      <button class="btn small" onClick={() => stop()}>Stop camera</button>
+      <video ref={video} muted playsInline aria-label={t('Scan the square code')} />
+      <button class="btn small" onClick={() => stop()}>{t('Stop camera')}</button>
     </div>
   );
 }
 
-function Share({ text, label }: { text: string; label: string }) {
+function Share({ text, invite }: { text: string; invite: boolean }) {
   const [copied, setCopied] = useState(false);
   const src = useMemo(() => {
     try {
@@ -68,9 +69,9 @@ function Share({ text, label }: { text: string; label: string }) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div class="pair-step">
-      {src ? <img class="pair-code" src={src} alt={label + ' QR code'} /> : <p>Too long for a QR code. Share the text below.</p>}
+      {src ? <img class="pair-code" src={src} alt={invite ? t('Invite QR code') : t('Reply QR code')} /> : <p>{t('Too long for a QR code. Share the text below.')}</p>}
       <div class="pair-copy">
-        <input class="input" ref={field} aria-label={label} readOnly value={text} onFocus={e => e.currentTarget.select()} />
+        <input class="input" ref={field} aria-label={invite ? t('Invite') : t('Reply')} readOnly value={text} onFocus={e => e.currentTarget.select()} />
         <button class="btn small" onClick={async () => {
           try {
             await navigator.clipboard.writeText(text);
@@ -80,7 +81,7 @@ function Share({ text, label }: { text: string; label: string }) {
             field.current?.focus();
             field.current?.select();
           }
-        }}>{copied ? 'Copied' : 'Copy ' + label.toLowerCase()}</button>
+        }}>{copied ? t('Copied') : invite ? t('Copy invite') : t('Copy reply')}</button>
       </div>
     </div>
   );
@@ -131,9 +132,9 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
     });
     pending.current = { peer, details };
     peer.onClose = () => {
-      if (pending.current?.peer === peer) fail('Could not connect. Check that both devices are on the same Wi-Fi and try a new invite.');
+      if (pending.current?.peer === peer) fail(t('Could not connect. Check that both devices are on the same Wi-Fi and try a new invite.'));
     };
-    timeout.current = window.setTimeout(() => fail('Pairing expired. Ask for a fresh invite.'), 180000);
+    timeout.current = window.setTimeout(() => fail(t('Pairing expired. Ask for a fresh invite.')), 180000);
     const text = await peer.describe(details, offer);
     if (pending.current?.peer !== peer) return;
     setShare(host ? location.origin + location.pathname + text : text);
@@ -144,7 +145,7 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
   useEffect(() => {
     root.current?.closest('.sheet-body')?.scrollTo(0, 0);
     if (host && code) {
-      void prepare({ table: host.table, code, id: nonce() }).catch(() => fail('Could not create an invite. Check WebRTC access and try again.'));
+      void prepare({ table: host.table, code, id: nonce() }).catch(() => fail(t('Could not create an invite. Check WebRTC access and try again.')));
     }
     return () => {
       active.current = false;
@@ -163,7 +164,7 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
         await pair.peer.accept(raw.trim(), pair.details);
         if (pending.current !== pair) return;
         window.clearTimeout(timeout.current);
-        timeout.current = window.setTimeout(() => fail('Could not reach the guest. Check Wi-Fi and try a new invite.'), 25000);
+        timeout.current = window.setTimeout(() => fail(t('Could not reach the guest. Check Wi-Fi and try a new invite.')), 25000);
       } else {
         const { sdp, ...details } = await unpack(raw.trim());
         if (active.current) await prepare(details, sdp);
@@ -172,32 +173,32 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
       if (!active.current) return;
       if (!host) dispose();
       setInput('');
-      setError(host ? 'Use the reply for this invite. Ask the guest to try again.' : 'That invite could not be read. Ask the host for a new one.');
+      setError(host ? t('Use the reply for this invite. Ask the guest to try again.') : t('That invite could not be read. Ask the host for a new one.'));
       setBusy(false);
     }
   };
-  const label = host ? 'reply' : 'invite';
+
   return (
     <div class="lobby" ref={root}>
       <section class="pair-panel">
-        {share && !failed && !scan ? <Share text={share} label={host ? 'Invite' : 'Reply'} /> : null}
+        {share && !failed && !scan ? <Share text={share} invite={!!host} /> : null}
         <div class="pair-step">
-          <h3>{host ? 'Invite one player' : share ? 'Show the host your reply' : 'Join a nearby table'}</h3>
-          {!failed && <p>{host ? 'Have your guest scan the invite or open the link. Then scan their reply here. Each player needs a new invite.'
-            : share ? 'Keep this page open. The host can scan this code or paste your reply into the original invite screen.'
-            : 'Join the host’s Wi-Fi. Only accept invites from people you trust. The host’s device runs the game.'}</p>}
+          <h3>{host ? t('Invite one player') : share ? t('Show the host your reply') : t('Join a nearby table')}</h3>
+          {!failed && <p>{host ? t('Have your guest scan the invite or open the link. Then scan their reply here. Each player needs a new invite.')
+            : share ? t('Keep this page open. The host can scan this code or paste your reply into the original invite screen.')
+            : t('Join the host’s Wi-Fi. Only accept invites from people you trust. The host’s device runs the game.')}</p>}
           {error && <div class="seat-help" role="alert">{error}</div>}
-          {busy ? <p role="status">{host && share ? 'Connecting to player…' : 'Preparing connection…'}</p>
+          {busy ? <p role="status">{host && share ? t('Connecting to player…') : t('Preparing connection…')}</p>
             : !failed && (host || !share) ? scan ? <Scanner read={submit} stop={msg => { setScan(false); setError(msg ?? ''); }} />
               : <>
-                  {typeof navigator.mediaDevices?.getUserMedia === 'function' && <button class="btn primary" onClick={() => setScan(true)}>Scan {label}</button>}
-                  <label class="field">Paste {label}
+                  {typeof navigator.mediaDevices?.getUserMedia === 'function' && <button class="btn primary" onClick={() => setScan(true)}>{host ? t('Scan reply') : t('Scan invite')}</button>}
+                  <label class="field">{host ? t('Paste reply') : t('Paste invite')}
                     <textarea class="input" rows={2} value={input} maxLength={34000} spellcheck={false}
                       onInput={e => setInput(e.currentTarget.value)} />
                   </label>
-                  <button class="btn" disabled={!input.trim()} onClick={() => submit(input)}>{host ? 'Connect player' : 'Create reply'}</button>
+                  <button class="btn" disabled={!input.trim()} onClick={() => submit(input)}>{host ? t('Connect player') : t('Create reply')}</button>
                 </> : null}
-          <button class="link" onClick={cancel}>{failed ? 'Back' : 'Cancel'}</button>
+          <button class="link" onClick={cancel}>{failed ? t('Back') : t('Cancel')}</button>
         </div>
       </section>
     </div>

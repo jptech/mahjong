@@ -2,6 +2,7 @@
  * Shared lobby and match client. WebSockets can reconnect automatically, while a lost
  * nearby connection needs a new pairing before it can reclaim a seat.
  */
+import { pack, t } from '../i18n/index.ts';
 import { signal } from '@preact/signals';
 import type { Level } from '@mahjong/ai';
 import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
@@ -55,19 +56,23 @@ export interface ChatLine {
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'replaced' | 'outdated';
 
-const ERROR_TEXT: Record<string, string> = {
-  room_not_found: 'No room has that code. Check it with the host.',
-  room_full: 'That room is full.',
-  seat_taken: 'Someone else took that seat.',
-  too_many_players: 'Four people are seated. Open a seat before switching to three-player rules.',
-  not_ready: 'Everyone seated needs to be ready first.',
-  not_host: 'Only the host can do that.',
-  rate_limited: 'Slow down a little — too many messages.',
-  chat_rate_limited: 'You are sending messages too quickly.',
-  server_full: 'The server is full right now. Try again in a minute.',
-  bad_config: 'The server did not accept those rules.',
-  rejected: 'That move is not allowed right now.',
-};
+function errorText(code: string, message: string): string {
+  switch (code) {
+    case 'room_not_found': return t('No room has that code. Check it with the host.');
+    case 'room_full': return t('That room is full.');
+    case 'seat_taken': return t('Someone else took that seat.');
+    case 'too_many_players': return t('Four people are seated. Open a seat before switching to three-player rules.');
+    case 'not_ready': return t('Everyone seated needs to be ready first.');
+    case 'not_host': return t('Only the host can do that.');
+    case 'rate_limited': return t('Slow down a little — too many messages.');
+    case 'chat_rate_limited': return t('You are sending messages too quickly.');
+    case 'server_full': return t('The server is full right now. Try again in a minute.');
+    case 'bad_config': return t('The server did not accept those rules.');
+    case 'rejected': return t('That move is not allowed right now.');
+    // the rest are faults rather than news, and the server words them in English
+    default: return pack() ? t('That did not work. Please try again.') : message;
+  }
+}
 
 export class OnlineClient {
   readonly state = signal<ConnState>('connecting');
@@ -93,15 +98,15 @@ export class OnlineClient {
   ) {
     if (nearby) {
       this.joinTimer = setTimeout(() => {
-        this.error.value = 'The table did not respond. Ask the host for a new invite.';
+        this.error.value = t('The table did not respond. Ask the host for a new invite.');
         this.close();
       }, 15000);
       nearby.receive = raw => this.receive(raw);
       nearby.disconnected = () => {
         if (this.closedByUser) return;
-        this.error.value = this.state.value === 'outdated' ? 'Different game versions. Reload the game on both devices.'
-          : this.state.value === 'replaced' ? 'Your seat is open in another tab.'
-          : 'Table disconnected. If the host is still playing, pair again in this tab to return to your seat.';
+        this.error.value = this.state.value === 'outdated' ? t('Different game versions. Reload the game on both devices.')
+          : this.state.value === 'replaced' ? t('Your seat is open in another tab.')
+          : t('Table disconnected. If the host is still playing, pair again in this tab to return to your seat.');
         this.close();
       };
       this.hello(nearby instanceof NearbyGuest ? nearby.token : undefined);
@@ -207,18 +212,20 @@ export class OnlineClient {
       case 'pong':
         this.latency.value = Math.round(performance.now() - m.at);
         break;
-      case 'error':
+      case 'error': {
         if (m.code === 'bad_protocol') this.state.value = 'outdated';
         if (m.code === 'session_replaced') this.state.value = 'replaced';
-        this.error.value = ERROR_TEXT[m.code] ?? m.message;
+        const text = errorText(m.code, m.message);
+        this.error.value = text;
         if (this.nearby && !this.room.value) {
           this.close();
           return;
         }
         setTimeout(() => {
-          if (this.error.value === (ERROR_TEXT[m.code] ?? m.message)) this.error.value = null;
+          if (this.error.value === text) this.error.value = null;
         }, 5000);
         break;
+      }
     }
   }
 
@@ -236,7 +243,7 @@ export class OnlineClient {
     this.send({ t: 'joinRoom', code: code.trim() });
   }
   leaveRoom(): boolean {
-    if (this.nearby instanceof NearbyHost && !confirm('End this table for everyone? The game cannot be resumed.')) return false;
+    if (this.nearby instanceof NearbyHost && !confirm(t('End this table for everyone? The game cannot be resumed.'))) return false;
     this.send({ t: 'leaveRoom' });
     // drop the room locally at once, so nothing routes back to a table we are leaving
     this.room.value = null;

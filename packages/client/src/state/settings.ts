@@ -1,8 +1,10 @@
 import { effect, signal } from '@preact/signals';
 import type { Level } from '@mahjong/ai';
+import { detectLang, LANGUAGES, type Lang } from '../i18n/detect.ts';
 import { KEYS } from './storage.ts';
 
 export interface Settings {
+  lang: Lang;
   name: string;
   avatar: string;
   /** The room the table stands in (see `scene/rooms.ts`). */
@@ -39,6 +41,8 @@ const KEY = KEYS.settings;
 const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const DEFAULTS: Settings = {
+  // the browser's choice; tests and scripts have no languages to ask and read English
+  lang: detectLang(typeof document === 'undefined' ? [] : navigator.languages),
   name: '',
   avatar: 'cat',
   room: 'teahouse',
@@ -65,7 +69,10 @@ const DEFAULTS: Settings = {
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const s = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+      return LANGUAGES.some((l) => l.id === s.lang) ? s : { ...s, lang: DEFAULTS.lang };
+    }
   } catch {
     /* ignore */
   }

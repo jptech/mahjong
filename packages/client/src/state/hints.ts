@@ -4,6 +4,7 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
+import { para, t, tr } from '../i18n/index.ts';
 import { anyTileWins, countIds, drawOutlook, formsOf, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId, type TurnOptions } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 import { stakesOf } from './match.ts';
@@ -118,16 +119,16 @@ const memo = new WeakMap<PlayerView, Map<string, DiscardHint | null>>();
 /** The final discard can still be claimed, but cannot lead to another draw. */
 export function finalDiscardNote(view: PlayerView, tile: TileId): string | null {
   if (view.options?.kind !== 'turn' || !view.options.discard.includes(tile)) return null;
-  if (view.fourKansAbort) return 'Several players made four kans. If nobody wins on this discard, the hand restarts.';
+  if (view.fourKansAbort) return t('Several players made four kans. If nobody wins on this discard, the hand restarts.');
   if (view.wall.remaining) return null;
   const draw = drawOutlook(view, tile);
-  if (draw?.nagashi) return 'At an exhaustive draw, this discard earns Nagashi Mangan.';
-  if (draw?.flowerPig) return 'You still hold your missing suit and face the flower pig penalty at a draw.';
-  if (draw?.readyValue) return `At a draw, your ready hand is worth ${worth(view, draw.readyValue * stakesOf(view))} per payer.`;
-  if (draw) return draw.ready ? 'Your hand counts as ready at a draw.' : 'Your hand won’t count as ready at a draw.';
-  if (kindOf(tile) === JOKER) return 'Nobody can claim a joker. This ends the hand in a draw.';
-  if (getVariant(view.variant).coreRules(view.config.opts).noDiscardWins) return 'The wall is empty. Nobody can win on a discard, so the hand ends in a draw.';
-  return 'The wall is empty. If nobody wins on this discard, the hand ends in a draw.';
+  if (draw?.nagashi) return t('At an exhaustive draw, this discard earns Nagashi Mangan.');
+  if (draw?.flowerPig) return t('You still hold your missing suit and face the flower pig penalty at a draw.');
+  if (draw?.readyValue) return t('At a draw, your ready hand is worth {sum} per payer.', { sum: worth(view, draw.readyValue * stakesOf(view)) });
+  if (draw) return draw.ready ? t('Your hand counts as ready at a draw.') : t('Your hand won’t count as ready at a draw.');
+  if (kindOf(tile) === JOKER) return t('Nobody can claim a joker. This ends the hand in a draw.');
+  if (getVariant(view.variant).coreRules(view.config.opts).noDiscardWins) return t('The wall is empty. Nobody can win on a discard, so the hand ends in a draw.');
+  return t('The wall is empty. If nobody wins on this discard, the hand ends in a draw.');
 }
 
 const discards = (opts: TurnOptions, o: Declared): TileId[] => (o.riichi ? opts.riichi : o.reveal ? opts.reveal ?? [] : opts.discard);
@@ -156,20 +157,21 @@ export function discardHint(view: PlayerView, tile: TileId, o: Declared = {}): D
  * players' hands, so "unseen", never "left in the wall".
  */
 export function waitLabel(h: DiscardHint, w: WaitHint): string {
-  if (!w.ron && !w.tsumo) return 'no win';
-  if (w.left === 0) return '0 unseen';
-  if (w.kind === 34) return `${w.left} unseen · any flower`;
-  if (!w.tsumo) return `${w.left} unseen · discard`;
-  if (h.ways === 'some' && !w.ron) return `${w.left} unseen · draw`;
-  return `${w.left} unseen`;
+  if (!w.ron && !w.tsumo) return t('no win');
+  const count = w.left;
+  if (!count) return t('{count} unseen', { count });
+  if (w.kind === 34) return t('{count} unseen · any flower', { count });
+  if (!w.tsumo) return t('{count} unseen · discard', { count });
+  if (h.ways === 'some' && !w.ron) return t('{count} unseen · draw', { count });
+  return t('{count} unseen', { count });
 }
 
 /** Exact one-draw distance or a lower bound for a longer route to a legal wait. */
-export const distanceWords = (shanten: number): string => (shanten === 1 ? 'one draw from ready' : `at least ${shanten} draws from ready`);
+export const distanceWords = (shanten: number): string => (shanten === 1 ? t('one draw from ready') : t('at least {count} draws from ready', { count: shanten }));
 
 /** Shared by the coach and tile tip once the unseen draws have been checked. */
 export function readyDrawWords(copies: number): string {
-  return `${copies === 1 ? '1 unseen tile' : `${copies} unseen tiles`} could get you ready with one draw and discard`;
+  return t('{n} unseen tile could get you ready with one draw and discard.|{n} unseen tiles could get you ready with one draw and discard.', { n: copies });
 }
 
 /** Unseen copies of the waits that would really win. */
@@ -215,7 +217,10 @@ export function discardField(view: PlayerView, o: Declared = {}): DiscardField |
 }
 
 /** The scorer's reason, set inside a sentence: "No yaku" → "no yaku". */
-const lower = (reason: string | undefined) => (reason ? reason.charAt(0).toLowerCase() + reason.slice(1) : 'not a legal win');
+function lower(reason: string | undefined): string {
+  const words = tr(reason ?? 'Not a legal win');
+  return words.charAt(0).toLowerCase() + words.slice(1);
+}
 
 /**
  * One plain sentence on how a ready hand can and cannot win, or null when every wait simply wins.
@@ -223,35 +228,38 @@ const lower = (reason: string | undefined) => (reason ? reason.charAt(0).toLower
  */
 export function waysNote(h: DiscardHint): string | null {
   if (!h.waits.length) return null;
-  if (h.waits.length && h.ways !== 'none' && winningLeft(h) === 0) return 'Every winning copy is already in view.';
-  if (h.furiten && h.passedUntil === 'draw') return 'You passed a tile that completes your hand. You cannot win on a discard until your next draw or call.';
-  if (h.furiten && h.passedUntil === 'discard') return 'You passed a winning tile. You cannot win on a discard until you discard again.';
-  if (h.furiten && h.passedUntil === 'hand') return 'You passed a winning tile after declaring riichi. Only a self-draw wins for the rest of this hand.';
+  if (h.waits.length && h.ways !== 'none' && winningLeft(h) === 0) return t('Every winning copy is already in view.');
+  if (h.furiten && h.passedUntil === 'draw') return t('You passed a tile that completes your hand. You cannot win on a discard until your next draw or call.');
+  if (h.furiten && h.passedUntil === 'discard') return t('You passed a winning tile. You cannot win on a discard until you discard again.');
+  if (h.furiten && h.passedUntil === 'hand') return t('You passed a winning tile after declaring riichi. Only a self-draw wins for the rest of this hand.');
   if (h.furiten) {
     return h.ways === 'none'
-      ? 'Furiten: one of these is among your own discards, so no discard can win.'
-      : 'Furiten: one of these is among your own discards, so you can win only by drawing the tile yourself.';
+      ? t('Furiten: one of these is among your own discards, so no discard can win.')
+      : t('Furiten: one of these is among your own discards, so you can win only by drawing the tile yourself.');
   }
   if (h.waits.some(w => w.kind === JOKER && w.tsumo)) {
-    return 'You can draw a joker or trade for one. A discarded joker cannot be claimed.';
+    return t('You can draw a joker or trade for one. A discarded joker cannot be claimed.');
   }
   switch (h.ways) {
     case 'any':
       return null;
     case 'discard':
-      return 'You need another player’s discard. An ordinary self-draw falls short.';
+      return t('You need another player’s discard. An ordinary self-draw falls short.');
     case 'some':
-      if (h.waits.some((w) => w.ron && !w.tsumo)) return 'Tiles marked “discard” win only on another player’s discard.';
+      if (h.waits.some((w) => w.ron && !w.tsumo)) return t('Tiles marked “discard” win only on another player’s discard.');
       return h.waits.every((w) => w.tsumo)
-        ? `Some tiles win only on a self-draw (${lower(h.reason)}).`
-        : `Some tiles complete the shape without winning (${lower(h.reason)}).`;
+        ? t('Some tiles win only on a self-draw ({reason}).', { reason: lower(h.reason) })
+        : t('Some tiles complete the shape without winning ({reason}).', { reason: lower(h.reason) });
     case 'selfDraw':
-      if (h.reason === 'Self-draw or rob a kong') return 'Draw the tile yourself or rob an added kong. Ordinary discards cannot win.';
-      if (h.needsReveal) return 'This hand is too small to win on a discard. Draw the tile yourself, or reveal the hand and a discard wins too.';
-      if (h.reason === 'Self-draw only') return 'You must draw the winning tile yourself at this table.';
-      return `A discard would not win (${lower(h.reason)}): only a tile you draw yourself does.${h.needsRiichi ? ' Declare riichi and a discard wins too.' : ''}`;
+      if (h.reason === 'Self-draw or rob a kong') return t('Draw the tile yourself or rob an added kong. Ordinary discards cannot win.');
+      if (h.needsReveal) return t('This hand is too small to win on a discard. Draw the tile yourself, or reveal the hand and a discard wins too.');
+      if (h.reason === 'Self-draw only') return t('You must draw the winning tile yourself at this table.');
+      return para(
+        t('A discard would not win ({reason}): only a tile you draw yourself does.', { reason: lower(h.reason) }),
+        h.needsRiichi && t('Declare riichi and a discard wins too.'),
+      );
     case 'none':
-      return `None of these would be a legal win yet (${lower(h.reason)}).`;
+      return t('None of these would be a legal win yet ({reason}).', { reason: lower(h.reason) });
   }
 }
 

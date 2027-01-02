@@ -1,10 +1,11 @@
 /**
- * What every tile is called: the English name (number and suit), the traditional characters,
- * and what kind of tile it is. One source for the hover decoder, tile tooltips and screen-reader
+ * What every tile is called: its name in the player's language, the traditional characters
+ * beside the English, and what kind of tile it is. One source for the hover decoder, tile tooltips and screen-reader
  * announcements. Kinds: 0–8 characters, 9–17 dots, 18–26 bamboo, 27–30 winds, 31–33 dragons
  * (white, green, red), 34–37 flowers, 38–41 seasons.
  */
 import { kindOf, type TileId } from '@mahjong/engine';
+import { pack, t, tr } from '../i18n/index.ts';
 
 export interface SuitName {
   /** "Characters" */
@@ -20,6 +21,9 @@ export const SUIT_NAMES: readonly SuitName[] = [
   { plural: 'Dots', singular: 'Dot', glyph: '筒' },
   { plural: 'Bamboo', singular: 'Bamboo', glyph: '索' },
 ];
+
+/** "Dots" */
+export const suitName = (suit: number): string => tr(SUIT_NAMES[suit]!.plural);
 
 const NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
@@ -50,9 +54,9 @@ export interface TileInfo {
   kind: number;
   /** "5 Dots", "East Wind", "Plum" */
   name: string;
-  /** "五筒", "東風", "梅" */
+  /** "五筒", "東風", "梅", to print beside an English name. Empty where the name is Chinese already. */
   native: string;
-  /** "Simple", "Terminal", "Wind", "Dragon", "Flower", "Season" */
+  /** "Simple", "Terminal", "Wind", "Dragon", "Flower", "Season". Show it with `tr`. */
   category: string;
   /** Suited tiles: 1–9. */
   number?: number;
@@ -63,6 +67,11 @@ export interface TileInfo {
 }
 
 export function tileInfo(kind: number, red = false): TileInfo {
+  const info = english(kind, red);
+  return { ...info, name: tr(info.name), native: pack() ? '' : info.native };
+}
+
+function english(kind: number, red: boolean): TileInfo {
   if (kind < 27) {
     const suit = Math.floor(kind / 9);
     const n = (kind % 9) + 1;
@@ -74,33 +83,34 @@ export function tileInfo(kind: number, red = false): TileInfo {
       category: n === 1 || n === 9 ? 'Terminal' : 'Simple',
       number: n,
       suit,
-      ...(red ? { note: 'Red five: an ordinary 5 that counts as one extra dora.' } : {}),
+      ...(red ? { note: t('Red five: an ordinary 5 that counts as one extra dora.') } : {}),
     };
   }
   if (kind < 34) return { kind, ...HONORS[kind - 27]! };
-  if (kind === 42) return { kind, name: 'Joker', native: '', category: 'Wild tile', note: 'Replaces a tile in a group of three or more identical tiles. Never pass one in the Charleston.' };
+  if (kind === 42) return { kind, name: 'Joker', native: '', category: 'Wild tile', note: t('Replaces a tile in a group of three or more identical tiles. Never pass one in the Charleston.') };
   const b = BONUS[kind - 34]!;
   const i = (kind - 34) % 4;
   const flower = kind < 38;
+  const whose = { number: i + 1, wind: tr(SEAT_WINDS[i]!) };
   return {
     kind,
     name: b.name,
     native: b.native,
     category: flower ? 'Flower' : 'Season',
-    note: `Bonus tile ${i + 1}: ${SEAT_WINDS[i]}'s own ${flower ? 'flower' : 'season'}.`,
+    note: flower ? t('Bonus tile {number}: {wind}’s own flower.', whose) : t('Bonus tile {number}: {wind}’s own season.', whose),
   };
 }
 
 /** Plain words for a tile, for sentences and screen readers: "5 Dots", "Red Dragon". */
 export function tileWords(id: TileId, redFives = false): string {
-  if (id < 0) return 'a tile';
+  if (id < 0) return t('a tile');
   const red = redFives && (id === 16 || id === 52 || id === 88);
   return tileInfo(kindOf(id), red).name;
 }
 
 /** Name of a tile kind (no red flag). */
 export function kindName(kind: number): string {
-  return kind >= 0 && kind <= 42 ? tileInfo(kind).name : 'Tile';
+  return kind >= 0 && kind <= 42 ? tileInfo(kind).name : t('Tile');
 }
 
 /** A tile kind in the [notation] that `RichText` draws as a tile: [5p], [7z], [2f]. */
