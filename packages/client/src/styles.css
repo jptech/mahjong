@@ -2040,6 +2040,12 @@ details.more {
 }
 .standing .final small.delta.up { color: #7fe0b4; }
 .standing .final small.delta.down { color: #ff9c8f; }
+/* sideways on a phone: two by two, so that the buttons are in sight */
+@media (min-width: 700px) and (max-height: 540px) {
+  .standings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .standing { padding: 0.4rem 0.7rem; gap: 0.7rem; }
+  .standing .final { font-size: var(--t-lg); }
+}
 .winnings {
   margin: 0;
   text-align: center;
@@ -2451,6 +2457,8 @@ p.faint { margin: 0; }
   border-top: 1px solid rgba(201, 162, 79, 0.18);
 }
 .room-actions > :first-child { margin-right: auto; }
+.room-rules { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 1.6rem; align-items: baseline; }
+.room-rules .setup-grid { grid-column: 1 / -1; }
 .room-match { margin: 0; color: var(--ivory-2); }
 .room-match b { color: var(--ivory); }
 .lobby-cols {
@@ -2458,7 +2466,7 @@ p.faint { margin: 0; }
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 1.6rem;
 }
-.lobby .setup-grid { margin-top: 0.8rem; box-shadow: none; }
+.lobby .setup-grid { box-shadow: none; }
 
 /* the way in: open a table, or find one */
 .friends .lobby-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.4rem; }
@@ -2516,7 +2524,8 @@ p.faint { margin: 0; }
   padding: 1rem 1rem 1rem 1.4rem;
   box-shadow: none;
 }
-.invite-words { display: grid; gap: 0.7rem; justify-items: start; }
+.invite-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem 1.8rem; align-items: center; }
+.invite-code, .invite-ways { display: grid; gap: 0.8rem; justify-items: start; }
 .invite-words p { margin: 0; color: var(--ivory-2); max-width: 54ch; }
 .invite .seat-help { color: var(--brass-hi); }
 .room-code {
@@ -2531,7 +2540,7 @@ p.faint { margin: 0; }
 .invite-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .invite .show-qr { display: none; }
 .invite-link { width: min(100%, 30rem); min-height: 36px; font-size: var(--t-sm); color: var(--ivory-2); }
-.invite-qr { width: 188px; height: 188px; border-radius: 10px; image-rendering: pixelated; }
+.invite-qr { width: 176px; height: 176px; border-radius: 10px; image-rendering: pixelated; }
 
 .seat-row {
   display: grid;
@@ -2588,7 +2597,7 @@ p.faint { margin: 0; }
   grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 0.6rem;
   min-height: 260px;
-  max-height: 420px;
+  max-height: 380px;
 }
 .chat form { display: flex; gap: 0.5rem; }
 .chat form .input { flex: 1; }
@@ -2634,7 +2643,7 @@ p.faint { margin: 0; }
 .drawer.talk .chat-log { min-height: 110px; }
 .drawer.talk .seat-help { margin: 0; font-size: var(--t-sm); }
 @media (max-height: 540px) {
-  .drawer.talk .chat { max-height: calc(100dvh - 96px); }
+  .drawer.talk .chat { max-height: calc(100dvh - 118px); }
   .drawer.talk .chat-log { min-height: 64px; }
   .drawer.talk .phrases { flex-wrap: nowrap; overflow-x: auto; margin-inline: -0.8rem; padding-inline: 0.8rem; scrollbar-width: none; }
   .drawer.talk .phrases button { flex: none; }
@@ -3461,9 +3470,14 @@ body[data-coach-point='plates'] .plate {
   .online .status { display: none; }
   .lobby { padding: 1rem; gap: 1rem; }
   .lobby .chat { min-height: 220px; }
-  .friends .lobby-cols { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
-  .friends-card + .friends-card { border-top: 1px solid rgba(201, 162, 79, 0.18); padding-top: 1.3rem; }
+  .friends .lobby-cols { gap: 1.6rem; }
   .invite { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 0.9rem 1rem; }
+  @media (max-width: 699px) {
+    .friends .lobby-cols { grid-template-columns: minmax(0, 1fr); }
+    .friends-card + .friends-card { border-top: 1px solid rgba(201, 162, 79, 0.18); padding-top: 1.3rem; }
+    .invite-words, .room-rules { grid-template-columns: minmax(0, 1fr); }
+    .room-rules .link { justify-self: start; }
+  }
   .room-code { font-size: var(--t-3xl); }
   .invite .show-qr { display: inline-flex; }
   .invite:not(.qr-open) .invite-qr { display: none; }
@@ -3476,8 +3490,9 @@ body[data-coach-point='plates'] .plate {
   }
   .room-actions .btn { padding-inline: 0.8rem; }
   @media (max-width: 580px) {
-    .seat-row { grid-template-columns: 1.5rem 44px minmax(0, 1fr); gap: 0.5rem; }
-    .seat-row > :last-child:not(:empty) { grid-column: 2 / -1; }
+    .seat-row { grid-template-columns: 1.5rem 44px minmax(0, 1fr) auto; gap: 0.5rem; }
+    /* choices take a line of their own, a single button does not */
+    .seat-tools:has(.input) { grid-column: 2 / -1; }
     .seat-tools .input, .seat-tools .level { max-width: none; flex: 1; }
     .lobby .setup-detail { padding: 0.8rem; }
     .lobby .ruleset-select { padding-inline: 0.8rem; }

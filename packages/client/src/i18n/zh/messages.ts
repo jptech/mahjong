@@ -592,7 +592,7 @@ export const MESSAGES = {
   'Remove': '请出',
   'Remove {name}': '请出{name}',
   'Remove {name}?': '要请出{name}吗？',
-  'They cannot come back to this table.': '请出后，对方不能再回到这张牌桌。',
+  'They leave the table and cannot return to their seat.': '对方会离开这一桌，不能再回到原来的座位。',
   'Waiting for {names} to be ready': '等待{names}准备好',
   'This page runs the table. Keep it open. If it closes by accident, open the table again from “Play with friends”.': '牌桌就在这个页面上运行，请不要关闭。万一不小心关了，可以从“和朋友一起玩”重新打开这一桌。',
   'Connected to the server': '已连接到服务器',

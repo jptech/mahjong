@@ -1,5 +1,5 @@
 /**
- * Friends at one table, each in a browser of their own: `bun run e2e`. Takes about half a minute.
+ * Friends at one table, each in a browser of their own: `bun run e2e`. Takes less than a minute.
  *
  * Plays the static build under /mahjong/, as GitHub Pages serves it, in headless Chrome with real
  * WebRTC. The public services are stand-ins on this machine (packages/client/test/services.ts), so
@@ -11,6 +11,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { UNTIMED } from '@mahjong/protocol';
 import { broker, stun, tracker } from '../packages/client/test/services.ts';
 import { withChrome, type Browser, type Page, type PageOptions } from './chrome.ts';
 
@@ -42,6 +43,9 @@ far.trouble = { delay: 260 };
 type Net = { brokers?: string[]; trackers?: string[]; ice?: { urls: string }[]; relayOnly?: boolean };
 const [HOME, WORK] = addresses.map((a): Net => ({ brokers: [mqtt.url], trackers: [torrent.url], ice: [{ urls: a.url }] })) as [Net, Net];
 
+/** For a page where the players, the house included, think five times as fast. */
+const HURRIED = 'delete globalThis.Worker; { const wait = setTimeout; globalThis.setTimeout = (fn, ms = 0, ...a) => wait(fn, ms / 5, ...a); }';
+
 const NOWHERE: Net = { brokers: [], trackers: [], ice: [] };
 
 /** One person: a browser profile with a name, and the pages it opens. */
@@ -53,13 +57,16 @@ class Friend {
     const page = await this.b.open({
       ...this.screen,
       profile: this.profile,
-      init: `${PUBLIC ? '' : `globalThis.__mjNet = ${JSON.stringify(this.net)};`}
+      init: `${this.screen.init ?? ''}
+        ${PUBLIC ? '' : `globalThis.__mjNet = ${JSON.stringify(this.net)};`}
         if (!localStorage.getItem('mahjong:settings:v1')) localStorage.setItem('mahjong:settings:v1', JSON.stringify({ name: '${this.name}', speed: 4, quality: 'low', ambience: false }));`,
     });
     this.pages.push(page);
     await page.go(site + query + hash);
     return page;
   }
+
+  leave = (): Promise<void> => this.b.forget(this.profile);
 }
 
 /** The Bun server as `bun run start` runs it, on a port of its own. */
@@ -246,6 +253,41 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
     check(same, 'host and guest show different tables');
   },
 
+  /** One short match and straight into another, with house players of different levels at the table. */
+  async 'a match and a rematch'(s) {
+    const [ada, ben, cho] = await Promise.all([s.friend('Ada', WORK, { init: HURRIED }), s.friend('Ben', WORK, { init: HURRIED, width: 844, height: 390, mobile: true }), s.friend('Cho', WORK, { init: HURRIED })]);
+    const host = await ada.open();
+    await host.press('Play with friends');
+    await host.press('Open a table');
+    const link = new URL(await invite(host)).hash;
+    const guest = await ben.open(link);
+    await guest.until(SEATED);
+    const watcher = await cho.open(link);
+    await watcher.press('Stand up and watch');
+    const say = (m: object) => host.eval(`__mj.online.value.send(${JSON.stringify(m)})`);
+    await say({ t: 'setConfig', config: { variant: 'american', opts: { hands: 1 } }, timing: UNTIMED });
+    for (const [seat, level] of [[2, 'easy'], [3, 'hard']] as const) {
+      await host.until(`!document.querySelector('[aria-label="Who sits in seat ${seat + 1}"]').disabled`);
+      await say({ t: 'setSeat', seat, kind: 'bot' });
+      await say({ t: 'setLevel', seat, level });
+    }
+    await guest.until("document.querySelector('.lobby').textContent.includes('House player, hard') && document.querySelector('.lobby').textContent.includes('House player, easy')");
+    // the rules are others than the ones this guest said yes to
+    await guest.until("document.querySelector('.seat-help')?.textContent.startsWith('The host has changed the rules')");
+    await guest.press('I’m ready');
+    await host.press('Start the game');
+    const all = [host, guest, watcher];
+    await Promise.all(all.map((p) => p.until("document.querySelector('.standings')", 75_000)));
+    if (SHOTS) await Promise.all([host.screenshot(join(SHOTS, 'standings-host.png')), guest.screenshot(join(SHOTS, 'standings-guest.png'))]);
+    // two go back to the room, and the one who watches keeps looking at the standings
+    await guest.press('Play again');
+    await guest.until(SEATED);
+    await host.press('Back to the table');
+    await host.press('Start a rematch');
+    await Promise.all(all.map((p) => p.until("!document.querySelector('.standings') && __mj.session.value?.view.value?.over === false")));
+    await goesOn(all, 2);
+  },
+
   /** No services at all: two devices show each other a code. */
   async 'paired by hand, without internet'(s) {
     const [ada, ben] = await Promise.all([s.friend('Ada', NOWHERE), s.friend('Ben', NOWHERE)]);
@@ -360,6 +402,8 @@ try {
       const said = friends.flatMap((f) => f.pages.flatMap((p) => p.complaints)).filter((x) => !x.includes('GL Driver Message'));
       if (said.length) wrong = [wrong, ...new Set(said)].filter(Boolean).join('\n    ');
       if (wrong) failed++;
+      // a table left running would take its share of the machine from the others
+      await Promise.all(friends.map((f) => f.leave()));
       console.log(`${wrong ? '✗' : '✓'} ${name} (${((performance.now() - t0) / 1000).toFixed(1)} s)${notes.map((n) => `\n    ${n}`).join('')}${wrong ? `\n    ${wrong}` : ''}`);
     };
     const [first, ...rest] = Object.entries(PUBLIC ? visit : scenes).filter(([name]) => !ONLY || name.includes(ONLY));

@@ -35,43 +35,47 @@ function Invite({ c, room, pair }: { c: OnlineClient; room: RoomInfo; pair: () =
   return (
     <section class={`invite plaque${showQr ? ' qr-open' : ''}`} aria-label={t('Invite friends')}>
       <div class="invite-words">
-        <div>
-          <div class="faint">{t('Table code')}</div>
-          <div class="room-code" aria-label={[...room.code].join(' ')}>{spaced(room.code)}</div>
+        <div class="invite-code">
+          <div>
+            <div class="faint">{t('Table code')}</div>
+            <div class="room-code" aria-label={[...room.code].join(' ')}>{spaced(room.code)}</div>
+          </div>
+          {reach === 'offline' ? (
+            <p class="seat-help" role="alert">
+              {t('The services that connect players cannot be reached right now, so the code will not work.')}{' '}
+              <button class="link" onClick={pair}>{t('Pair devices by hand')}</button>
+            </p>
+          ) : (
+            <p>{t('Friends open the link, scan the square, or choose “Play with friends” and type the code.')}</p>
+          )}
         </div>
-        {reach === 'offline' ? (
-          <p class="seat-help" role="alert">
-            {t('The services that connect players cannot be reached right now, so the code will not work.')}{' '}
-            <button class="link" onClick={pair}>{t('Pair devices by hand')}</button>
-          </p>
-        ) : (
-          <p>{t('Friends open the link, scan the square, or choose “Play with friends” and type the code.')}</p>
-        )}
-        <div class="invite-actions">
-          <button class="btn primary" onClick={async () => {
-            if (await copyText(link)) {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1800);
-            } else setByHand(true);
-          }}>
-            {copied ? t('Link copied') : t('Copy invite link')}
-          </button>
-          {share ? <button class="btn" onClick={() => void navigator.share({ title: t('Mahjong'), url: link }).catch(() => {})}>{t('Share…')}</button> : null}
-          <button class="btn show-qr" aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>{showQr ? t('Hide QR code') : t('Show QR code')}</button>
+        <div class="invite-ways">
+          <div class="invite-actions">
+            <button class="btn primary" onClick={async () => {
+              if (await copyText(link)) {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              } else setByHand(true);
+            }}>
+              {copied ? t('Link copied') : t('Copy invite link')}
+            </button>
+            {share ? <button class="btn" onClick={() => void navigator.share({ title: t('Mahjong'), url: link }).catch(() => {})}>{t('Share…')}</button> : null}
+            <button class="btn show-qr" aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>{showQr ? t('Hide QR code') : t('Show QR code')}</button>
+          </div>
+          {byHand ? <input class="input invite-link" ref={field} readOnly value={link} aria-label={t('Invite link')} onFocus={(e) => e.currentTarget.select()} /> : null}
+          {room.youAreHost ? (
+            <label class="switch">
+              <input type="checkbox" checked={room.listed} onChange={(e) => {
+                updateSettings({ listed: e.currentTarget.checked });
+                c.send({ t: 'setListed', listed: e.currentTarget.checked });
+              }} />
+              <span class="text">
+                <b>{t('Show on this network')}</b>
+                <small>{t('People on your Wi-Fi see this table under “Play with friends” and join without the code.')}</small>
+              </span>
+            </label>
+          ) : null}
         </div>
-        {byHand ? <input class="input invite-link" ref={field} readOnly value={link} aria-label={t('Invite link')} onFocus={(e) => e.currentTarget.select()} /> : null}
-        {room.youAreHost ? (
-          <label class="switch">
-            <input type="checkbox" checked={room.listed} onChange={(e) => {
-              updateSettings({ listed: e.currentTarget.checked });
-              c.send({ t: 'setListed', listed: e.currentTarget.checked });
-            }} />
-            <span class="text">
-              <b>{t('Show on this network')}</b>
-              <small>{t('People on your Wi-Fi see this table under “Play with friends” and join without the code.')}</small>
-            </span>
-          </label>
-        ) : null}
       </div>
       <img class="invite-qr" src={qr} alt={t('QR code of the invite link')} />
     </section>
@@ -170,7 +174,7 @@ function Rules({ c, room }: { c: OnlineClient; room: RoomInfo }) {
   const [edit, setEdit] = useState(false);
   const setConfig = (config: RulesetConfig) => c.send({ t: 'setConfig', config, timing: room.timing });
   return (
-    <section>
+    <>
       <button class="link" aria-expanded={edit} onClick={(e) => {
         if (edit) e.currentTarget.closest('.sheet-body')?.scrollTo(0, 0);
         setEdit(!edit);
@@ -195,7 +199,7 @@ function Rules({ c, room }: { c: OnlineClient; room: RoomInfo }) {
           </div>
         </div>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -231,21 +235,23 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
   return (
     <div class="lobby">
       <Invite c={c} room={room} pair={pair} />
-      <div class="room-match">
-        <b>{[
-          tr(v.name),
-          ...(v.optionDefs.some((d) => d.group !== 'match') ? [preset ? t('{preset} rules', { preset: tr(preset.name) }) : t('Custom rules')] : []),
-          format ? t('{format} match', { format: tr(format.name).toLowerCase() }) : t('custom match'),
-        ].join(t(', '))}</b>
-        {' · '}{[
-          room.timing.enabled
-            ? t('{seats} seats, {seconds}s per turn', { seats: room.seats.length, seconds: room.timing.turn })
-            : t('{seats} seats, untimed', { seats: room.seats.length }),
-          ...matchFacts(room.config.variant, room.config.opts),
-        ].join(' · ')}
-      </div>
+      <section class="room-rules">
+        <p class="room-match">
+          <b>{[
+            tr(v.name),
+            ...(v.optionDefs.some((d) => d.group !== 'match') ? [preset ? t('{preset} rules', { preset: tr(preset.name) }) : t('Custom rules')] : []),
+            format ? t('{format} match', { format: tr(format.name).toLowerCase() }) : t('custom match'),
+          ].join(t(', '))}</b>
+          {' · '}{[
+            room.timing.enabled
+              ? t('{seats} seats, {seconds}s per turn', { seats: room.seats.length, seconds: room.timing.turn })
+              : t('{seats} seats, untimed', { seats: room.seats.length }),
+            ...matchFacts(room.config.variant, room.config.opts),
+          ].join(' · ')}
+        </p>
+        {host && !playing ? <Rules c={c} room={room} /> : null}
+      </section>
       {changed ? <p class="seat-help" role="status">{t('The host has changed the rules. Look them over and say when you are ready.')}</p> : null}
-      {host && !playing ? <Rules c={c} room={room} /> : null}
       <div class="lobby-cols">
         <section>
           {!me ? (
@@ -296,7 +302,7 @@ export function Room({ c, room, pair, leave }: { c: OnlineClient; room: RoomInfo
       </div>
       {removing ? <Confirm
         title={t('Remove {name}?', { name: removing.name })}
-        text={t('They cannot come back to this table.')}
+        text={t('They leave the table and cannot return to their seat.')}
         yes={t('Remove')}
         no={t('Cancel')}
         onYes={() => {

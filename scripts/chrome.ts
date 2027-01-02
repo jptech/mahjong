@@ -144,6 +144,11 @@ export class Browser {
     return (await this.c.send<{ browserContextId: string }>('Target.createBrowserContext')).browserContextId;
   }
 
+  /** Close every page of a profile and forget what it stored. */
+  async forget(profile: string): Promise<void> {
+    await this.c.send('Target.disposeBrowserContext', { browserContextId: profile });
+  }
+
   async open({ width = 1440, height = 900, mobile = false, init, profile }: PageOptions = {}): Promise<Page> {
     const { targetId } = await this.c.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true, ...(profile ? { browserContextId: profile } : {}) });
     const page = new Page(await Connection.to(`ws://127.0.0.1:${this.port}/devtools/page/${targetId}`));
