@@ -38,6 +38,14 @@ export interface PublicPlayer {
   discards: DiscardRecord[];
   riichi: { discardIndex: number; double: boolean; accepted: boolean } | null;
   missingSuit: Suit | null;
+  /** The hand lies face up for everyone. A tile drawn since is not part of it, and stays hidden. */
+  reveal?: {
+    discardIndex: number;
+    /** Concealed tiles, sorted. */
+    tiles: TileId[];
+    /** What completes them. */
+    waits: Kind[];
+  };
   won: boolean;
   /**
    * The tile a player who has already won this hand won with. It lies face up beside their hand
@@ -110,6 +118,13 @@ export interface PlayerView {
   over: boolean;
 }
 
+/** The tiles of a hand laid open, without one just drawn. */
+function openHand(game: Game, seat: Seat): PublicPlayer['reveal'] {
+  const p = game.hand.players[seat]!;
+  const tiles = sortTiles(p.hand.filter((t) => t !== p.drawn));
+  return { discardIndex: p.reveal!.discardIndex, tiles, waits: game.waitsFor(seat, tiles) };
+}
+
 export function projectView(game: Game, seat: Seat | null): PlayerView {
   const s = game.state;
   const h = s.hand;
@@ -129,6 +144,7 @@ export function projectView(game: Game, seat: Seat | null): PlayerView {
     discards: p.discards.map((d) => ({ ...d })),
     riichi: p.riichi ? { discardIndex: p.riichi.discardIndex, double: p.riichi.double, accepted: p.riichi.accepted } : null,
     missingSuit: ph.t === 'dingque' ? null : p.missingSuit,
+    ...(p.reveal ? { reveal: openHand(game, i) } : {}),
     won: p.won,
     winTile: h.wins.find((w) => w.seat === i)?.tile ?? null,
     ready:

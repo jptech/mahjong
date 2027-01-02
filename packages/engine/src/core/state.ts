@@ -32,6 +32,8 @@ export interface PlayerState {
   flowers: TileId[];
   discards: DiscardRecord[];
   riichi: RiichiState | null;
+  /** Hand laid open (`CoreRules.reveal`), with the index of the discard that did it. */
+  reveal?: { discardIndex: number };
   /** Temporary furiten: passed a winning tile since own last discard. */
   furitenTemp: boolean;
   /** Passed a winning tile while in riichi: furiten for the rest of the hand. */
@@ -108,6 +110,8 @@ export interface HandState {
   interrupted: boolean;
   /** Seats that declared each kan, in order. */
   kans: Seat[];
+  /** Kans paid for since the last discard (absent when none), for tables where a run of them pays more. */
+  kanStreak?: number;
   wins: WinRecord[];
   /** Mid-hand payments (e.g. Sichuan kong payments), before stakes: what the scorers settle with. */
   transfers: Transfer[];

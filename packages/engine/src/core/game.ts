@@ -550,6 +550,7 @@ export class Game {
       riichi,
       doubleRiichi: riichi && !!p.riichi?.double,
       ippatsu: riichi && !!p.riichi?.ippatsu,
+      ...(p.reveal ? { revealed: true } : {}),
       rinshan: false,
       flowerReplacement: false,
       chankan: false,
@@ -668,7 +669,8 @@ export class Game {
     const s = this.state;
 
     let discard = p.hand.slice();
-    if (p.riichi && p.drawn !== null) discard = [p.drawn];
+    const locked = !!p.riichi || !!p.reveal;
+    if (locked && p.drawn !== null) discard = [p.drawn];
     if (ph.afterCall) {
       const forb = ph.afterCall.forbidden;
       discard = discard.filter((t) => !forb.includes(kindOf(t)));
@@ -684,22 +686,23 @@ export class Game {
       if (rest.length) discard = rest;
     }
 
-    const riichi: TileId[] = [];
-    const closed = p.melds.every((m) => m.type === 'ankan');
-    if (r.riichi && !p.riichi && closed && !ph.afterCall && s.points[seat]! >= r.riichiCost && this.remainingLive() >= h.players.length) {
-      const tried = new Map<string, boolean>();
-      for (const t of discard) {
-        const key = `${kindOf(t)}`;
-        let ok = tried.get(key);
+    /** The discards that leave the hand one tile from complete. */
+    const readyDiscards = (): TileId[] => {
+      const tried = new Map<Kind, boolean>();
+      return discard.filter((t) => {
+        let ok = tried.get(kindOf(t));
         if (ok === undefined) {
           const rest = p.hand.slice();
           removeTile(rest, t);
           ok = this.waitsFor(seat, rest).length > 0;
-          tried.set(key, ok);
+          tried.set(kindOf(t), ok);
         }
-        if (ok) riichi.push(t);
-      }
-    }
+        return ok;
+      });
+    };
+    const closed = p.melds.every((m) => m.type === 'ankan');
+    const canRiichi = r.riichi && !p.riichi && closed && !ph.afterCall && s.points[seat]! >= r.riichiCost && this.remainingLive() >= h.players.length;
+    const riichi = canRiichi ? readyDiscards() : [];
 
     const tsumo = !ph.afterCall && this.evaluateTsumo(seat) !== null;
 
@@ -711,9 +714,9 @@ export class Game {
       for (let k = 0; k < 34; k++) {
         if (c[k]! < 4 || k === h.wild || solo.includes(k)) continue;
         if (p.missingSuit !== null && k < 27 && suitOf(k) === p.missingSuit) continue;
-        if (p.riichi) {
+        if (locked) {
           if (p.drawn === null || kindOf(p.drawn) !== k) continue;
-          if (!this.riichiKanKeepsWaits(seat, k)) continue;
+          if (!this.lockedKanKeepsWaits(seat, k)) continue;
         }
         ankan.push(k);
       }
@@ -721,7 +724,8 @@ export class Game {
         for (const m of p.melds) {
           if (m.type !== 'pon') continue;
           const k = kindOf(m.tiles[0]!);
-          const t = p.hand.find((x) => kindOf(x) === k);
+          // a hand laid open keeps its tiles: only the one just drawn may join a pung
+          const t = p.reveal ? (p.drawn !== null && kindOf(p.drawn) === k ? p.drawn : undefined) : p.hand.find((x) => kindOf(x) === k);
           if (t !== undefined) kakan.push(t);
         }
       }
@@ -734,6 +738,7 @@ export class Game {
     }
 
     const res: TurnOptions = { kind: 'turn', discard, riichi, tsumo, ankan, kakan, kyuushu };
+    if (r.reveal) res.reveal = !p.reveal && this.remainingLive() >= r.reveal.minWall ? readyDiscards() : [];
     if (r.cardHand) res.redeem = redemptionOptions(h, seat);
     if (r.kita && p.drawn !== null && !ph.afterCall && this.remainingLive() > 0 && !this.fourKansAbort()) {
       res.kita = p.hand.filter((t) => kindOf(t) === NORTH && (!p.riichi || t === p.drawn));
@@ -743,20 +748,24 @@ export class Game {
     return res;
   }
 
-  /** In riichi, a concealed kan is allowed only if it changes neither the waits nor the hand's reading. */
-  private riichiKanKeepsWaits(seat: Seat, k: Kind): boolean {
+  /**
+   * With a locked hand, a kan is allowed only if it leaves the waits as they are. In riichi it may
+   * not change the hand's reading either. `k` is the kind drawn, or discarded by another player.
+   */
+  private lockedKanKeepsWaits(seat: Seat, k: Kind): boolean {
     const p = this.hand.players[seat]!;
-    const before = p.hand.slice();
-    removeTile(before, p.drawn!);
+    const before = p.hand.filter((t) => t !== p.drawn);
     const waitsBefore = this.waitsFor(seat, before);
     const after = p.hand.filter((t) => kindOf(t) !== k);
     const c = countIds(after);
     // All four copies of this kan and any previous kans remain in the hand.
     const held = countIds(p.hand);
+    held[k] = 4;
     for (const m of p.melds) for (const t of m.tiles) held[kindOf(t)]!++;
     for (const kind of this.rules.excludedKinds ?? []) held[kind] = 4;
     const waitsAfter = waitsOf(c, this.rules.forms, held);
     if (waitsBefore.length !== waitsAfter.length || waitsBefore.some((w, i) => w !== waitsAfter[i])) return false;
+    if (!p.riichi) return true;
     // every winning reading must use the three tiles as a set
     for (const w of waitsBefore) {
       const cc = countIds(before);
@@ -792,13 +801,13 @@ export class Game {
     if (source === 'discard' && !quiet && !p.riichi && this.remainingLive() > 0 && !this.fourKansAbort()) {
       const missing = p.missingSuit !== null && k < 27 && suitOf(k) === p.missingSuit;
       const same = p.hand.filter((t) => kindOf(t) === k);
-      if (r.pon && same.length >= 2 && !missing) {
+      if (r.pon && same.length >= 2 && !missing && !p.reveal) {
         for (const pair of tileChoices(p.hand, [k, k], r.redFives)) {
           if (this.hasLegalDiscardAfterCall(p, pair, kuikaeForbidden(r, 'pon', k, pair))) res.pon.push(pair as [TileId, TileId]);
         }
       }
-      if (r.kan && same.length >= 3 && !missing && h.kans.length < r.maxKans) res.minkan = true;
-      if (r.chi && k < 27 && seat === (from + 1) % h.players.length) {
+      if (r.kan && same.length >= 3 && !missing && h.kans.length < r.maxKans) res.minkan = !p.reveal || this.lockedKanKeepsWaits(seat, k);
+      if (r.chi && !p.reveal && k < 27 && seat === (from + 1) % h.players.length) {
         const n = k % 9;
         const shapes: Kind[][] = [];
         if (n >= 2) shapes.push([k - 2, k - 1]);
@@ -834,6 +843,8 @@ export class Game {
           case 'discard':
             if (a.riichi) {
               if (!o.riichi.includes(a.tile)) fail('riichi discard');
+            } else if (a.reveal) {
+              if (!o.reveal?.includes(a.tile)) fail('reveal');
             } else if (!o.discard.includes(a.tile)) fail('discard');
             return;
           case 'tsumo':
@@ -908,7 +919,7 @@ export class Game {
     const h = this.hand;
     switch (a.type) {
       case 'discard':
-        return this.doDiscard(seat, a.tile, !!a.riichi);
+        return this.doDiscard(seat, a.tile, !!a.riichi, !!a.reveal);
       case 'tsumo': {
         const p = h.players[seat]!;
         return this.declareWins([{ seat, from: null, tile: p.drawn!, tsumo: true }], null);
@@ -994,7 +1005,7 @@ export class Game {
 
   // ───────────────────────────── turn actions ─────────────────────────────
 
-  private doDiscard(seat: Seat, tile: TileId, riichi: boolean): void {
+  private doDiscard(seat: Seat, tile: TileId, riichi: boolean, reveal: boolean): void {
     const h = this.hand;
     const ph = h.phase as Extract<Phase, { t: 'turn' }>;
     const p = h.players[seat]!;
@@ -1005,11 +1016,14 @@ export class Game {
     if (riichi) {
       p.riichi = { discardIndex: p.discards.length, double: !h.interrupted && p.discards.length === 0, ippatsu: false, accepted: false };
     }
+    // the hand lies open from this moment, whether or not somebody wins on the discard
+    if (reveal) p.reveal = { discardIndex: p.discards.length };
     p.discards.push({ tile, tsumogiri, riichi, claimed: false, seq: h.discardCount });
     p.furitenTemp = false;
+    delete h.kanStreak;
     h.discardCount++;
     if (!h.interrupted && h.discardCount <= h.players.length) h.firstWinds.push(kindOf(tile));
-    this.emit({ type: 'discard', seat, tile, tsumogiri, riichi });
+    this.emit({ type: 'discard', seat, tile, tsumogiri, riichi, ...(reveal ? { reveal: sortTiles(p.hand.slice()) } : {}) });
     this.revealPendingDora();
     this.openClaims(seat, tile, 'discard', ph.draw === 'kan');
   }
@@ -1234,6 +1248,7 @@ export class Game {
 
   private payKan(seat: Seat, meld: Meld): void {
     if (!this.variant.kanTransfers) return;
+    this.hand.kanStreak = (this.hand.kanStreak ?? 0) + 1;
     const scored = this.variant.kanTransfers(this.state, seat, meld);
     if (!scored.length) return;
     this.hand.transfers.push(...scored);
@@ -1339,7 +1354,7 @@ export class Game {
       tenpai: x.tenpai ?? [],
       revealed: h.players.flatMap((p, seat) => {
         const win = h.wins.find((w) => w.seat === seat);
-        if (!win && !x.reveal?.includes(seat)) return [];
+        if (!win && !p.reveal && !x.reveal?.includes(seat)) return [];
         return [{ seat, tiles: sortTiles(p.hand.filter((t) => t !== win?.tile)) }];
       }),
       transfers: x.transfers ?? [],

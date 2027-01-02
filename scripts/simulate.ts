@@ -27,7 +27,7 @@ const tables = variants.flatMap(v => presets
 for (const { variant, name, opts } of tables) {
   const v = getVariant(variant);
   const seats = PERSONAS.slice(0, seatCount({ variant, opts })).map((p) => atLevel(p, level));
-  const stats = { hands: 0, wins: 0, tsumo: 0, ron: 0, draws: 0, aborts: 0, calls: 0, riichi: 0, decisions: 0, ms: 0, broke: 0, titles: new Map<string, number>(), deltas: seats.map(() => 0) };
+  const stats = { hands: 0, wins: 0, tsumo: 0, ron: 0, draws: 0, aborts: 0, calls: 0, riichi: 0, reveals: 0, decisions: 0, ms: 0, broke: 0, titles: new Map<string, number>(), deltas: seats.map(() => 0) };
   const t0 = performance.now();
   for (let gi = 0; gi < games; gi++) {
     const seed = `sim-${name}-${gi}`;
@@ -47,6 +47,7 @@ for (const { variant, name, opts } of tables) {
       stats.decisions++;
       if (a.type === 'pon' || a.type === 'chi' || a.type === 'minkan' || a.type === 'expose') stats.calls++;
       if (a.type === 'discard' && a.riichi) stats.riichi++;
+      if (a.type === 'discard' && a.reveal) stats.reveals++;
       for (const e of g.act(d.seat, a)) {
         if (e.type === 'handEnd') {
           stats.hands++;
@@ -81,7 +82,7 @@ for (const { variant, name, opts } of tables) {
   }
   const top = [...stats.titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k}:${v}`).join(', ');
   console.log(`\n[${name}] games=${games} hands=${stats.hands} wins=${stats.wins} (tsumo ${stats.tsumo}, ron ${stats.ron}) draws=${stats.draws} aborts=${stats.aborts}${stats.broke ? ` ended broke=${stats.broke}` : ''}`);
-  console.log(`  calls=${stats.calls} riichi=${stats.riichi} decisions=${stats.decisions} avg decide=${(stats.ms / stats.decisions).toFixed(2)}ms total=${((performance.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`  calls=${stats.calls} riichi=${stats.riichi}${v.coreRules(opts).reveal ? ` reveals=${stats.reveals}` : ''} decisions=${stats.decisions} avg decide=${(stats.ms / stats.decisions).toFixed(2)}ms total=${((performance.now() - t0) / 1000).toFixed(1)}s`);
   console.log(`  win rate/hand=${(stats.wins / stats.hands).toFixed(2)}  seat deltas(${seats.map((s) => s.id).join('/')})=${stats.deltas.join(' / ')}`);
   console.log(`  titles: ${top}`);
 }

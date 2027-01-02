@@ -8,6 +8,7 @@ import { SUIT_NAMES } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
 import { relSeat } from '../../scene/layout.ts';
 import { HandStatus } from './HandStatus.tsx';
+import { Tile } from '../Tile.tsx';
 
 const SUIT_GLYPH = SUIT_NAMES.map((n) => n.glyph);
 const SUIT_WORD = SUIT_NAMES.map((n) => n.plural.toLowerCase());
@@ -79,6 +80,12 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
             {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
             <div class="chips">
               {p.riichi ? <span class="chip riichi">{p.riichi.double ? 'Double riichi' : 'Riichi'}</span> : null}
+              {p.reveal ? (
+                <span class="chip reveal" title="This hand lies open. Every payment to or from it is doubled.">
+                  Revealed
+                  {isYou || result ? null : <span class="tiles" aria-label="waiting on">{p.reveal.waits.map((k) => <Tile key={k} kind={k} size={18} />)}</span>}
+                </span>
+              ) : null}
               {p.won ? <span class="chip won">Won</span> : null}
               {p.missingSuit !== null ? (
                 <span class="chip que" title={`Missing suit: ${SUIT_WORD[p.missingSuit]}`}>
@@ -86,7 +93,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                 </span>
               ) : null}
               {d && d.kind === 'human' && !d.connected ? <span class="chip away">Reconnecting</span> : null}
-              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' ? <span class="chip">Ready</span> : null}
+              {view.phase === 'handEnd' && view.lastResult?.tenpai.includes(p.seat as Seat) && view.lastResult.kind === 'exhaustive' && !p.reveal ? <span class="chip">Ready</span> : null}
             </div>
           </div>
         );

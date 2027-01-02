@@ -15,6 +15,7 @@ import { TAIWAN } from './taiwan.ts';
 import { AMERICAN } from './american.ts';
 import { MCR } from './mcr.ts';
 import { sanmaGuide } from './sanma.ts';
+import { KAWUXING } from './kawuxing.ts';
 import { CLASSICAL } from './classical.ts';
 import { GUANGDONG } from './guangdong.ts';
 import { HANGZHOU } from './hangzhou.ts';
@@ -79,6 +80,7 @@ export const BASICS: RuleSection[] = [
       head: ['Style', 'Tiles', 'What is in the set'],
       rows: [
         ['Three-player Riichi', '108', 'No 2–8 Characters. Set North aside for a bonus or keep it.'],
+        ['Xiangyang Kawuxing', '84', 'Dots, Bamboo and the three dragons'],
         ['American', '152', 'Eight interchangeable flowers and seasons plus eight jokers [1j]. Match a line on the Garden card.'],
         ['Competition Rules', '144', 'All suits, honors, flowers and seasons. Flowers do not count toward the eight fan minimum.'],
         ['Riichi', '136', 'Suits and honors, with red fives by default'],
@@ -115,6 +117,7 @@ export const BASICS: RuleSection[] = [
         ['American', 'Follow the Garden card', 'Only card lines', 'No'],
         ['Competition Rules', '4', 'Yes, quads count twice', 'Yes'],
         ['Riichi and Three-player Riichi', '4', 'Yes', 'Yes'],
+        ['Xiangyang Kawuxing', '4', 'Yes, quads count twice', 'No'],
         ['Hong Kong', '4', 'Off by default', 'Yes'],
         ['Sichuan', '4', 'Yes, quads count twice', 'No'],
         ['Shanghai', '4', 'On by default', 'On by default'],
@@ -138,7 +141,7 @@ export const BASICS: RuleSection[] = [
     id: 'calling',
     title: 'Calling discards',
     body: [
-      'A chow can take a discard only from the player on your left. Sichuan, Guangdong, American and Three-player Riichi allow no chow calls. Pungs and kongs can take discards from any seat. Every style except Guangdong allows winning on an ordinary discard.',
+      'A chow can take a discard only from the player on your left. Sichuan, Guangdong, American, Three-player Riichi and Xiangyang Kawuxing allow no chow calls. Pungs and kongs can take discards from any seat. Every style except Guangdong allows winning on an ordinary discard.',
       'In a hand of sets, discard after calling a chow or pung. You cannot declare a win or a kong on that same turn. Play continues to your right, skipping anyone in between.',
       'In American play, discard after making an exposure, even a kong. You may exchange jokers first. In the other styles you draw a replacement after an exposed kong, then discard. On your own turn you can also declare a concealed kong from four tiles in your hand, or add the fourth tile from your hand to one of your exposed pungs (an added kong).',
       'Taking the tile added to a pung to win is called robbing the kong. Guangdong lets you switch this off. Nobody may call the very last discard of a hand except to win on it.',
@@ -158,6 +161,7 @@ export const BASICS: RuleSection[] = [
         ['Hong Kong Old Style', 'Head bump: only the first player in turn order after the discarder wins.'],
         ['Sichuan', 'All of them win, and the discarder pays each one.'],
         ['Three-player Riichi', 'Both opponents may win by default. Head bump limits it to the first.'],
+        ['Xiangyang Kawuxing', 'Both opponents may win, and the discarder pays each one.'],
         ['American, Competition Rules, Shanghai, Taiwanese, Zung Jung and Chinese Classical', 'First winner in turn order after the discarder.'],
         ['Guangdong', 'First in turn order when robbing a kong. No ordinary discard wins.'],
       ],
@@ -1261,6 +1265,7 @@ function matchSection(id: VariantId): RuleSection {
 const TEXTS: Record<VariantId, VariantGuide> = {
   riichi: RIICHI,
   sanma: sanmaGuide(RIICHI),
+  kawuxing: KAWUXING,
   mcr: MCR,
   american: AMERICAN,
   hk: HK,
@@ -1305,7 +1310,7 @@ export const CONTROLS: RuleSection[] = [
     title: 'Reading the discards',
     body: [
       'A shaded discard was drawn and thrown straight back, so it says little about the hand. An unshaded one came out of the hand: the player kept the tile they drew instead. A run of shaded discards often means the hand is close to ready, or already there.',
-      'After declaring riichi a player may no longer change their hand, so every discard that follows is shaded.',
+      'After declaring riichi, or revealing a hand in Xiangyang Kawuxing, a player may no longer change their hand, so every discard that follows is shaded.',
       'Hover over a discard, or tap it, and its card says which it was. You can turn the shading off in Settings.',
     ],
   },
@@ -1314,7 +1319,7 @@ export const CONTROLS: RuleSection[] = [
     title: 'Calls and wins',
     body: [
       'When you can call a discard or win on it, buttons appear for each choice, along with Pass. If there is more than one way to make a call, you choose which tiles to use.',
-      'On your own turn, buttons also appear when you can win by self-draw, declare a kong or declare riichi. The app only offers choices the rules allow.',
+      'On your own turn, buttons also appear when you can win by self-draw, declare a kong, declare riichi or reveal a ready hand. The app only offers choices the rules allow.',
       'Unless you turn on Auto-win, a win is never taken for you: when a tile completes your hand, a red Win button appears with a note saying so, and you choose whether to take it. Declining is allowed, but in Riichi and Sichuan letting a winning tile pass has a cost: furiten, explained in those rules.',
       'When another player wins, their seat is stamped, a line beside the table says who won, on whose tile, and what it cost you, and the result sheet follows. In Sichuan the same line appears for each win while the hand plays on, and for each kong payment.',
       'The result sheet lays the winning hand out in the sets it was scored as, then the pair, with the winning tile outlined in the set it completed. Called sets and bonus tiles follow.',
@@ -1326,7 +1331,7 @@ export const CONTROLS: RuleSection[] = [
     title: 'Automatic play',
     body: [
       'Three switches in the corner of the table handle routine moves. Auto-win takes any win as soon as it is offered. No calls passes on every chow, pung and kong without asking, but never on a win. Auto-discard throws back each tile you draw, stops when you could win, and turns itself off at the end of the hand.',
-      'After you declare riichi, tiles you draw that cannot win are thrown back for you, since the rules allow nothing else. You can still choose an available concealed kan or North extraction. Auto-discard pauses when a North extraction or joker exchange is available.',
+      'After you declare riichi, tiles you draw that cannot win are thrown back for you, since the rules allow nothing else. You can still choose an available concealed kan or North extraction. The same happens once you have revealed your hand, and a kong is still yours to choose. Auto-discard pauses when a North extraction or joker exchange is available.',
     ],
   },
   {
@@ -1364,7 +1369,7 @@ export const CONTROLS: RuleSection[] = [
         ['N', 'Turn No calls on or off'],
         ['D', 'Turn Auto-discard on or off'],
         ['K', 'Declare a kan / kong'],
-        ['R', 'Declare riichi, then choose the tile to discard'],
+        ['R', 'Declare riichi or reveal your hand, then choose the tile to discard'],
         ['Space or Esc', 'Pass on a call. When you could win instead, passing takes a click on Pass.'],
       ],
     },
@@ -1379,10 +1384,12 @@ export const SOURCES: { label: string; url: string }[] = [
   { label: 'Shanghai table rules (Pook)', url: 'https://www.pook.com/games/shmaj.html' },
   { label: 'Taiwanese scoring variations (Mahjong Wiki)', url: 'https://mahjong.wikidot.com/rules%3Ataiwanese-scoring' },
   { label: 'Guangdong Push Down (Mahjong Pros)', url: 'https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong' },
+  { label: 'Kawuxing (Maigoo, Chinese)', url: 'https://m.maigoo.com/citiao/281441.html' },
   { label: 'Hangzhou mahjong (hi8, Chinese)', url: 'https://hi8.com/g/hangzhoumajiang' },
   { label: 'Wuhan mahjong (Xiaomi game guides, Chinese)', url: 'https://game.xiaomi.com/viewpoint/1347096638_1617088150362_13' },
   { label: 'Zung Jung v3.3 by Alan Kwan', url: 'https://www.zj-mahjong.info/zj33_rules_eng.html' },
   { label: 'American play and the Charleston (Yellow Mountain Imports)', url: 'https://www.ymimports.com/pages/how-to-play-american-mahjong' },
+  { label: 'Xiangyang Kawuxing (Maigoo, Chinese)', url: 'https://m.maigoo.com/citiao/281441.html' },
   { label: 'Three-player Riichi (Tenhou, Japanese)', url: 'https://tenhou.net/man/' },
   { label: 'Mahjong Competition Rules (World Mahjong Organization)', url: 'https://www.mindmahjong.com/adobe/MCR2021.pdf' },
   { label: 'Chinese Classical (Four Winds)', url: 'https://www.4windsmj.com/kb/rules/chinese_classical/rules05.htm' },

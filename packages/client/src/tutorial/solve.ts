@@ -17,14 +17,15 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
     case 'decide':
       return solutions(e, view, exchange)[0] ?? null;
     case 'discard':
-    case 'riichi': {
+    case 'riichi':
+    case 'reveal': {
       if (o.kind !== 'turn') return null;
-      const pool = e.do === 'riichi' ? o.riichi : o.discard;
+      const pool = e.do === 'riichi' ? o.riichi : e.do === 'reveal' ? o.reveal ?? [] : o.discard;
       const want = ks(e.tile);
       // prefer the drawn tile when it is the one asked for (keeps the hand display steady)
       const t = (view.drawn !== null && pool.includes(view.drawn) && (!want.length || want.includes(kindOf(view.drawn))) ? view.drawn : null) ??
         pool.find((x) => !want.length || want.includes(kindOf(x)));
-      return t === undefined ? null : { type: 'discard', tile: t, ...(e.do === 'riichi' ? { riichi: true } : {}) };
+      return t === undefined ? null : { type: 'discard', tile: t, ...(e.do === 'riichi' ? { riichi: true } : e.do === 'reveal' ? { reveal: true } : {}) };
     }
     case 'tsumo':
       return o.kind === 'turn' && o.tsumo ? { type: 'tsumo' } : null;

@@ -22,6 +22,7 @@ const examples: Record<string, string> = {
   'play-5': '2p4s7z',
   'riichi-3': '9s',
   'sanma-1': '4z',
+  'kawuxing-1': '7s',
   'american-1': '1f',
   'american-2': '1j',
   'mcr-1': '1s',

@@ -47,7 +47,7 @@ function describe(e: GameEvent, redFives: boolean): string | null {
     case 'draw':
       return `${NAMES[e.seat]} draws ${note(e.tile)}${e.tail ? ' (tail)' : ''}`;
     case 'discard':
-      return `${NAMES[e.seat]} discards ${note(e.tile)}${e.riichi ? ' RIICHI' : ''}`;
+      return `${NAMES[e.seat]} discards ${note(e.tile)}${e.riichi ? ' RIICHI' : ''}${e.reveal ? ` and reveals ${e.reveal.map(note).join('')}` : ''}`;
     case 'call':
       return `${NAMES[e.seat]} calls ${e.meld.type} ${e.meld.tiles.map(note).join('')}`;
     case 'kan':

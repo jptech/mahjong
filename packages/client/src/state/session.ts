@@ -28,8 +28,9 @@ import { sound } from '../audio/sfx.ts';
 import { settings } from './settings.ts';
 import { autoMove, NO_AUTOS, type Autos } from './auto.ts';
 import { stakesOf } from './match.ts';
-import { callWord } from './words.ts';
-import { kindNotation, tileWords as wordsFor } from '../tiles/names.ts';
+import { declaration } from './hints.ts';
+import { CALL_GLYPH, callWord } from './words.ts';
+import { kindNotation, tileInfo, tileWords as wordsFor } from '../tiles/names.ts';
 
 export interface SeatDisplay {
   name: string;
@@ -88,7 +89,7 @@ export class GameSession {
   readonly hover = signal<Hover | null>(null);
   /** Tiles raised: exchange selection, or the first click with confirm-discard on. */
   readonly selected = signal<ReadonlySet<TileId>>(new Set());
-  /** Pending riichi declaration: the next discard click declares. */
+  /** Pending declaration (riichi, or laying the hand open): the next discard click makes it. */
   readonly riichiMode = signal(false);
   /** Moves the table makes for you. The first two last for the match, auto-discard for one hand. */
   readonly autos = signal<Autos>(NO_AUTOS);
@@ -333,7 +334,8 @@ export class GameSession {
         const total = payers.reduce((a, t) => a + t.amount, 0);
         const n = (x: number) => x.toLocaleString('en-US');
         const mine = payers.find((t) => t.from === me);
-        const each = payers.length > 1 ? `${n(payers[0]!.amount)} from each player still in` : `${n(total)} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
+        const even = payers.every((t) => t.amount === payers[0]!.amount);
+        const each = payers.length > 1 ? (even ? `${n(payers[0]!.amount)} from each player still in` : `${n(total)} in all`) : `${n(total)} from ${payers[0] && payers[0].from !== 'pot' ? seatName(this, payers[0].from) : 'the pot'}`;
         if (to === me) this.notify(`Your ${kong} pays at once: you collect ${each}.`, 'gain');
         else if (mine) this.notify(`${seatName(this, to)}’s ${kong} pays at once: you pay ${n(mine.amount)}.`, 'loss');
         else this.notify(`${seatName(this, to)}’s ${kong} pays at once: ${each}.`, 'info');
@@ -348,9 +350,16 @@ export class GameSession {
           sound.play('riichi');
           this.stamp(e.seat, '立直', callWord(variant, 'riichi'), 'riichi');
         }
+        const shown = e.reveal && view.players[e.seat]!.reveal;
+        if (shown) {
+          sound.play('riichi');
+          sound.play('reveal', 260);
+          this.stamp(e.seat, CALL_GLYPH.reveal, callWord(variant, 'reveal'), 'riichi');
+          if (e.seat !== me) this.notify(`${seatName(this, e.seat)} revealed a ready hand, waiting on ${shown.waits.map(kindNotation).join(' ')}.`, 'info');
+        }
         const who = e.seat === me ? 'You discard' : seatName(this, e.seat) + ' discards';
         const declare = e.seat === me ? ' and declare riichi' : ' and declares riichi';
-        this.say(`${who} ${tileWords(e.tile, view)}${e.riichi ? declare : ''}.`);
+        this.say(`${who} ${tileWords(e.tile, view)}${e.riichi ? declare : ''}${shown ? `${e.seat === me ? ' and reveal your' : ' and reveals a'} ready hand, waiting on ${shown.waits.map((k) => tileInfo(k).name).join(' and ')}` : ''}.`);
         break;
       }
       case 'call': {
@@ -546,8 +555,8 @@ export class GameSession {
       return;
     }
     if (o.kind !== 'turn') return;
-    const riichi = this.riichiMode.value;
-    const allowed = riichi ? o.riichi : o.discard;
+    const declaring = this.riichiMode.value ? declaration(o) : null;
+    const allowed = declaring?.tiles ?? o.discard;
     if (!allowed.includes(tile)) {
       sound.play('deny');
       return;
@@ -558,7 +567,7 @@ export class GameSession {
       this.syncInteraction();
       return;
     }
-    this.act({ type: 'discard', tile, ...(riichi ? { riichi: true } : {}) });
+    this.act({ type: 'discard', tile, ...declaring?.how });
   }
 
   setRiichiMode(on: boolean): void {
@@ -582,7 +591,7 @@ export class GameSession {
     let dimmed = new Set<number>();
     const mine = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
     if (o?.kind === 'turn') {
-      const allowed = new Set(this.riichiMode.value ? o.riichi : o.discard);
+      const allowed = new Set(this.riichiMode.value ? declaration(o).tiles : o.discard);
       clickable = allowed;
       // a tile with a button of its own is not out of play
       dimmed = new Set(mine.filter((t) => !allowed.has(t) && !o.kita?.includes(t)));

@@ -24,6 +24,7 @@ function legal(v: PlayerView): Action[] {
     return [
       ...o.discard.map((tile): Action => ({ type: 'discard', tile })),
       ...o.riichi.map((tile): Action => ({ type: 'discard', tile, riichi: true })),
+      ...(o.reveal ?? []).map((tile): Action => ({ type: 'discard', tile, reveal: true })),
       ...o.ankan.map((kind): Action => ({ type: 'ankan', kind })),
       ...o.kakan.map((tile): Action => ({ type: 'kakan', tile })),
       ...(o.tsumo ? [{ type: 'tsumo' } as const] : []),

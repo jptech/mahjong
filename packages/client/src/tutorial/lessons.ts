@@ -656,6 +656,41 @@ export const LESSONS: Lesson[] = [
     done: 'Pinfu, closed self-draw and the replacement draw earn 3 han. North adds 2 for a 5-han mangan. As dealer you collect 4,000 from each of your two opponents, or 8,000 in all.',
   },
   {
+    id: 'kawuxing-1', track: 'kawuxing', title: 'Reveal a ready hand',
+    blurb: 'Choose a wait worth showing, then collect double on it.',
+    config: { variant: 'kawuxing', opts: {} }, seed: 'lesson-kawuxing-1',
+    wall: {
+      hands: ['22789p23468s555z', '3568p1379s67z138p', '1469p1359s67z477p'],
+      draws: ['7z', '9p', '1p', '5s', '4p', '8p', '6z', '3p', '7s'],
+    },
+    bots: { 1: {}, 2: {} },
+    beats: [
+      { say: 'Kawuxing has three players and 84 tiles: Dots, Bamboo and the three dragons. Nobody can chow, but any four sets and a pair win.', expect: { do: 'next' } },
+      { say: 'Your [555z] and [789p] are finished. Discard the lone Red dragon [7z].', expect: { do: 'discard', tile: '7z' } },
+      { when: 'turn', say: 'You drew [5s], so the right discard makes you ready. You may also reveal: you lay your hand open, and everything you win or lose is doubled. Press Reveal to do it, then pick the discard. What will you do?', show: '23456s8s', expect: {
+        do: 'decide',
+        choices: [
+          { move: { do: 'reveal', tile: '8s' }, right: true, say: '[8s] leaves you ready on [147s], 11 unseen tiles. The others will hold on to those now, so you need a wait wide enough to draw yourself. This one is.' },
+          { move: { do: 'discard', tile: '8s' }, say: 'That is the right tile. It leaves you ready on [147s], 11 unseen tiles. A wait this wide is worth showing for double, so press Reveal first.' },
+          { move: { do: 'reveal', tile: '2s5s' }, say: 'That leaves you ready on [7s], only 4 unseen tiles. Once they see it, the others will keep every [7s]. Reveal a wider wait.' },
+          { move: { do: 'discard', tile: '2s5s' }, say: 'That leaves you ready on [7s], only 4 unseen tiles. Another discard waits on more.' },
+        ],
+        other: 'That breaks up a set or the pair. Look at the Bamboo: one of those tiles is spare.',
+      } },
+      { say: 'Your open hand is worth 2 points. Tortoise’s is closed. If Tortoise throws [7s], how many points do you collect?', show: '456s', expect: {
+        do: 'ask',
+        answers: [
+          { label: '2 from Tortoise', say: 'That would be right if Tortoise had revealed too. A player with a closed hand who throws into an open one pays for both opponents.' },
+          { label: '4 from Tortoise', right: true, say: 'Yes. Tortoise pays 2, and 2 more in Master Crane’s place. That is why nobody should throw a tile an open hand is waiting for.' },
+          { label: '2 from each', say: 'You get that by drawing the tile yourself. On a discard only the player who threw it pays.' },
+        ],
+      } },
+      { when: 'turn', say: '[6z] does not help, and a revealed hand never changes. Throw it straight back.', expect: { do: 'discard', tile: '6z' } },
+      { when: 'claim', on: '7s', say: 'Tortoise took the risk and threw [7s]. It completes [567s]. Take the win.', expect: { do: 'ron' }, point: 'actions' },
+    ],
+    done: 'You collected 4 points: 2 from Tortoise, and 2 more in Crane’s place. Had the wall run out instead, you would have paid each opponent 1 point for revealing first.',
+  },
+  {
     id: 'hangzhou-1', track: 'hangzhou', title: 'Wait for any tile',
     blurb: 'Use a wild tile well, and turn down a small win for a bigger one.',
     config: { variant: 'hangzhou', opts: {} }, seed: 'lesson-hangzhou-1',
@@ -766,6 +801,7 @@ export const TRACKS: { id: Track; name: string; blurb: string }[] = [
   { id: 'mcr', name: 'Mahjong Competition Rules', blurb: 'Reach eight fan and try a knitted straight.' },
   { id: 'classical', name: 'Chinese Classical', blurb: 'Every hand scores.' },
   { id: 'sanma', name: 'Three-player Riichi', blurb: 'Sanma, North bonuses and playing without Chi.' },
+  { id: 'kawuxing', name: 'Xiangyang Kawuxing', blurb: 'Three players, two suits, and a ready hand laid open.' },
   { id: 'hangzhou', name: 'Hangzhou', blurb: 'Wild White Dragons and the any-tile wait.' },
   { id: 'wuhan', name: 'Wuhan', blurb: 'A new wild tile each hand, and doubles for everything.' },
   { id: 'american', name: 'American Mahjong', blurb: 'Follow the Garden card, pass tiles and trade jokers.' },

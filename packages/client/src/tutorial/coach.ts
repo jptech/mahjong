@@ -3,7 +3,7 @@
  * explains why in a sentence. The move comes from the AI; the explanation from the same public
  * facts a player can see (what the hand needs, what is still unseen, who is threatening to win).
  */
-import { americanAdvice, explain, persona, seenCounts, type Explanation, type PlanInfo, type Threat } from '@mahjong/ai';
+import { americanAdvice, explain, openWaits, persona, seenCounts, type Explanation, type PlanInfo, type Threat } from '@mahjong/ai';
 import { countIds, getVariant, kindOf, previewWin, tileToString, type PlayerView, type Seat, type Suit, type TileId } from '@mahjong/engine';
 import { discardField, discardHint, distanceWords, finalDiscardNote, readyDrawWords, waysNote, winningLeft, type DiscardField, type DiscardHint } from '../state/hints.ts';
 import { kindNotation, SUIT_NAMES } from '../tiles/names.ts';
@@ -292,7 +292,7 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const selfDrawOnly = getVariant(v).coreRules(view.config.opts).noDiscardWins;
       const say =
         (a.type === 'ankan'
-          ? `Declare a concealed ${kong} of ${kn(a.kind)}.${closed ? ' Your hand stays closed.' : ''} You draw a replacement tile${dora}.`
+          ? `Declare a concealed ${kong} of ${kn(a.kind)}.${closed && !view.players[view.seat]!.reveal ? ' Your hand stays closed.' : ''} You draw a replacement tile${dora}.`
           : a.type === 'kakan'
             ? `Add ${tn(a.tile)} to your ${callWord(v, 'pon').toLowerCase()} to make a ${kong}. ${view.config.opts['robKong'] === false || (selfDrawOnly && !view.config.opts['robKong']) ? 'You' : 'If nobody robs it, you'} draw a replacement tile${dora}.`
             : `Take it for a ${kong}. Four of a kind count as one set, and you draw a replacement tile${dora}.`) + pays;
@@ -358,6 +358,22 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
         const ready = h?.shanten === 0 ? ` Then ${readyClause(h, field)}` : distanceText(h);
         return { say: `Declare riichi and discard ${tn(a.tile)}.${ready}${gives}`, tile: a.tile, action: 'riichi' };
       }
+      if (a.reveal) {
+        const h = discardHint(view, a.tile, { reveal: true });
+        const ready = h?.shanten === 0 ? ` Then ${readyClause(h, discardField(view, { reveal: true }))}` : distanceText(h);
+        return { say: `Reveal your hand and discard ${tn(a.tile)}.${ready} Everything you win or lose this hand is doubled.`, tile: a.tile, action: 'reveal' };
+      }
+      // a hand laid open waits on tiles everybody can see
+      const wanted = openWaits(view);
+      const waiting = (ks: number[]) => list(view.players.filter((p) => p.seat !== view.seat && p.reveal?.waits.some((k) => ks.includes(k))).map((p) => nameOf(p.seat)));
+      if (me.reveal && o.kind === 'turn' && o.discard.length === 1) {
+        return { say: `Your hand is revealed and locked: a tile that does not win goes straight back. Discard ${tn(a.tile)}.`, tile: a.tile };
+      }
+      if (wanted.has(kindOf(a.tile))) {
+        return { say: `Discard ${tn(a.tile)}. ${waiting([kindOf(a.tile)])} can win on it, but every other tile you may throw is just as dangerous.`, tile: a.tile };
+      }
+      const held = [...new Set([...view.hand, ...(view.drawn === null ? [] : [view.drawn])].map(kindOf))].filter((k) => wanted.has(k)).sort((x, y) => x - y);
+      const keep = held.length ? ` Hold on to ${held.map(kn).join(' ')}: ${waiting(held)} revealed a hand that wants ${held.length > 1 ? 'them' : 'it'}.` : '';
       // after riichi the hand is locked: there is nothing to choose
       if (me.riichi && o.kind === 'turn' && o.discard.length === 1) {
         return { say: `You have declared riichi, so your hand is locked: a tile that does not win goes straight back. Discard ${tn(a.tile)}.`, tile: a.tile };
@@ -367,11 +383,15 @@ export function advise(view: PlayerView, nameOf: (s: Seat) => string): Advice | 
       const missing = me.missingSuit !== null && kindOf(a.tile) < 27 && Math.floor(kindOf(a.tile) / 9) === me.missingSuit;
       if (h?.shanten === 0 && !missing) {
         if (rules.forms.knitted) return { say: `Discard ${tn(a.tile)} and ${readyClause(h, null)}${competitionTip(view, a.tile, h)}`, tile: a.tile };
-        return { say: `Discard ${tn(a.tile)} and ${readyClause(h, discardField(view))}`, tile: a.tile };
+        const closed = o.kind === 'turn' && o.reveal?.includes(a.tile) ? ' Keep the hand closed for now. If you revealed it, the others would see what to hold on to.' : '';
+        return { say: `Discard ${tn(a.tile)} and ${readyClause(h, discardField(view))}${keep || closed}`, tile: a.tile };
       }
       const reason = discardReason(view, a.tile, x, nameOf);
       const after = h?.shanten === 0 ? ` Then ${readyClause(h, discardField(view))}` : distanceText(h);
-      return { say: `Discard ${tn(a.tile)}: ${reason}${after}`, tile: a.tile };
+      // the Reveal button says another discard would be ready, so say why this one is not it
+      const now = h && o.kind === 'turn' && o.reveal?.length ? discardField(view)?.winning : null;
+      const wait = now ? ` That should beat being ready now on ${now > 1 ? `at most ${now} unseen tiles` : 'a single unseen tile'}.` : '';
+      return { say: `Discard ${tn(a.tile)}: ${reason}${after}${wait}${keep}`, tile: a.tile };
     }
     case 'exchange': {
       const suit = SUIT_NAMES[Math.floor(kindOf(a.tiles[0]!) / 9)]!.plural.toLowerCase();

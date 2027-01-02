@@ -119,6 +119,7 @@ function WinHand({ w, redFives, view }: { w: WinRecord; redFives: boolean; view:
 function itemValue(value: number, unit: string, limit?: boolean): string {
   if (value === 1 && unit === 'units') return '1 unit';
   if (value === 1 && unit === 'doubles') return '1 double';
+  if (unit === 'times') return `×${value}`;
   if (unit === '×') return value > 1 ? `Yakuman ×${value}` : 'Yakuman';
   if (unit === 'flowers' && value === 1) return '1 flower';
   if (limit && unit === 'pts') return 'Limit';
@@ -132,6 +133,7 @@ const reasons: Record<string, string> = {
   'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
   'not ready': 'Not ready', 'kong refund': 'Kong refund', kong: 'Kong', 'robbed kong': 'Robbed kong',
   'everyone pays': 'Everyone pays', 'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
+  'revealed liability': 'For the other opponent', 'first reveal': 'Revealed first',
 };
 
 function Transfers({ s, transfers, showRecipient, robbery }: { s: GameSession; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {

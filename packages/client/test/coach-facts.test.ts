@@ -21,6 +21,7 @@ function unseenFrom(view: PlayerView): number[] {
     for (const d of p.discards) if (!d.claimed) ids.add(d.tile);
     for (const m of p.melds) for (const t of m.tiles) ids.add(t);
     if (p.winTile !== null) ids.add(p.winTile);
+    for (const t of p.reveal?.tiles ?? []) ids.add(t);
   }
   const n = new Array<number>(34).fill(4);
   const rules = getVariant(view.variant).coreRules(view.config.opts);
@@ -87,6 +88,22 @@ describe('what the coach says is true of the visible table', () => {
 
         // a tile it points at is one the engine would let you discard
         if (tile !== undefined) expect(o.kind === 'turn' && (o.discard.includes(tile) || o.riichi.includes(tile))).toBe(true);
+        if (say.startsWith('Reveal your hand')) expect(o.kind === 'turn' && o.reveal!.includes(tile!)).toBe(true);
+
+        // "Hold on to ▢: X revealed a hand that wants it": held here, and wanted by exactly those players
+        const keep = say.match(/Hold on to ((?:\[[^\]]+\] ?)+): (.+) revealed a hand/);
+        const open = view.players.filter((p) => p.seat !== view.seat && p.reveal);
+        if (keep) {
+          const named = kindsIn(keep[1]!);
+          expect(named).not.toContain(kindOf(tile!));
+          for (const k of named) expect([...view.hand, view.drawn ?? -1].map(kindOf)).toContain(k);
+          for (const p of open) expect(keep[2]!.includes(nameOf(p.seat))).toBe(named.some((k) => p.reveal!.waits.includes(k)));
+          checked++;
+        } else if (tile !== undefined && o.kind === 'turn' && !view.players[0]!.reveal && view.wall.remaining) {
+          // otherwise nothing held is wanted, or nothing but wanted tiles can go
+          const wanted = o.discard.filter((t) => open.some((p) => p.reveal!.waits.includes(kindOf(t))));
+          expect([0, o.discard.length]).toContain(say.startsWith('Reveal') ? 0 : wanted.length);
+        }
 
         // "you are ready, waiting on ▢ ▢ (N unseen)": those are the waits, they can win, and N
         // is the count of winning copies not on the table
@@ -105,6 +122,19 @@ describe('what the coach says is true of the visible table', () => {
           const winning = live.reduce((a, w) => a + unseen[w.kind]!, 0);
           expect(Number(ready[2])).toBe(winning);
           checked++;
+        }
+
+        // "That should beat being ready now on at most N unseen tiles": the best any discard would leave
+        if (o.kind === 'turn' && o.reveal?.length && tile !== undefined && !say.startsWith('Reveal')) {
+          const all = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
+          const live = (t: TileId) => waitOutlook(view, all.filter((x) => x !== t)).reduce((a, w) => a + (w.ron || w.tsumo ? unseen[w.kind]! : 0), 0);
+          const most = Math.max(...o.discard.map(live));
+          const now = say.match(/beat being ready now on (?:at most (\d+) unseen tiles|a single unseen tile)/);
+          if (now) {
+            expect(live(tile)).toBe(0);
+            expect(Number(now[1] ?? 1)).toBe(most);
+            checked++;
+          } else if (view.wall.remaining) expect(live(tile) > 0 || most === 0 || say.includes('every other tile you may throw')).toBe(true);
         }
 
         // "No other discard leaves more winning tiles": try every other discard
@@ -208,4 +238,22 @@ describe('advice does not change with tiles the player cannot see', () => {
       expect(new Set(seen).size).toBe(1);
     });
   }
+  test('kawuxing: beside a hand laid open, which is all that may count', () => {
+    const config: RulesetConfig = { variant: 'kawuxing', opts: {} };
+    const seen = ['a', 'b', 'c', 'd', 'e', 'f'].map((seed) => {
+      const wall = stackWall(config, { hands: ['4579p2257s5566z3p', '12789p11234678s'], draws: '7z5z1p8p' }, { seed });
+      const g = Game.create(config, seed, { walls: [wall] });
+      g.start();
+      for (const reveal of [false, true, false]) {
+        const { seat, drawn } = g.decisions().map(({ seat }) => ({ seat, drawn: g.hand.players[seat]!.drawn! }))[0]!;
+        g.act(seat, { type: 'discard', tile: drawn, ...(reveal ? { reveal } : {}) });
+        while (g.hand.phase.t === 'claim') g.act(g.decisions()[0]!.seat, { type: 'pass' });
+      }
+      const view = projectView(g, 0);
+      const { say } = advise(view, nameOf)!;
+      expect(say).toContain('Hold on to [3p]');
+      return say;
+    });
+    expect(new Set(seen).size).toBe(1);
+  });
 });

@@ -133,9 +133,11 @@ export function accepts(e: Expect, a: Action): boolean {
     case 'decide':
       return e.choices.some((c) => c.right && accepts(c.move, a));
     case 'discard':
-      return a.type === 'discard' && !a.riichi && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
+      return a.type === 'discard' && !a.riichi && !a.reveal && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
     case 'riichi':
       return a.type === 'discard' && !!a.riichi && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
+    case 'reveal':
+      return a.type === 'discard' && !!a.reveal && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
     case 'chi':
       return a.type === 'chi' && (!e.tiles || sameKinds(a.tiles, kindsOf(e.tiles)));
     case 'kan':
@@ -159,7 +161,7 @@ export function restrict(o: Options, e: Expect): Options | null {
   // everything is on offer, as long as the right move is among it
   if (e.do === 'decide') return e.choices.some((c) => c.right && hasMove(restrict(o, c.move))) ? o : null;
   if (o.kind === 'turn') {
-    const none: TurnOptions = { ...o, discard: [], riichi: [], tsumo: false, ankan: [], kakan: [], kyuushu: false, kita: [], redeem: [] };
+    const none: TurnOptions = { ...o, discard: [], riichi: [], ...(o.reveal ? { reveal: [] } : {}), tsumo: false, ankan: [], kakan: [], kyuushu: false, kita: [], redeem: [] };
     switch (e.do) {
       case 'discard': {
         const ks = kindsOf(e.tile);
@@ -168,6 +170,10 @@ export function restrict(o: Options, e: Expect): Options | null {
       case 'riichi': {
         const ks = kindsOf(e.tile);
         return { ...none, riichi: o.riichi.filter((t) => !ks.length || ks.includes(kindOf(t))) };
+      }
+      case 'reveal': {
+        const ks = kindsOf(e.tile);
+        return o.reveal ? { ...none, reveal: o.reveal.filter((t) => !ks.length || ks.includes(kindOf(t))) } : null;
       }
       case 'tsumo':
         return o.tsumo ? { ...none, tsumo: true } : null;
@@ -217,7 +223,7 @@ export function restrict(o: Options, e: Expect): Options | null {
 
 /** A narrowed decision can come back with nothing left in it. */
 function hasMove(o: Options | null): boolean {
-  if (o?.kind === 'turn') return !!(o.discard.length || o.riichi.length || o.tsumo || o.ankan.length || o.kakan.length || o.kita?.length || o.redeem?.length);
+  if (o?.kind === 'turn') return !!(o.discard.length || o.riichi.length || o.reveal?.length || o.tsumo || o.ankan.length || o.kakan.length || o.kita?.length || o.redeem?.length);
   return o !== null;
 }
 
@@ -227,6 +233,8 @@ function nudgeFor(e: Expect, variant: VariantId): string {
       return e.tile ? 'Not that one: discard the tile the coach points to.' : 'Pick a tile to discard.';
     case 'riichi':
       return 'Press Riichi first, then choose the tile to discard.';
+    case 'reveal':
+      return `Press ${callWord(variant, 'reveal')} first, then choose the tile to discard.`;
     case 'pon':
     case 'chi':
       return `Claim the tile with the ${callWord(variant, e.do)} button.`;

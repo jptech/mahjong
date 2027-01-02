@@ -13,6 +13,7 @@
 | **Zung Jung** 中庸麻雀 | Alan Kwan’s additive scoring system. East rotates after every hand. Who pays for a high-scoring hand can depend on an earlier discard. |
 | **Chinese Classical** 中國古典麻將 | Count points and doubles on all four hands. The other players pay the winner and settle differences among themselves. Payments involving East double. |
 | **Three-player Riichi** 三人麻雀 | Sanma. Play with two opponents, no Chi and no 2–8 Characters. Keep North or extract it for a bonus and a replacement draw. |
+| **Xiangyang Kawuxing** 襄阳卡五星 | Three players, two suits and the dragons, with no chows. Lay a ready hand open to double everything it wins or loses. The favorite win is a 5 between a 4 and a 6. |
 | **Hangzhou** 杭州麻將 | White Dragons are wild, and every win is self-drawn. Any hand wins a point, so the game is in holding a wild tile back until any tile at all would finish the hand, for double. The dealer pays and collects at least double. |
 | **Wuhan** 武漢麻將 | A tile is turned over each hand and the next one up is wild. Red Dragons and wild tiles can be laid down alone as kongs. You must call before you can win, and everybody’s calls and kongs double what is paid. |
 | **Mahjong Competition Rules** 國標麻將 | Combine 81 fan patterns including knitted hands. Reach eight fan before flowers. Matches of sixteen hands or more award 4/2/1/0 table points, with ties shared. |
@@ -85,7 +86,7 @@ Keep the host tab open and awake. Closing or refreshing it ends the game. Play w
 
 Run `bun run start` on a host with WebSocket support. Everyone opens that deployment and chooses **Play with friends → Play online with a room code**. Choose **Create a room** and share the code or invite link. Guests choose **Sit here** and **I'm ready**. The host picks the ruleset, seats and turn timer. Changing the rules clears the ready checks. The house fills empty seats and plays for disconnected players. Reloading the page restores a seat during the reconnect window.
 
-Sanma rooms have three seats. Switch back to another style to reopen a fourth seat. Everyone must use protocol 3, so reload older browser tabs when updating the server. The current engine replays saved action logs and may discard an older save if its moves are no longer legal.
+Sanma and Kawuxing rooms have three seats. Switch back to another style to reopen a fourth seat. Everyone must use protocol 4, so reload older browser tabs when updating the server. The current engine replays saved action logs and may discard an older save if its moves are no longer legal.
 
 ## Architecture
 
@@ -133,6 +134,7 @@ Rules were checked against these references. Where traditions disagree, the rule
 - [Guangdong Push Down, Mahjong Pros](https://mahjongpros.com/blogs/how-to-play/beginners-guide-to-guangdong-push-down-and-win-mahjong)
 - [Hangzhou mahjong, hi8](https://hi8.com/g/hangzhoumajiang) and [Hangzhou scoring, Sohu](https://www.sohu.com/a/775637743_121894852) (Chinese)
 - [Wuhan mahjong, Xiaomi game guides](https://game.xiaomi.com/viewpoint/1347096638_1617088150362_13) and [Wuhan scoring, Tongcheng](https://m.tcy365.com/news/d30713.html) (Chinese)
+- [Kawuxing, Maigoo](https://m.maigoo.com/citiao/281441.html) and [Xiangyang Kawuxing, 5158wan](http://www.5158wan.com/news/201810/7653.html) (Chinese)
 - [Zung Jung v3.3, Alan Kwan](https://www.zj-mahjong.info/zj33_rules_eng.html)
 - [Chinese Classical, Four Winds](https://www.4windsmj.com/kb/rules/chinese_classical/rules05.htm)
 - [Hong Kong mahjong scoring rules](https://en.wikipedia.org/wiki/Hong_Kong_mahjong_scoring_rules)

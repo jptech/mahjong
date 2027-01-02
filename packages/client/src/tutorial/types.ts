@@ -30,6 +30,8 @@ export type Expect =
   | { do: 'next' }
   | { do: 'discard'; tile?: string }
   | { do: 'riichi'; tile?: string }
+  /** Lay the ready hand open with a discard, where the rules have it. */
+  | { do: 'reveal'; tile?: string }
   | { do: 'tsumo' }
   | { do: 'ron' }
   | { do: 'pon' }

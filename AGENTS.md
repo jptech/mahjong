@@ -120,8 +120,9 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - The HUD shows the view only after the 3D stage has animated it (`GameSession`), so prompts never appear before the tiles land. A snapshot update discards queued updates.
 - The table renders on demand. Every `Stage` method that changes the scene ends with `this.requestFrame()`. A new one must do the same, or the change appears only on the next pointer move.
 - Tile ids: 0–135 are suit and honor tiles (kind = `id >> 2`; the red fives are ids 16, 52, 88), 136–143 are flowers and seasons, and 144–151 are jokers (kind 42, notation `1j`). Conventional hand analysis uses 34 kinds. Card analysis treats all flowers and seasons as kind 34 and keeps jokers separate.
-- Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma uses three seats and an 18-tile reserve. Extracted Norths sit in `flowers`.
+- Use `seatCount(config)` before starting a match and `view.players.length` at the table. Sanma and Kawuxing use three seats, and Sanma an 18-tile reserve. Extracted Norths sit in `flowers`.
 - With a wild tile (`view.wild`, Hangzhou and Wuhan), analyse hands with `formsOf(view)`, never `rules.forms`. Wild tiles sort to the left end of `view.hand`. In Wuhan the `kita` action lays a Red Dragon or wild tile down as a kong, and it stays in `flowers`.
+- `CoreRules.reveal` (Kawuxing) lets a ready hand be laid open. Its tiles and waits are then public in `players[seat].reveal`; a tile drawn since stays hidden.
 - American `exchange` includes passes, votes and offers. Use `options.charleston` and the supplied count. Card wins and exposures must match a Garden card line.
 - Competition Rules conceal all four tiles of another player’s concealed kong until settlement. The UI must not assume every meld has visible tile ids.
 - Stakes are applied once, in `Game.pay`. Variants, bots and `hand.transfers` work in single stakes; what a `HandResult` says was paid is at the table's stakes. Text that quotes points from a score must multiply by `stakesOf(view)`.
