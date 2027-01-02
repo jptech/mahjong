@@ -7,10 +7,12 @@
  *   DATA_DIR       persistence root; running matches go to $DATA_DIR/matches (default <repo>/data)
  *   PERSIST=0      disable match persistence
  *   GRACE_SECONDS  how long a disconnected player keeps their seat (default 90)
+ *   TRUST_PROXY=1  behind a reverse proxy: take players' addresses from X-Forwarded-For, so that
+ *                  tables are listed to others on the host's network
  */
 import { resolve } from 'node:path';
 import index from '../../client/index.html';
-import { FileStore } from './persist.ts';
+import { FileStore } from './files.ts';
 import { Lobby } from './rooms.ts';
 import { createServer, type WsData } from './server.ts';
 import type { Server } from 'bun';
@@ -73,6 +75,7 @@ const server = createServer({
   index,
   assetsDir: resolve(ROOT, 'assets'),
   production,
+  trustProxy: process.env.TRUST_PROXY === '1',
   development: !production && { hmr: true, console: true },
   log,
 });

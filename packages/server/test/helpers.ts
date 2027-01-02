@@ -1,6 +1,6 @@
-import { timeoutAction, type Scheduler } from '@mahjong/host';
-import { PROTOCOL_VERSION, type GameUpdate, type RoomInfo, type ServerMessage } from '@mahjong/protocol';
-import type { Client, Lobby } from '../src/rooms.ts';
+import { INSTANT_PACING, timeoutAction, type Scheduler } from '@mahjong/host';
+import { PROTOCOL_VERSION, UNTIMED, type GameUpdate, type RoomInfo, type ServerMessage } from '@mahjong/protocol';
+import { Lobby, type Client, type LobbyOptions } from '../src/rooms.ts';
 
 /** Deterministic virtual clock. */
 export class FakeClock implements Scheduler {
@@ -61,8 +61,10 @@ export class TestConn {
   constructor(
     readonly lobby: Lobby,
     readonly clock: FakeClock,
+    network?: string,
   ) {
     this.client = lobby.connect({
+      ...(network ? { network } : {}),
       send: (m) => this.msgs.push(JSON.parse(JSON.stringify(m)) as ServerMessage),
       close: (code, reason) => {
         if (this.closed) return;
@@ -132,4 +134,54 @@ export function play(clock: FakeClock, humans: TestConn[], done: () => boolean, 
     if (!acted && !clock.step()) break;
     if (++n > limit) throw new Error('play runaway');
   }
+}
+
+export const RIICHI_EAST = { variant: 'riichi', opts: { length: 'east' } };
+export const GRACE = 90_000;
+
+let lobbies: Lobby[] = [];
+export function disposeAll() {
+  for (const l of lobbies) l.dispose();
+  lobbies = [];
+}
+
+/** A lobby on a fake clock with instant bots, and a way to connect to it. */
+export function setup(opts: LobbyOptions = {}) {
+  const clock = new FakeClock();
+  const logs: string[] = [];
+  const lobby = new Lobby({
+    scheduler: clock,
+    pacing: INSTANT_PACING,
+    graceMs: GRACE,
+    emptyRoomMs: 5000,
+    // matches run at frozen fake time, so lift the message budget unless a test sets its own
+    rate: { perSecond: 1e9, burst: 1e9 },
+    seed: (() => {
+      let n = 0;
+      return () => `test-seed-${n++}`;
+    })(),
+    log: (m) => logs.push(m),
+    ...opts,
+  });
+  lobbies.push(lobby);
+  const conn = (name?: string, token?: string) => {
+    const c = new TestConn(lobby, clock);
+    if (name) c.hello(name, token);
+    return c;
+  };
+  return { clock, lobby, conn, logs };
+}
+
+/** Host + room with the given extra players seated (in seats 1..). */
+export function room(env: ReturnType<typeof setup>, others: string[] = [], timing = UNTIMED) {
+  const host = env.conn('Hostess');
+  host.send({ t: 'createRoom', config: RIICHI_EAST, timing });
+  const code = host.room!.code;
+  const players = others.map((name, i) => {
+    const p = env.conn(name);
+    p.send({ t: 'joinRoom', code });
+    p.send({ t: 'takeSeat', seat: i + 1 });
+    return p;
+  });
+  return { host, code, players };
 }

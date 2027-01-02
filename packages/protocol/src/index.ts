@@ -4,7 +4,7 @@
  */
 import { VARIANTS, type Action, type GameEvent, type PlayerView, type RulesetConfig, type Seat } from '@mahjong/engine';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export interface DeadlineInfo {
   /** Milliseconds of base time for this decision. */
@@ -37,6 +37,12 @@ export interface SeatInfo {
   avatar: string;
   /** Bot persona id, for bot seats. */
   persona?: string;
+  /** How hard this house player plays (a level id), for bot seats. */
+  level?: string;
+  /** The member sitting here, for human seats (see `kick`). */
+  member?: number;
+  /** Round trip to the table in ms, for human seats, once measured. */
+  rtt?: number;
   connected: boolean;
   ready: boolean;
   /** Is this seat the recipient? */
@@ -45,6 +51,8 @@ export interface SeatInfo {
 
 /** A room member who is not seated (watching). */
 export interface SpectatorInfo {
+  /** Names them in `kick`. */
+  member: number;
   name: string;
   avatar: string;
   connected: boolean;
@@ -60,12 +68,26 @@ export interface RoomInfo {
   seats: SeatInfo[];
   phase: 'lobby' | 'playing' | 'finished';
   timing: TimingConfig;
-  /** How hard the house plays (a level id; absent from older hosts). */
-  level?: string;
-  /** Unseated members (online server only). */
-  spectators?: SpectatorInfo[];
-  /** Is the recipient the host? (online server only; covers a spectating host) */
-  youAreHost?: boolean;
+  /** The level of house players who fill an open seat, or take over from someone who leaves. */
+  level: string;
+  /** People on the host's own network can find the table without its code. */
+  listed: boolean;
+  /** Unseated members. */
+  spectators: SpectatorInfo[];
+  /** Is the recipient the host? (covers a spectating host) */
+  youAreHost: boolean;
+}
+
+/** A table someone on your network has open. */
+export interface TableInfo {
+  code: string;
+  /** The host's name and portrait. */
+  host: string;
+  avatar: string;
+  variant: string;
+  seats: number;
+  open: number;
+  phase: RoomInfo['phase'];
 }
 
 export interface TimingConfig {
@@ -82,30 +104,49 @@ export interface TimingConfig {
 export const DEFAULT_TIMING: TimingConfig = { enabled: true, turn: 8, claim: 6, bank: 20 };
 export const UNTIMED: TimingConfig = { enabled: false, turn: 8, claim: 6, bank: 20 };
 
+// ───────────────────────────── quick phrases ─────────────────────────────
+
+/** Things to say with one tap. They travel as ids, so everyone reads them in their own language. */
+export const QUICK_PHRASES = ['hello', 'luck', 'nice', 'wow', 'close', 'thinking', 'back', 'again', 'thanks', 'bye'] as const;
+export type QuickPhrase = (typeof QUICK_PHRASES)[number];
+
 // ───────────────────────────── messages ─────────────────────────────
 
 export type ClientMessage =
   | { t: 'hello'; protocol: number; name: string; avatar: string; token?: string }
-  | { t: 'createRoom'; config: RulesetConfig; timing?: TimingConfig; level?: string }
-  | { t: 'joinRoom'; code: string }
+  | { t: 'createRoom'; config: RulesetConfig; timing?: TimingConfig; level?: string; listed?: boolean }
+  /** With `sit`, take the first open seat and be ready to play. */
+  | { t: 'joinRoom'; code: string; sit?: boolean }
   | { t: 'leaveRoom' }
   | { t: 'setConfig'; config: RulesetConfig; timing?: TimingConfig }
   | { t: 'setSeat'; seat: Seat; kind: 'bot' | 'open'; persona?: string }
-  | { t: 'setLevel'; level: string }
+  /** One house player's level, or without a seat everyone's (and that of open seats). */
+  | { t: 'setLevel'; level: string; seat?: Seat }
+  | { t: 'setListed'; listed: boolean }
+  /** An open seat; while a match runs, the seat of a house player. */
   | { t: 'takeSeat'; seat: Seat }
+  /** Give up your seat and watch. */
+  | { t: 'stand' }
+  | { t: 'kick'; member: number }
   | { t: 'ready'; ready: boolean }
   | { t: 'start' }
   | { t: 'action'; decisionId: string; action: Action }
   | { t: 'resync' }
   | { t: 'chat'; text: string }
-  | { t: 'ping'; at: number };
+  | { t: 'quick'; phrase: QuickPhrase }
+  /** Tables open on your network. */
+  | { t: 'browse' }
+  /** `rtt` is the round trip you last measured. */
+  | { t: 'ping'; at: number; rtt?: number };
 
 export type ServerMessage =
   | { t: 'welcome'; protocol: number; token: string; name: string; serverTime: number }
   | { t: 'error'; code: string; message: string }
   | { t: 'room'; room: RoomInfo | null }
   | { t: 'game'; update: GameUpdate }
-  | { t: 'chat'; from: string; seat: Seat | null; text: string; at: number }
+  /** A line of chat. With `phrase`, show that in the reader's language instead of `text`. */
+  | { t: 'chat'; from: string; seat: Seat | null; text: string; phrase?: QuickPhrase; at: number; you?: boolean }
+  | { t: 'tables'; tables: TableInfo[] }
   | { t: 'pong'; at: number; serverTime: number };
 
 /**
@@ -119,6 +160,7 @@ export type ServerMessage =
  * - server_full: room / connection / session cap reached
  * - room_not_found, room_full, not_in_room, not_host, not_seated, seat_taken, not_ready, bad_phase
  * - bad_config (unknown variant), bad_persona, bad_level
+ * - removed: the host took you off the table. room_closed: the host ended the table for everyone
  * - rejected: the match refused an `action` (message holds the reason, e.g. "stale decision")
  * - internal: unexpected server error (logged); the request had no effect or a partial one
  */
@@ -143,6 +185,8 @@ export type ErrorCode =
   | 'bad_config'
   | 'bad_persona'
   | 'bad_level'
+  | 'removed'
+  | 'room_closed'
   | 'rejected'
   | 'internal';
 
@@ -151,6 +195,7 @@ export type ErrorCode =
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isInt = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
 const isStr = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max;
+const isFlag = (x: unknown): x is boolean | undefined => x === undefined || typeof x === 'boolean';
 const isTile = (x: unknown): x is number => isInt(x, 0, 151);
 
 export function validConfig(x: unknown): x is RulesetConfig {
@@ -168,7 +213,7 @@ export function validAction(x: unknown): x is Action {
   if (!isObj(x) || typeof x['type'] !== 'string') return false;
   switch (x['type']) {
     case 'discard':
-      return isTile(x['tile']) && [x['riichi'], x['reveal']].every((flag) => flag === undefined || typeof flag === 'boolean');
+      return isTile(x['tile']) && isFlag(x['riichi']) && isFlag(x['reveal']);
     case 'kita':
     case 'kakan':
       return isTile(x['tile']);
@@ -217,17 +262,23 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         ? (m as ClientMessage)
         : null;
     case 'createRoom':
-      return validConfig(m['config']) && (m['level'] === undefined || isStr(m['level'], 16)) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
+      return validConfig(m['config']) && (m['level'] === undefined || isStr(m['level'], 16)) && isFlag(m['listed']) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
     case 'setConfig':
       return validConfig(m['config']) && (m['timing'] === undefined || validTiming(m['timing'])) ? (m as ClientMessage) : null;
     case 'joinRoom':
-      return isStr(m['code'], 12) ? (m as ClientMessage) : null;
+      return isStr(m['code'], 12) && isFlag(m['sit']) ? (m as ClientMessage) : null;
     case 'setSeat':
       return isInt(m['seat'], 0, 3) && (m['kind'] === 'bot' || m['kind'] === 'open') && (m['persona'] === undefined || isStr(m['persona'], 32))
         ? (m as ClientMessage)
         : null;
     case 'setLevel':
-      return isStr(m['level'], 16) ? (m as ClientMessage) : null;
+      return isStr(m['level'], 16) && (m['seat'] === undefined || isInt(m['seat'], 0, 3)) ? (m as ClientMessage) : null;
+    case 'setListed':
+      return typeof m['listed'] === 'boolean' ? (m as ClientMessage) : null;
+    case 'kick':
+      return isInt(m['member'], 1, 2 ** 31) ? (m as ClientMessage) : null;
+    case 'quick':
+      return QUICK_PHRASES.some((p) => p === m['phrase']) ? (m as ClientMessage) : null;
     case 'takeSeat':
       return isInt(m['seat'], 0, 3) ? (m as ClientMessage) : null;
     case 'ready':
@@ -237,14 +288,21 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'chat':
       return isStr(m['text'], 280) && (m['text'] as string).trim().length > 0 ? (m as ClientMessage) : null;
     case 'ping':
-      return typeof m['at'] === 'number' ? (m as ClientMessage) : null;
+      return typeof m['at'] === 'number' && (m['rtt'] === undefined || isInt(m['rtt'], 0, 60_000)) ? (m as ClientMessage) : null;
     case 'leaveRoom':
+    case 'stand':
+    case 'browse':
     case 'start':
     case 'resync':
       return m as ClientMessage;
     default:
       return null;
   }
+}
+
+/** How a round trip (ms) feels at the table. */
+export function linkQuality(rtt: number | undefined): 'good' | 'fair' | 'slow' | null {
+  return rtt === undefined ? null : rtt < 150 ? 'good' : rtt < 400 ? 'fair' : 'slow';
 }
 
 /** Sanitise a display name. */

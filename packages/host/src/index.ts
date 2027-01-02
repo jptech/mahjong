@@ -87,6 +87,11 @@ export interface HostOptions {
   onChange?: (host: MatchHost) => void;
   onGameOver?: (host: MatchHost) => void;
   log?: (msg: string) => void;
+  /**
+   * Extra time (ms) a seat's answer may take to arrive, on top of what its clock shows: the trip
+   * there and back. Nobody far from the table loses thinking time to the distance.
+   */
+  lag?: (seat: Seat) => number;
   /** Passed to Game.create (e.g. prepared walls for lessons). */
   create?: CreateOptions;
   /**
@@ -120,6 +125,8 @@ interface Pending {
   timer: unknown;
   startedAt: number;
   base: number;
+  /** Allowance for the connection, not counted as thinking time. */
+  lag: number;
 }
 
 const DEFAULT_PERSONA = 'owl';
@@ -237,7 +244,7 @@ export class MatchHost {
     if (!id || id !== decisionId) return { ok: false, error: 'stale decision' };
     const p = this.pending.get(id);
     if (p) {
-      const used = this.sched.now() - p.startedAt;
+      const used = this.sched.now() - p.startedAt - p.lag;
       const over = Math.max(0, used - p.base);
       this.seats[seat]!.bank = Math.max(0, this.seats[seat]!.bank - over);
     }
@@ -334,17 +341,18 @@ export class MatchHost {
       if (s.setup.kind === 'bot' || !s.connected) {
         const delay = s.setup.kind === 'bot' ? this.botDelay(d.options) : this.pacing.autoplay;
         const timer = this.sched.setTimeout(() => this.autoAct(id, d.seat, s.setup.kind === 'bot' ? 'bot' : 'autoplay'), delay);
-        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now, base: delay });
+        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now, base: delay, lag: 0 });
       } else if (this.opts.timing.enabled) {
         const base = this.baseTime(d.options);
         const bank = d.options.kind === 'turn' || d.options.kind === 'claim' ? s.bank : 0;
+        const lag = Math.max(0, this.opts.lag?.(d.seat) ?? 0);
         const timer = this.sched.setTimeout(() => {
           if (d.options.kind === 'turn' || d.options.kind === 'claim') s.bank = 0;
           this.autoAct(id, d.seat, 'timeout');
-        }, base + bank);
-        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now, base });
+        }, base + bank + lag);
+        this.pending.set(id, { id, seat: d.seat, timer, startedAt: now, base, lag });
       } else {
-        this.pending.set(id, { id, seat: d.seat, timer: null, startedAt: now, base: Infinity });
+        this.pending.set(id, { id, seat: d.seat, timer: null, startedAt: now, base: Infinity, lag: 0 });
       }
     }
   }

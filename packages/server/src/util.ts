@@ -29,7 +29,9 @@ export class TokenBucket {
 /** Room-code alphabet: uppercase, without look-alikes (no I, L, O, 0, 1). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 5;
-const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+/** Tables in a browser are found by their code alone, so it is longer and harder to guess. */
+export const TABLE_CODE_LENGTH = 6;
+const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH},${TABLE_CODE_LENGTH}}$`);
 
 /** Uniformly random code (rejection sampling avoids modulo bias). */
 export function randomCode(len = CODE_LENGTH): string {
@@ -91,6 +93,21 @@ export function sanitizeConfig(config: RulesetConfig): RulesetConfig | null {
     if (ok && v !== undefined) opts[def.key] = v;
   }
   return { variant: variant.id, opts };
+}
+
+/**
+ * People behind one router share an address, so a table can be shown to those around it. Private
+ * addresses are one network: the server is then on it. IPv6 gives a home a /64.
+ */
+export function networkOf(address: string): string {
+  const a = address.replace(/^::ffff:/i, '').toLowerCase();
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|^(::1$|f[cd]|fe[89ab])/.test(a)) return 'local';
+  if (!a.includes(':')) return a;
+  const [head = '', tail] = a.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const full = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
 }
 
 export function isPersona(id: string): boolean {

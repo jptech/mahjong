@@ -1,15 +1,14 @@
 /**
- * Persistence of running matches so a server restart does not lose games. Each running room is
- * one JSON file (`<dir>/<CODE>.json`) holding the MatchHost's deterministic replay record plus the
- * seat → session-token mapping, so returning clients can resume with their token.
+ * What is kept of a room so that a restart does not lose it: the MatchHost's deterministic replay
+ * record, or the table as it is laid between matches, plus the seat → session-token mapping, so
+ * returning clients resume with their token. Browser-safe: a table hosted in a browser keeps the
+ * same record in its storage. The server writes it to disk (files.ts).
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { seatCount } from '@mahjong/engine';
-import type { Level } from '@mahjong/ai';
+import { seatCount, type RulesetConfig } from '@mahjong/engine';
+import { isLevel, type Level } from '@mahjong/ai';
 import type { SavedMatch } from '@mahjong/host';
-import { validConfig } from '@mahjong/protocol';
-import { isValidCode } from './util.ts';
+import { validConfig, validTiming, type TimingConfig } from '@mahjong/protocol';
+import { isPersona, isValidCode } from './util.ts';
 
 export interface PersistedMember {
   token: string;
@@ -17,14 +16,24 @@ export interface PersistedMember {
   avatar: string;
 }
 
+/** The table between matches. */
+export interface PersistedTable {
+  config: RulesetConfig;
+  timing: TimingConfig;
+  seats: ({ kind: 'human' } | { kind: 'open' } | { kind: 'bot'; persona: string; level: Level })[];
+}
+
 export interface PersistedRoom {
   version: 1;
   code: string;
   savedAt: number;
-  match: SavedMatch;
+  /** The running match, or null between matches (then there is a `table`). */
+  match: SavedMatch | null;
+  table?: PersistedTable;
   /** How hard the house plays (absent from files written before there were levels). */
   level?: Level;
-  /** Per seat: the human session occupying it, or null for bots. */
+  listed?: boolean;
+  /** Per seat: the human session occupying it, or null for bots and open seats. */
   humans: (PersistedMember | null)[];
   spectators: PersistedMember[];
   hostToken: string | null;
@@ -50,79 +59,42 @@ export class MemoryStore implements MatchStore {
   }
 }
 
-/** One JSON file per running match; writes are atomic (temp file + rename). */
-export class FileStore implements MatchStore {
-  constructor(
-    readonly dir: string,
-    private readonly log: (msg: string) => void = () => {},
-  ) {
-    mkdirSync(dir, { recursive: true });
-  }
-
-  private file(code: string): string {
-    if (!isValidCode(code)) throw new Error(`invalid room code ${JSON.stringify(code)}`);
-    return join(this.dir, `${code}.json`);
-  }
-
-  save(room: PersistedRoom): void {
-    const path = this.file(room.code);
-    const tmp = `${path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(room));
-    renameSync(tmp, path);
-  }
-
-  remove(code: string): void {
-    rmSync(this.file(code), { force: true });
-  }
-
-  loadAll(): PersistedRoom[] {
-    const out: PersistedRoom[] = [];
-    let names: string[];
-    try {
-      names = readdirSync(this.dir);
-    } catch {
-      return out;
-    }
-    for (const name of names) {
-      if (!name.endsWith('.json')) continue;
-      const path = join(this.dir, name);
-      try {
-        const data = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-        if (isPersistedRoom(data) && `${data.code}.json` === name) out.push(data);
-        else this.log(`ignoring malformed match file ${name}`);
-      } catch (e) {
-        this.log(`could not read match file ${name}: ${(e as Error).message}`);
-      }
-    }
-    return out;
-  }
-}
-
 function isMember(x: unknown): x is PersistedMember {
   if (typeof x !== 'object' || x === null) return false;
   const m = x as Record<string, unknown>;
   return typeof m['token'] === 'string' && typeof m['name'] === 'string' && typeof m['avatar'] === 'string';
 }
 
+function isTable(x: unknown): x is PersistedTable {
+  if (typeof x !== 'object' || x === null) return false;
+  const t = x as Record<string, unknown>;
+  return (
+    validConfig(t['config']) &&
+    validTiming(t['timing']) &&
+    Array.isArray(t['seats']) &&
+    t['seats'].length === seatCount(t['config']) &&
+    (t['seats'] as Record<string, unknown>[]).every((s) => s?.['kind'] === 'human' || s?.['kind'] === 'open' || (s?.['kind'] === 'bot' && typeof s['persona'] === 'string' && isPersona(s['persona']) && isLevel(s['level'])))
+  );
+}
+
+function isMatch(x: unknown): x is SavedMatch {
+  if (typeof x !== 'object' || x === null) return false;
+  const m = x as Record<string, unknown>;
+  return m['version'] === 1 && validConfig(m['config']) && Array.isArray(m['seats']) && m['seats'].length === seatCount(m['config']) && Array.isArray(m['log']) && typeof m['seed'] === 'string';
+}
+
 /** Structural check of a persisted room (the replay itself is validated by the engine). */
 export function isPersistedRoom(x: unknown): x is PersistedRoom {
   if (typeof x !== 'object' || x === null) return false;
   const r = x as Record<string, unknown>;
-  const match = r['match'] as Record<string, unknown> | null;
+  const laid = isMatch(r['match']) ? r['match'] : r['match'] === null && isTable(r['table']) ? r['table'] : null;
   return (
+    laid !== null &&
     r['version'] === 1 &&
     typeof r['code'] === 'string' &&
     isValidCode(r['code']) &&
-    typeof match === 'object' &&
-    match !== null &&
-    match['version'] === 1 &&
-    validConfig(match['config']) &&
-    Array.isArray(match['seats']) &&
-    match['seats'].length === seatCount(match['config']) &&
-    Array.isArray(match['log']) &&
-    typeof match['seed'] === 'string' &&
     Array.isArray(r['humans']) &&
-    r['humans'].length === match['seats'].length &&
+    r['humans'].length === laid.seats.length &&
     r['humans'].every((h) => h === null || isMember(h)) &&
     Array.isArray(r['spectators']) &&
     r['spectators'].every(isMember) &&

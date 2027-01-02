@@ -9,7 +9,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HTMLBundle, Server } from 'bun';
 import type { Client, Lobby } from './rooms.ts';
-import { errText } from './util.ts';
+import { errText, networkOf } from './util.ts';
 
 export interface ServerOptions {
   lobby: Lobby;
@@ -24,6 +24,8 @@ export interface ServerOptions {
   development?: false | { hmr: boolean; console: boolean };
   /** Largest accepted WebSocket frame, bytes. */
   maxPayload?: number;
+  /** Behind a reverse proxy that sets X-Forwarded-For: believe the address it adds. */
+  trustProxy?: boolean;
   /** Seconds without traffic before a socket is dropped (Bun pings before then). */
   idleTimeout?: number;
   log?: (msg: string) => void;
@@ -31,6 +33,17 @@ export interface ServerOptions {
 
 export interface WsData {
   client: Client | null;
+  network?: string;
+}
+
+/**
+ * The network a request comes from. Behind a proxy everyone has the proxy's address, so unless the
+ * proxy is trusted nobody is taken for a neighbour.
+ */
+export function requestNetwork(address: string | undefined, forwarded: string | null, trustProxy: boolean): string | undefined {
+  if (forwarded === null) return address ? networkOf(address) : undefined;
+  const last = forwarded.split(',').at(-1)?.trim();
+  return trustProxy && last ? networkOf(last) : undefined;
 }
 
 export function createServer(o: ServerOptions): Server<WsData> {
@@ -53,7 +66,8 @@ export function createServer(o: ServerOptions): Server<WsData> {
       '/assets/*': (req: Request) => (assetsDir ? serveAsset(req, assetsDir, production) : notFound()),
       '/ws': (req, server) => {
         if (!lobby.canAccept) return new Response('server full', { status: 503, headers: { 'Retry-After': '30' } });
-        if (server.upgrade(req, { data: { client: null } })) return;
+        const network = requestNetwork(server.requestIP(req)?.address, req.headers.get('x-forwarded-for') ?? req.headers.get('forwarded'), o.trustProxy ?? false);
+        if (server.upgrade(req, { data: { client: null, ...(network ? { network } : {}) } })) return;
         return new Response('expected a WebSocket upgrade', { status: 426 });
       },
     },
@@ -77,6 +91,7 @@ export function createServer(o: ServerOptions): Server<WsData> {
               ws.send(JSON.stringify(msg));
             },
             close: (code, reason) => ws.close(code, reason),
+            ...(ws.data.network ? { network: ws.data.network } : {}),
           });
         } catch (e) {
           log(`ws open error: ${errText(e)}`);

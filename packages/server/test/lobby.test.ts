@@ -1,57 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { INSTANT_PACING } from '@mahjong/host';
+import type { INSTANT_PACING } from '@mahjong/host';
 import { DEFAULT_TIMING, UNTIMED } from '@mahjong/protocol';
-import { CODE_ALPHABET, Lobby, MemoryStore, sanitizeConfig, type LobbyOptions } from '../src/index.ts';
-import { FakeClock, play, TestConn } from './helpers.ts';
+import { CODE_ALPHABET, MemoryStore, sanitizeConfig } from '../src/index.ts';
+import { disposeAll, GRACE, play, RIICHI_EAST, room, setup, type TestConn } from './helpers.ts';
 
-const RIICHI_EAST = { variant: 'riichi', opts: { length: 'east' } };
-const GRACE = 90_000;
 
-let lobbies: Lobby[] = [];
-afterEach(() => {
-  for (const l of lobbies) l.dispose();
-  lobbies = [];
-});
-
-function setup(opts: LobbyOptions = {}) {
-  const clock = new FakeClock();
-  const logs: string[] = [];
-  const lobby = new Lobby({
-    scheduler: clock,
-    pacing: INSTANT_PACING,
-    graceMs: GRACE,
-    emptyRoomMs: 5000,
-    // matches run at frozen fake time, so lift the message budget unless a test sets its own
-    rate: { perSecond: 1e9, burst: 1e9 },
-    seed: (() => {
-      let n = 0;
-      return () => `test-seed-${n++}`;
-    })(),
-    log: (m) => logs.push(m),
-    ...opts,
-  });
-  lobbies.push(lobby);
-  const conn = (name?: string, token?: string) => {
-    const c = new TestConn(lobby, clock);
-    if (name) c.hello(name, token);
-    return c;
-  };
-  return { clock, lobby, conn, logs };
-}
-
-/** Host + room with the given extra players seated (in seats 1..). */
-function room(env: ReturnType<typeof setup>, others: string[] = [], timing = UNTIMED) {
-  const host = env.conn('Hostess');
-  host.send({ t: 'createRoom', config: RIICHI_EAST, timing });
-  const code = host.room!.code;
-  const players = others.map((name, i) => {
-    const p = env.conn(name);
-    p.send({ t: 'joinRoom', code });
-    p.send({ t: 'takeSeat', seat: i + 1 });
-    return p;
-  });
-  return { host, code, players };
-}
+afterEach(disposeAll);
 
 describe('connection & hello', () => {
   test('hello issues a token and an empty room; ping works before hello', () => {
@@ -150,7 +104,7 @@ describe('lobby', () => {
     guest.send({ t: 'joinRoom', code: ` ${r.code.toLowerCase()} ` });
     expect(guest.room!.code).toBe(r.code);
     expect(guest.room!.seats.some((s) => s.you)).toBe(false);
-    expect(guest.room!.spectators).toEqual([{ name: 'Guest', avatar: 'cat', connected: true, you: true }]);
+    expect(guest.room!.spectators).toEqual([{ member: 2, name: 'Guest', avatar: 'cat', connected: true, you: true }]);
     expect(host.room!.spectators![0]!.you).toBe(false);
 
     guest.send({ t: 'ready', ready: true });
@@ -233,7 +187,7 @@ describe('lobby', () => {
     env.clock.advance(1000);
     const saved = store.loadAll().find((r) => r.code === code)!;
     expect(saved.level).toBe('easy');
-    expect(saved.match.seats.map((s) => s.level)).toEqual([undefined, 'easy', 'easy', 'easy']);
+    expect(saved.match!.seats.map((s) => s.level)).toEqual([undefined, 'easy', 'easy', 'easy']);
   });
 
   test('host can unseat a player (to spectators) and give up their own seat', () => {
@@ -487,7 +441,7 @@ describe('persistence', () => {
     env.clock.advance(1000); // debounce fires
     expect(store.rooms.has(code)).toBe(true);
     env.lobby.flushAll(true);
-    const savedLog = store.loadAll()[0]!.match.log.length;
+    const savedLog = store.loadAll()[0]!.match!.log.length;
     expect(savedLog).toBeGreaterThan(0);
     const token = host.token;
     const lastSeq = host.updates.at(-1)!.seq;
@@ -508,7 +462,9 @@ describe('persistence', () => {
     expect(lastSeq).toBeGreaterThan(0);
     play(env2.clock, [back], () => back.room?.phase === 'finished');
     expect(back.room!.phase).toBe('finished');
-    expect(store.rooms.has(code)).toBe(false); // finished matches are not kept
+    // the finished match is not kept, the table is
+    env2.lobby.flushAll(true);
+    expect(store.loadAll()[0]).toMatchObject({ code, match: null, table: { config: RIICHI_EAST } });
   });
 
   test('a marathon at high stakes survives a restart late in the match and plays to its end', () => {
@@ -541,7 +497,8 @@ describe('persistence', () => {
     expect(view(back).over).toBe(true);
     expect(view(back).handsPlayed).toBeGreaterThanOrEqual(32);
     expect(view(back).players.reduce((sum, p) => sum + p.points, 0)).toBe(200000);
-    expect(store.rooms.has(code)).toBe(false);
+    env2.lobby.flushAll(true);
+    expect(store.loadAll()[0]).toMatchObject({ code, match: null });
   }, 20000);
 
   test('restored seats whose players never return go to bots; the empty room is deleted', () => {

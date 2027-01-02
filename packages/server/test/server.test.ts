@@ -205,8 +205,8 @@ describe('FileStore', () => {
       expect(after.view.drawn).not.toBeNull();
       app.lobby.flushAll(true);
       const saved = app.store.loadAll()[0]!;
-      expect(saved.match.seats).toHaveLength(3);
-      expect(saved.match.log).toEqual([{ seat: 0, action: { type: 'kita', tile } }]);
+      expect(saved.match!.seats).toHaveLength(3);
+      expect(saved.match!.log).toEqual([{ seat: 0, action: { type: 'kita', tile } }]);
       expect(isPersistedRoom({ ...saved, humans: [...saved.humans, null] })).toBe(false);
       expect(isPersistedRoom({ ...saved, match: { ...saved.match, config: { variant: 'riichi', opts: {} } } })).toBe(false);
       expect(isPersistedRoom({ ...saved, match: { ...saved.match, config: null } })).toBe(false);
@@ -226,7 +226,7 @@ describe('FileStore', () => {
       const next = (await spectator.client.next('game', (m) => m.update.events.some((e) => e.type === 'discard'))).update;
       expect(next.view.players[0]!.discards[0]?.tile).toBe(state.view.drawn!);
       app.lobby.flushAll(true);
-      expect(app.store.loadAll()[0]!.match.log).toHaveLength(2);
+      expect(app.store.loadAll()[0]!.match!.log).toHaveLength(2);
     } finally {
       await stop();
       rmSync(dir, { recursive: true, force: true });
