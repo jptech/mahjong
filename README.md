@@ -2,6 +2,8 @@
 
 [Play Mahjong](https://jptech.github.io/mahjong/) in the browser at a 3D table. Play with nearby friends, challenge the house, or learn from scratch with guided lessons. Fourteen rulesets share one engine, and every one comes in matches from a single round to a marathon.
 
+Play in **English** or **简体中文**. The game starts in your browser's language, and the switch is at the top of the title screen.
+
 | Ruleset | What makes it different |
 | --- | --- |
 | **Riichi** 立直麻雀 | The Japanese game with yaku, riichi, dora and ura dora, furiten, han and fu, uma and oka. Choose Standard, Classic or Tournament rules. |
@@ -53,6 +55,7 @@ Setup asks two things apart: which rules to play, and how long and for how much.
 - **Automatic play**. Switches beside your hand play the routine moves: *Auto-win* (A) takes any win the moment it is offered, *No calls* (N) passes on every pung, chow and kong, and *Auto-discard* (D) throws back each tile you draw until the hand ends, pausing for a joker exchange or North extraction. None of them ever passes up a win. After riichi, a discard you have no choice about is made for you.
 - **Winning**. The winning tile goes down, the hand turns over in the sets it was scored as, and the points count across. The bigger the hand, the bigger the moment. Click, or press Enter or Space, to go straight to the score.
 - **Reading the discards**. A shaded discard was drawn and thrown straight back; an unshaded one came out of the hand. Turn the shading off with *Shade drawn discards* in Settings.
+- **Two languages**. Everything is in English and Simplified Chinese: menus, table talk, the rule book, lessons, the coach and the result sheets, in the terms players of each ruleset use. Switch on the title screen or in Settings, even in the middle of a hand. Players at one online table can each use their own.
 - **Four rooms**. Play in a rainy teahouse, a garden in the morning, on a rooftop at night or beside a winter fire. Each has its own light, table wood and quiet sound. Choose one in Settings, where you can also turn the sounds off.
 
 ## Running it
@@ -74,7 +77,7 @@ Server environment variables: `PORT` (default 3000), `HOST`, `DATA_DIR` (default
 
 URL flags for development: `?autoplay` lets the house play your seat, `?autoplay=hold` also stops at each hand result, and `?debug` exposes the app state as `globalThis.__mj`.
 
-Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson headlessly and prints its log. `bun packages/client/test/advice-sample.ts [games]` prints one example of each kind of coach advice from bot games, for reading the wording in bulk.
+Lesson tools: `bun packages/client/test/drive.ts [lesson-id]` plays a lesson headlessly and prints its log. `bun packages/client/test/advice-sample.ts [games]` prints one example of each kind of coach advice from bot games, for reading the wording in bulk (`--zh` for the Chinese).
 
 ## Play nearby on GitHub Pages
 
@@ -92,7 +95,7 @@ Sanma and Kawuxing rooms have three seats. Switch back to another style to reope
 
 ## Architecture
 
-Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md) and [lessons](docs/lessons.md).
+Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md), [lessons](docs/lessons.md) and [languages](docs/localization.md).
 
 ```
 packages/
@@ -101,7 +104,7 @@ packages/
   protocol/  wire messages and validators shared by client and server
   host/      MatchHost: engine + bots + timers + autoplay; transport-agnostic, runs in browser and server
   server/    Bun.serve WebSocket lobby: rooms, seats, reconnect tokens, persistence, rate limits
-  client/    Preact UI + three.js table; lessons and coach in client/src/tutorial
+  client/    Preact UI + three.js table; lessons and coach in client/src/tutorial, languages in client/src/i18n
 scripts/     simulation, static build, asset pipelines (fonts, glyphs, images, Codex art prompts)
 ```
 
@@ -146,11 +149,11 @@ Rules were checked against these references. Where traditions disagree, the rule
 ## Assets
 
 - **Artwork** (title key art, backdrop, the four rooms, the eight player portraits, flowers, seasons, and the 1-bamboo bird) was generated for this project with Codex image generation. The prompts are in `scripts/art/*.txt`, and `scripts/art/run.sh` regenerates them. `scripts/assets/process-images.py` (`uv run --with pillow`) trims and encodes them to `assets/img/*.webp`.
-- **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
+- **Fonts**: [Kaisei Decol](https://fonts.google.com/specimen/Kaisei+Decol) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), with [Noto Serif SC](https://fonts.google.com/specimen/Noto+Serif+SC) for Chinese headings, all SIL Open Font License, self-hosted under `assets/fonts` (`bun scripts/assets/fetch-fonts.ts`). Tile glyph outlines are extracted from Kaisei Decol by `scripts/assets/glyphs.py`.
 - **Sound**, the rooms' own sounds included, is synthesized at runtime with WebAudio. There are no audio files.
 
 ## Deployment and license
 
 The [Pages workflow](.github/workflows/pages.yml) builds the static client on pushes to `main`. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys.
 
-Mahjong is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The fonts and derived glyphs use the SIL Open Font License ([Kaisei Decol](assets/fonts/KaiseiDecol-OFL.txt), [Alegreya Sans](assets/fonts/AlegreyaSans-OFL.txt)). The static build includes these notices in `licenses.txt`.
+Mahjong is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The fonts and derived glyphs use the SIL Open Font License ([Kaisei Decol](assets/fonts/KaiseiDecol-OFL.txt), [Alegreya Sans](assets/fonts/AlegreyaSans-OFL.txt), [Noto Serif SC](assets/fonts/NotoSerifSC-OFL.txt)). The static build includes these notices in `licenses.txt`.

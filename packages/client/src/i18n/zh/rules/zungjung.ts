@@ -2,7 +2,7 @@
 import type { GuideText } from '../../types.ts';
 
 export const zungjung: GuideText = {
-  summary: '关兆豪设计的中庸麻将，鼓励在一手牌里组合多个番种。最先打出那张胡牌的人可能要负责付分，哪怕后来点炮的是别人。',
+  summary: 'Alan Kwan 设计的中庸麻将，鼓励在一手牌里组合多个番种。最先打出那张胡牌的人可能要负责付分，哪怕后来点炮的是别人。',
   facts: [
     '136 张牌，没有花牌。末尾留 14 张不摸。',
     '四组牌加一对将、七对子或十三幺九都可以胡。',

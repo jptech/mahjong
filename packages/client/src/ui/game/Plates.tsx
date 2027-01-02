@@ -1,4 +1,4 @@
-import { t, tr } from '../../i18n/index.ts';
+import { pack, t, tr } from '../../i18n/index.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
 import type { DeadlineInfo } from '@mahjong/protocol';
@@ -96,7 +96,7 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
               {p.won ? <span class="chip won">{t('Won')}</span> : null}
               {p.missingSuit !== null ? (
                 <span class="chip que" title={t('Missing suit: {suit}', { suit: suitName(p.missingSuit).toLowerCase() })}>
-                  缺 {SUIT_NAMES[p.missingSuit]!.glyph}
+                  {pack() ? t('Missing suit: {suit}', { suit: suitName(p.missingSuit) }) : `缺 ${SUIT_NAMES[p.missingSuit]!.glyph}`}
                 </span>
               ) : null}
               {d && d.kind === 'human' && !d.connected ? <span class="chip away">{t('Reconnecting')}</span> : null}

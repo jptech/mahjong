@@ -23,6 +23,21 @@ export function explainDraw(transfers: Transfer[]): string[] {
   return [...notes].flatMap((note) => (note ? label(note) : []));
 }
 
+/** What a payment was for, by the engine's reason for it. */
+const reasons: Record<string, MessageKey> = {
+  tsumo: 'Self-draw', ron: 'Discard', 'self-drawn': 'Self-draw', discard: 'Discard', share: 'Shared payment',
+  base: 'Base payment', pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
+  'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
+  'not ready': 'Not ready', 'kong refund': 'Kong refund', kong: 'Kong', 'robbed kong': 'Robbed kong',
+  'everyone pays': 'Everyone pays', 'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
+  'revealed liability': 'For the other opponent', 'first reveal': 'Revealed first',
+};
+
+export function paymentReason(reason: string): string {
+  const known = reasons[reason];
+  return known ? label(known) : tr(reason.charAt(0).toUpperCase() + reason.slice(1));
+}
+
 /** What the rule book says about a pattern the engine scored. */
 export function patternDescription(variant: VariantId, item: { name: string; native?: string }): string | undefined {
   // Some names include the number of matching tiles. Prefer the name where

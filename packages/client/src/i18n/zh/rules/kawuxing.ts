@@ -75,7 +75,7 @@ export const kawuxing: GuideText = {
       items: {
         'Seven Pairs': '七个对子，没有碰杠。',
         'Luxury Seven Pairs': '七对，其中两对是四张相同的牌。',
-        'Double Luxury Seven Pairs': '七对，其中有两组四张相同的牌。即使是 8 分封顶，也要付 16 分。',
+        'Double Luxury Seven Pairs': '七对，其中有两组四张相同的牌。即使是 8 分封顶，也至少付 16 分。',
       },
     },
     {

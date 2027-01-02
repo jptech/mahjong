@@ -54,7 +54,7 @@ export const KAWUXING: VariantGuide = {
     { title: 'Seven Pairs', intro: 'Only one of these counts, and All One Suit adds nothing to it.', items: [
       { name: 'Seven Pairs', native: '七对', value: '×4', description: 'Seven pairs, without any calls.', example: '1122p3344s556677z' },
       { name: 'Luxury Seven Pairs', native: '龙七对', value: '×8', description: 'Seven Pairs in which two of the pairs are the same tile.', example: '1111p3344s556677z' },
-      { name: 'Double Luxury Seven Pairs', native: '双龙七对', value: '×16', description: 'Seven Pairs with two fours of a kind. It always pays 16, even where the limit is 8.', example: '1111p3333s556677z' },
+      { name: 'Double Luxury Seven Pairs', native: '双龙七对', value: '×16', description: 'Seven Pairs with two fours of a kind. It pays at least 16, even where the limit is 8.', example: '1111p3333s556677z' },
     ] },
     { title: 'How you won', items: [
       { name: 'Revealed Hand', native: '亮倒', value: '×2', description: 'Win with your hand laid open.' },

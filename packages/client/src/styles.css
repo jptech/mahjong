@@ -403,6 +403,9 @@ button {
   align-items: flex-end;
   gap: 2px;
 }
+.keep {
+  white-space: nowrap;
+}
 .tiles .gap {
   width: 10px;
 }
@@ -3770,6 +3773,7 @@ body[data-still] *::after {
   .coach-verdict { padding: 0.3rem 0.6rem 0.35rem; font-size: var(--t-sm); line-height: 1.4; }
   .coach-verdict > b, .coach-verdict p { display: inline; }
   .coach-verdict > b::after { content: '. '; }
+  html[lang='zh-Hans'] .coach-verdict > b::after { content: '。'; }
   .coach-verdict { display: block; }
   .coach-verdict .tile { --w: 18px !important; }
   .coach-answers button { min-height: 38px; padding-block: 0.1rem; }

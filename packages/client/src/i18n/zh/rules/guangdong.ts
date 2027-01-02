@@ -34,7 +34,7 @@ export const guangdong: GuideText = {
         'Mixed Outside': '至少有一组牌带 1 或 9。只有将是幺九牌不算。',
         'All Pungs': '四组牌全是刻子或杠。',
         'Seven Pairs': '七个不同的对子，没有碰过、杠过。',
-        'Luxury Seven Pairs': '七个对子，其中至少有四张相同的牌没有开杠。取代七对。',
+        'Luxury Seven Pairs': '七个对子，其中至少有一组四张相同、没有开杠的牌。取代七对。',
         'All One Suit': '全是万子、全是筒子，或者全是条子。',
       },
     },

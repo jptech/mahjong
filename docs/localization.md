@@ -18,8 +18,11 @@ Rules to keep:
 
 - **Write whole sentences.** Never build one from pieces, and never join an English fragment to a translated one. Two cases that read differently are two messages.
 - **Use `|` for singular and plural**, chosen by the parameter `n`: `t('{n} tile|{n} tiles', { n })`. Chinese needs one form.
+- **Join lists with `listed`, `both` and `clauses`**, which use each language's own marks.
+- **The same English can need two translations.** Give one a hidden suffix: `t('Next hand##drill')` shows "Next hand" and translates to 下一题, the plain one to 下一局.
 - **Compare ids, never words.** Code that tests `name === 'You'` or an engine reason must test it before it is translated.
-- **A new English string needs its Chinese in the same change.** A missing message does not compile. `bun test packages/client/test/localization.test.ts` finds missing data strings, rule book and lesson parts that do not match the English, lost tiles or numbers, traditional characters, and English left in Chinese sentences.
+- **A new English string needs its Chinese in the same change.** A missing message does not compile. `bun test packages/client/test/localization.test.ts` finds missing data strings, rule book and lesson parts that do not match the English, lost tiles or numbers, traditional characters, and English left in Chinese sentences. `rulebook-zh.test.ts` does the same for the rule book line by line. Read the coach in bulk with `bun packages/client/test/advice-sample.ts 3 --zh`.
+- **New characters in headings or buttons** may be missing from the font. The test names them; `bun scripts/assets/fetch-fonts.ts zh` adds them.
 - Amounts go through `state/money.ts`, tiles through `tiles/names.ts`, calls through `state/words.ts`. All three follow the language.
 - The characters on tiles, seals and wind markers are part of the set and stay as they are in both languages.
 
@@ -33,7 +36,7 @@ Rules to keep:
 
 Say what the English means, the way a Chinese player would say it. Do not follow English word order. Short, plain sentences. No slang, no formality: address the player as 你, never 您.
 
-- Full-width punctuation （，。：；？！、“”（））. Chinese and digits or Latin letters have a space between them: 每番 2 分 → `3 番`, `还剩 12 张`. No space beside full-width punctuation or beside a `[5p]` tile.
+- Full-width punctuation （，。：；？！、“”（））. Chinese and digits or Latin letters have a space between them: `3 番`, `牌墙余 12 张`. No space beside full-width punctuation or beside a `[5p]` tile. `t` tidies the spaces around parameters (`tidy` in `zh/index.ts`).
 - Digits stay digits and words stay words: "at least 8 fan" → 至少 8 番, "four sets and a pair" → 四组牌加一对将. The test compares the digits.
 - Say 未见 for copies a player has not seen. Never 剩 or 还有: some may be in other hands.
 - Quotation marks are “ ”.
@@ -52,7 +55,7 @@ Say what the English means, the way a Chinese player would say it. Do not follow
 | pair (finishing pair) / pair | 将 / 对子 |
 | to chow, pung, kong, win, pass | 吃, 碰, 杠, 胡, 过 |
 | exposed kong, concealed kong, added kong | 明杠, 暗杠, 加杠 |
-| win on a discard / self-draw (action) | 点炮胡 (riichi: 荣和) / 自摸 |
+| win on a discard / self-draw | 点炮胡 as a category (riichi: 荣和) / 自摸. With 你 as the subject say 胡别人打出的牌: 点炮 is what the discarder does |
 | call (a discard) | 吃碰杠 or 鸣牌 (riichi) |
 | concealed / exposed (open) | 门清 (hand), 暗 (set) / 明 (set), 副露 (riichi) |
 | ready / one tile from ready | 听牌 / 一向听 |
@@ -70,9 +73,14 @@ Say what the English means, the way a Chinese player would say it. Do not follow
 | limit, cap, fence | 封顶 (满贯 in riichi), 封顶, 勒子 |
 | stakes | 倍数 |
 | to rob a kong | 抢杠 |
+| to lay a tile down as a kong (Wuhan) | 杠出去 |
+| any-tile wait, throwing a wild tile on it (Hangzhou) | 爆头, 财飘 |
 | last tile | 最后一张 / 海底 |
-| minimum | 起胡 (e.g. 8 番起胡) |
-| unseen | 未见 |
+| minimum | 起胡 (e.g. 3 番起胡); Competition Rules: 起和 |
+| limit hand | 封顶牌型 (never 满贯 outside Riichi) |
+| table points (Competition Rules) | 标准分 |
+| payout table (Hong Kong) | 计分表 |
+| unseen / in view | 未见 / 看得到 (not 见光) |
 | wild tile | 财神 in Hangzhou, 赖子 in Wuhan, 百搭 for the American joker |
 | to reveal a hand (Kawuxing) | 亮倒 |
 | dora, indicator, ura dora, red five | 宝牌, 宝牌指示牌, 里宝牌, 赤宝牌 |
@@ -81,7 +89,7 @@ Say what the English means, the way a Chinese player would say it. Do not follow
 | nagashi mangan, head bump, double ron | 流局满贯, 头跳, 一炮双响 |
 | liability (pao) | 包牌 |
 | Charleston, Garden card, quint, sextet | 查尔斯顿换牌, 花园牌谱, 五张组, 六张组 |
-| missing suit, exchange three, flower pig | 缺门 (定缺), 换三张, 花猪 |
+| missing suit, exchange three, flower pig | 缺门 (定缺), 换三张 (换, not 传, which is for the Charleston), 花猪 |
 | play money, going broke | 虚拟货币, 输光 |
 | lesson, drill, coach, hints, rule book | 课, 练习, 教练, 提示, 规则手册 |
 | house players, the house | 电脑玩家, 电脑 |

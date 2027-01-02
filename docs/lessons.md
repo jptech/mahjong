@@ -95,7 +95,7 @@ wall: {
 - A call changes the order: after you pung, play continues from the player on your right. Count draws in the order turns actually happen, and check with the driver (below).
 - In Sichuan, `draws[0]` (the dealer's 14th) is drawn only after the exchange and missing-suit choice.
 - Tiles use the engine's notation. Use `123m` for Characters, `456p` for Dots, `789s` for Bamboo, `1234z` for winds E S W N, `567z` for dragons white, green, red, `0p` for a red five, `1f`–`4f` for flowers, `1y`–`4y` for seasons and `1j` for a joker. `stackWall` rejects unavailable tiles and hands larger than the deal size (16 tiles in Taiwanese, 13 elsewhere).
-- In `say`, `[notation]` renders tiles inline. Keep each beat to one idea and two or three sentences, in plain English, naming tiles the way the tile card does.
+- In `say`, `[notation]` renders tiles inline. Keep each beat to one idea and two or three sentences, in plain English, naming tiles the way the tile card does. Write the same beat in `i18n/zh/lessons.ts`; `localization.test.ts` checks that the two match beat for beat ([localization.md](localization.md)).
 
 ## Workflow
 
@@ -142,6 +142,6 @@ When the wall is empty the ready card disappears. The tile tip and conventional 
 
 The coach explains calls and passes in terms of the group they make, the hand being built or what would be given up. `Advice.callTiles` identifies the exact choice when several sets are offered, including red-five choices. The call's keyboard shortcut follows that highlighted choice. The menu suspends action and automatic play shortcuts. The exchange and missing-suit prompts share `Advice.exchange` and `Advice.dingque` with the coach.
 
-Read the generated sentences in bulk after changes. `bun packages/client/test/advice-sample.ts 3` prints one example of each kind from bot games under every ruleset. Add `--hands` to print the visible tiles and threats under each sentence. Use `--variant hk` and `--grep "Seven Pairs"` to narrow the list. Look for repeated words, wrong agreement and advice that contradicts the rules, such as a chow toward Seven Pairs. Regression cases live in `packages/client/test/hints.test.ts`.
+Read the generated sentences in bulk after changes. `bun packages/client/test/advice-sample.ts 3` prints one example of each kind from bot games under every ruleset. Add `--hands` to print the visible tiles and threats under each sentence, and `--zh` to read the Chinese. Use `--variant hk` and `--grep "Seven Pairs"` to narrow the list. Look for repeated words, wrong agreement and advice that contradicts the rules, such as a chow toward Seven Pairs. Regression cases live in `packages/client/test/hints.test.ts`.
 
 `bun test packages/client/test/coach-play.test.ts` follows the suggested moves for every seat through a match on each preset. It checks that the engine accepts each suggestion, that the coach takes every offered win and that the action log reproduces the final state. A legal move can still have a misleading explanation. The separate coach facts tests check statements against the visible tiles. The competition tests cover discard-only waits, including a Chicken Hand that falls short of eight fan on an ordinary self-draw.

@@ -106,15 +106,17 @@ All CSS is in `src/styles.css`.
 
 ## Words on screen
 
+- Every word goes through `i18n/` and exists in English and Simplified Chinese: see [localization.md](localization.md).
 - Sentence case, plain English. Name things the way the player sees them.
 - Suits are Characters, Dots and Bamboo; use `tileInfo`. Call names depend on the ruleset; use `callWord`.
-- Native script appears beside English (五筒, 自摸), never alone. Give it `lang="zh-Hant"` when it stands in its own element, as the title seal and tile cards do.
+- Native script appears beside English (五筒, 自摸), never alone, and not at all beside Chinese. Give it `lang="zh-Hant"` when it stands in its own element, as the title seal and tile cards do.
 - The game is "Mahjong". Avoid stereotyped "oriental" naming and decoration in copy.
 
 ## Fonts and art
 
 - **Fonts** are self-hosted in `assets/fonts` and fetched by `bun scripts/assets/fetch-fonts.ts`.
   - Kaisei Decol is a subset: ASCII plus `TILE_CJK` and `UI_CJK`. A CJK character outside the subset falls back to Songti TC or a system serif, which looks different. Add display characters (seals, stamps, headings, buttons) to `UI_CJK` and refetch.
+  - Noto Serif SC sets the Chinese headings, from a subset of the characters the translations put in headings and buttons (`scripts/assets/zh-chars.ts`). `bun scripts/assets/fetch-fonts.ts zh` rebuilds it, and `localization.test.ts` says when to. Body text uses the system's Chinese font.
   - The rule book's long native names currently fall back, which is accepted.
 - **Tile glyph outlines** come from `scripts/assets/glyphs.py` (`uv run --with fonttools --with brotli python scripts/assets/glyphs.py`), which writes `src/art/glyphs.ts`.
 - **Artwork** is generated with Codex image generation:

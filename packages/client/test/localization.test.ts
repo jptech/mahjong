@@ -14,7 +14,7 @@ import { LESSONS as ZH_LESSONS } from '../src/i18n/zh/lessons.ts';
 import { MESSAGES } from '../src/i18n/zh/messages.ts';
 import { GUIDES, SOURCES } from '../src/rules/content.ts';
 import { guide } from '../src/rules/local.ts';
-import { explainDraw, explainWin, patternDescription } from '../src/rules/scoring.ts';
+import { explainDraw, explainWin, patternDescription, paymentReason } from '../src/rules/scoring.ts';
 import { discardHint, finalDiscardNote, handStatus, waitLabel, waysNote } from '../src/state/hints.ts';
 import { matchFacts } from '../src/state/match.ts';
 import { personaKind, personaName } from '../src/state/people.ts';
@@ -239,6 +239,7 @@ function* told(id: VariantId, opts: Record<string, string | number | boolean>, s
           expect(!!why.zh).toBe(!!why.en);
         }
       }
+      for (const x of [...last.transfers, ...last.wins.flatMap((w) => w.transfers)]) yield* pair(() => paymentReason(x.reason));
       const draw = said(() => explainDraw(last.transfers));
       for (let i = 0; i < draw.en.length; i++) yield { en: draw.en[i]!, zh: draw.zh[i]! };
       for (const n of last.notes) yield* pair(() => tr(n.text));
@@ -247,6 +248,21 @@ function* told(id: VariantId, opts: Record<string, string | number | boolean>, s
   }
   expect(rules.id).toBe(id);
 }
+
+test('every reason the engine gives for a payment has its Chinese', async () => {
+  const dir = `${import.meta.dir}/../../engine/src`;
+  const reasons = new Set<string>();
+  for await (const f of new Bun.Glob('{core,variants}/*.ts').scan(dir)) {
+    for (const line of (await Bun.file(`${dir}/${f}`).text()).split('\n')) {
+      // the last of an event's fields, not a payment's
+      const at = line.includes("type: 'payment'") ? -1 : line.search(/\breason: /);
+      // the values, not what they are chosen by
+      if (at >= 0) for (const [, s] of line.slice(at).matchAll(/(?:reason:|\?| :) '([^']+)'/g)) reasons.add(s!);
+    }
+  }
+  expect(reasons.size).toBeGreaterThan(20);
+  expect([...reasons].filter((r) => faults('', said(() => paymentReason(r)).zh).length)).toEqual([]);
+});
 
 describe('what the coach, the hints and the results say', () => {
   for (const v of VARIANT_LIST) {

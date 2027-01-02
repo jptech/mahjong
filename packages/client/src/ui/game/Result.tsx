@@ -12,7 +12,7 @@ import { change, pointValueOf, sum, unitOf, worth, writer } from '../../state/mo
 import { standing, winnings } from '../../state/winnings.ts';
 import { callWord, wildWord } from '../../state/words.ts';
 import { scoredSplit } from '../../rules/split.ts';
-import { explainDraw, explainWin, patternDescription } from '../../rules/scoring.ts';
+import { explainDraw, explainWin, patternDescription, paymentReason } from '../../rules/scoring.ts';
 import { kindName } from '../../tiles/names.ts';
 import { RichText, Tile } from '../Tile.tsx';
 import { CountUp } from '../CountUp.tsx';
@@ -133,21 +133,11 @@ function itemValue(value: number, unit: string, limit?: boolean): string {
   return limit ? t('{value} (limit)', { value: amount }) : amount;
 }
 
-const reasons: Record<string, MessageKey> = {
-  tsumo: 'Self-draw', ron: 'Discard', 'self-drawn': 'Self-draw', discard: 'Discard', share: 'Shared payment',
-  base: 'Base payment', pao: 'Liability', honba: 'Repeat bonus', 'riichi sticks': 'Riichi sticks', 'call transfer': 'Kong income',
-  'noten penalty': 'Not ready', 'nagashi mangan': 'Nagashi mangan', 'flower pig': 'Missing suit penalty',
-  'not ready': 'Not ready', 'kong refund': 'Kong refund', kong: 'Kong', 'robbed kong': 'Robbed kong',
-  'everyone pays': 'Everyone pays', 'score difference': 'Score difference', 'hand value': 'Hand value', responsibility: 'Responsibility',
-  'revealed liability': 'For the other opponent', 'first reveal': 'Revealed first',
-};
-
 function Transfers({ s, view, transfers, showRecipient, robbery }: { s: GameSession; view: PlayerView; transfers: Transfer[]; showRecipient?: boolean; robbery?: string }) {
   const name = (seat: Transfer['from']) => seat === 'pot' ? t('Table##pot') : seatName(s, seat);
   const reason = (x: Transfer) => {
     if (robbery && (x.reason === 'ron' || x.reason === 'discard')) return robbery;
-    const known = reasons[x.reason];
-    return known ? label(known) : tr(x.reason.charAt(0).toUpperCase() + x.reason.slice(1));
+    return paymentReason(x.reason);
   };
   return (
     <ul class="score-lines">

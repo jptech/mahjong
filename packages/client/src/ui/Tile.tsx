@@ -1,4 +1,5 @@
 /** DOM tiles and compact notation for the rule book, action buttons, hints and the coach. */
+import { Fragment } from 'preact';
 import { t } from '../i18n/index.ts';
 import { isRedId, kindOf } from '@mahjong/engine';
 import { atlas } from '../state/app.ts';
@@ -71,10 +72,17 @@ export function TileString({ notation, size }: { notation: string; size?: number
 
 /** Render text with [notation] segments as inline tiles. */
 export function RichText({ text, size = 22 }: { text: string; size?: number }) {
-  const parts = text.split(/(\[[0-9mpszfyj ]+\])/g);
+  // a mark that follows a tile stays on its line: browsers break after an image, whatever comes next
+  const parts = text.split(/(\[[0-9mpszfyj ]+\][，。、；：！？）”’.,;:!?)]*)/g);
   return (
     <>
-      {parts.map((p, i) => (p.startsWith('[') && p.endsWith(']') ? <TileString key={i} notation={p.slice(1, -1)} size={size} /> : p))}
+      {parts.map((p, i) => {
+        const [, notation, mark] = /^\[([^\]]+)\](.*)$/.exec(p) ?? [];
+        if (!notation) return p;
+        const tiles = <TileString key={i} notation={notation} size={size} />;
+        // a long row of tiles has to be free to wrap
+        return mark && notation.length <= 6 ? <span key={i} class="keep">{tiles}{mark}</span> : mark ? <Fragment key={i}>{tiles}{mark}</Fragment> : tiles;
+      })}
     </>
   );
 }

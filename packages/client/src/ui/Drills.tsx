@@ -266,7 +266,7 @@ export function Drills() {
         <footer class="drill-foot">
           {checked ? (
             <button key="next" ref={onward} class="btn primary" onClick={next}>
-              {t('Next hand')}
+              {t('Next hand##drill')}
             </button>
           ) : puzzle.drill === 'waits' ? (
             <button key="check" class="btn primary" disabled={!picked.length} onClick={() => answer(picked)}>

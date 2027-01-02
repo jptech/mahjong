@@ -1,6 +1,6 @@
 # Working on this repo
 
-Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, Kawuxing, Hangzhou, Wuhan, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
+Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody Battle, Shanghai, Taiwanese 16-Tile, Guangdong Push Down, Zung Jung, Chinese Classical, Sanma, Kawuxing, Hangzhou, Wuhan, American and Mahjong Competition Rules) on one deterministic engine, a three.js table, online play through a Bun WebSocket server, and guided lessons with a coach, in English and Simplified Chinese. `README.md` describes the product. This file says how to work on it. Read the relevant notes in `docs/` before changing an area.
 
 | Changing | Read first |
 | --- | --- |
@@ -8,6 +8,7 @@ Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloo
 | how a match runs: host, transports, online play, saves | [docs/architecture.md](docs/architecture.md) |
 | screens, the 3D table, styles, art, fonts | [docs/client.md](docs/client.md) |
 | lessons, drills or the practice coach | [docs/lessons.md](docs/lessons.md) |
+| any words a player sees, or a language | [docs/localization.md](docs/localization.md) |
 
 ## The bar
 
@@ -28,7 +29,7 @@ bun run sim all 4               # bot-vs-bot games for each ruleset with stats a
 bun run sim presets 1           # full match per preset and match format with point conservation and exact replay checks (add a ruleset id for just that one)
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
 bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log (--ranks: what each discard would leave)
-bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
+bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of, --zh says it in Chinese)
 bun run perf                    # what a frame of the 3D table costs at each quality level (needs Chrome)
 bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
 ```
@@ -58,11 +59,12 @@ packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
 packages/client    Preact + @preact/signals + three.js
   ui/                screens (Title, Setup, Online, Learn, Drills, Rules, Settings); ui/game/ is the in-game HUD
-  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), money.ts (amounts in points or play money), winnings.ts (money won from the house), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
+  state/             session.ts (match ↔ stage ↔ HUD), match.ts (a table's preset and format, in words), money.ts (amounts in points or play money), winnings.ts (money won from the house), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints, people.ts (who sits where, by name)
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow, and its petals or banknotes), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
-  tutorial/          lessons.ts, strategy.ts, runner.ts (TutorialMatch), judge.ts (how good a move is), drills.ts, coach.ts, solve.ts, play.ts, types.ts
-  rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
+  tutorial/          lessons.ts, strategy.ts, runner.ts (TutorialMatch), judge.ts (how good a move is), drills.ts, coach.ts, solve.ts, play.ts, american.ts (what the coach says about a card hand), local.ts (a lesson in the player's language), types.ts
+  rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets), local.ts (the book in the player's language)
+  i18n/              index.ts (t, tr, setLang), detect.ts (languages, first choice), zh/ (every word in Chinese)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
   styles.css         all styles
@@ -77,7 +79,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 3. **The engine decides what is legal.** `Game.decisions()` lists who must act and their options, and `Game.act` rejects anything else with `IllegalActionError`. The UI and the bots choose from `view.options`. Don't re-derive legality in the client. That includes "you are ready": a hand one tile from complete may still be unable to win (no yaku, too few faan, the wrong pattern, furiten), so hints, the coach and the bots ask `waitOutlook` and `view.furitenWhy` instead of counting tiles.
 4. **Rulesets plug in; the loop stays shared.** Behaviour specific to a ruleset lives in `variants/<id>.ts` behind the `Variant` interface. A new kind of game flow becomes a `CoreRules` flag that variants set. Don't branch on `variant === '…'` in `core/game.ts`, the host or the client.
 5. **A save is a seed plus an action log.** Browser saves (localStorage) and server persistence (`data/matches`) both replay through the current engine. A change to dealing, RNG use or legal options makes old saves replay differently, or fail (the save is then dropped). That is fine during development, but say so when you make such a change.
-6. **The rule book is the engine's spec.** `packages/client/src/rules/content.ts` states what the engine does, including option defaults. Change both together. Result-sheet explanations look up the engine's `ScoreItem` names in the rule book, so keep those names in step.
+6. **The rule book is the engine's spec.** `packages/client/src/rules/content.ts` states what the engine does, including option defaults. Change both together, and the Chinese under `i18n/zh/rules/` with them. Result-sheet explanations look up the engine's `ScoreItem` names in the rule book, so keep those names in step.
 7. **One transport interface.** The UI reaches a match only through `MatchTransport` (local, online, tutorial). Single-player features should work online without UI changes.
 
 ## Conventions
@@ -90,6 +92,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
   - Name tiles with `tileInfo`/`tileWords` from `tiles/names.ts`. The suits are Characters, Dots and Bamboo.
   - Name calls with `callWord(variant, kind)` from `state/words.ts` (Pon in Riichi, Pung in Chinese rules).
   - Native terms (立直, 自摸) appear beside the English, not instead of it.
+  - Write it as a whole sentence through `t('…')`, never in pieces, and add its Chinese to `i18n/zh/messages.ts` in the same change. Names and labels from the engine go through `tr`, with their Chinese in `i18n/zh/data.ts`. Compare ids, never words.
   - The game is just "Mahjong": no stereotyped "oriental" names or branding.
 - Styles live in `packages/client/src/styles.css`. Use the `:root` tokens for colour, fonts (`--display`, `--ui`), the `--t-*` type scale and `--ease`. Respect reduced motion: there is a setting as well as the media query.
 - Storage keys come only from `KEYS` in `state/storage.ts` (prefix `mahjong:`).
@@ -130,7 +133,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 - `hand.roundWind` is always 0–3. In a match that goes around the winds again, `hand.lap` counts the laps.
 - Sichuan: the dealer draws their 14th tile only after the exchange and the missing-suit choice, and tiles of the missing suit must be discarded first.
 - Shanghai, Hangzhou, Wuhan and Kawuxing rules vary from table to table. This game plays one documented house version of each (README, rule book).
-- The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`.
+- The display font is a subset. CJK characters missing from `UI_CJK`/`TILE_CJK` in `scripts/assets/fetch-fonts.ts` fall back to Songti TC or a system serif. Add prominent ones (headings, seals, stamps, buttons), then run `bun scripts/assets/fetch-fonts.ts`. Chinese headings use a subset of Noto Serif SC, whose characters are collected from the translations: run `bun scripts/assets/fetch-fonts.ts zh` when `localization.test.ts` says one is missing.
 
 ## Art
 

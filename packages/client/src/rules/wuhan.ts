@@ -32,7 +32,7 @@ export const WUHAN: VariantGuide = {
       'An ordinary win starts at 1 point. Double it if you drew the tile yourself, or for the player who discarded it. Double it again between the dealer and the winner. A big win starts at 10 points for each pattern. A self-draw or the discarder pays half as much again, and the dealer makes no difference.',
       'Then double it once for every double the winner has, and once for every double that loser has.',
       'For example, leaving the dealer aside, you win an ordinary hand on a discard with one call and no wild tile. Two doubles make it 4 points. A player with nothing on the table pays 4. One who laid down a Red Dragon pays 8. The discarder pays twice their share.',
-      'Nobody pays more than 300, unless all three reach the limit. Then each pays 400. A player whose added kong is robbed pays all three shares.',
+      'With the usual limit, nobody pays more than 300. If all three reach it, each pays 400. A player whose added kong is robbed pays all three shares.',
     ] },
   ],
   scoring: [
