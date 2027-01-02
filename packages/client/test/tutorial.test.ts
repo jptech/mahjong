@@ -6,6 +6,7 @@ import { kindOf, parseKinds, type Action } from '@mahjong/engine';
 import { LESSONS, TRACKS } from '../src/tutorial/lessons.ts';
 import { explainWin, patternDescription } from '../src/rules/scoring.ts';
 import { accepts, PausableScheduler, restrict, TutorialMatch } from '../src/tutorial/runner.ts';
+import type { Expect } from '../src/tutorial/types.ts';
 import { FakeClock, playLesson } from './drive.ts';
 
 const flush = () => new Promise<void>((r) => setImmediate(r));
@@ -22,6 +23,12 @@ describe('lessons', () => {
       // and the lesson never talked past a hand the player could have won
       expect(r.hiddenWins).toBe(0);
       expect(r.beatsSeen).toBe(lesson.beats.length);
+      if (lesson.ending === 'safe') {
+        // somebody else paid: strategy.test.ts checks who and why
+        expect(r.win).toBeNull();
+        expect(r.result?.wins).toHaveLength(1);
+        return;
+      }
       // the player won the hand
       expect(r.log.some((l) => l.includes('WIN by You'))).toBe(true);
       expect(r.log.some((l) => l.includes('WIN by') && !l.includes('WIN by You'))).toBe(false);
@@ -189,6 +196,14 @@ describe('lesson runner', () => {
     expect(accepts({ do: 'expose', tiles: '3m1j' }, { type: 'expose', tiles: [149, 9] })).toBe(true);
     expect(accepts({ do: 'redeem', tile: '3m' }, { type: 'redeem', tile: 2, joker: 144 })).toBe(false);
     expect(accepts({ do: 'next' }, a({ type: 'pass' }))).toBe(false);
+    // a decision offers everything, accepts only the right moves, and needs one of them to be legal
+    const decide = { do: 'decide', other: '', choices: [{ move: { do: 'discard', tile: '1z' }, right: true, say: '' }, { move: { do: 'discard', tile: '1m' }, say: '' }] } as const satisfies Expect;
+    const open: Expect = { ...decide, choices: [...decide.choices] };
+    expect(restrict(turn, open)).toBe(turn);
+    expect(restrict({ ...turn, discard: [0, 4] }, open)).toBeNull();
+    expect(accepts(open, { type: 'discard', tile: 108 })).toBe(true);
+    expect(accepts(open, { type: 'discard', tile: 1 })).toBe(false);
+    expect(accepts({ do: 'ask', answers: [] }, { type: 'pass' })).toBe(false);
   });
 
   test('a paused scheduler holds timers and releases them in order', () => {

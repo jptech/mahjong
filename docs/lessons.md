@@ -1,17 +1,23 @@
-# Lessons and the coach
+# Lessons, drills and the coach
 
-Lessons are real hands on the real engine. A lesson deals a prepared wall, so every tile is known in advance. It scripts the other players and walks you through a list of beats. Each beat gives a line of coaching and the one thing to do next. The practice coach suggests a house player's move and explains the choice during an ordinary game.
+Lessons are real hands on the real engine. A lesson deals a prepared wall, so every tile is known in advance. It scripts the other players and walks you through a list of beats. A beat tells you something, asks for one move, or leaves the decision to you and explains what your answer leads to. Drills are short generated exercises. The practice coach suggests a house player's move and explains the choice during an ordinary game.
+
+The Learn screen follows one path: the basics (rules, mostly told), *Play well* (strategy, where the learner decides), practice (drills and a coached game), then the regional rules.
 
 | File | What it holds |
 | --- | --- |
 | `packages/client/src/tutorial/types.ts` | The lesson format: `Lesson`, `WallPlan`, `Beat`, `Expect`, `When`, `Point`, `BotScript` |
-| `tutorial/lessons.ts` | `LESSONS` and `TRACKS` (the basics and each ruleset) |
+| `tutorial/lessons.ts` | `LESSONS` and `TRACKS` (the basics, strategy and each ruleset) |
+| `tutorial/strategy.ts` | The five *Play well* lessons |
+| `tutorial/judge.ts` | How good a discard or call is, and the sentence that says so. Shared by free-play lessons and the discard drill |
+| `tutorial/drills.ts`, `state/drills.ts` | Drill exercises and grading (pure); the saved step and best streaks (`mahjong:drills:v1`) |
 | `tutorial/runner.ts` | `TutorialMatch`, a `MatchTransport` that runs a lesson |
 | `tutorial/solve.ts` | The action that satisfies a beat (used by tests and the driver) |
 | `tutorial/play.ts` | Starting and leaving lessons; finished lessons (`mahjong:lessons:v1`) |
 | `tutorial/coach.ts` | `advise(view, nameOf)`: the practice coach |
-| `ui/Learn.tsx`, `ui/game/Coach.tsx` | The lesson list, the coach card, the finish card |
+| `ui/Learn.tsx`, `ui/Drills.tsx`, `ui/game/Coach.tsx` | The lesson list, the drills, the coach card and finish card |
 | `packages/client/test/tutorial.test.ts`, `test/drive.ts` | Every lesson played to the end; a command-line driver |
+| `test/strategy.test.ts`, `test/drills.test.ts` | Every answer to every question, and every count in the feedback; drill answers recounted by brute force |
 
 ## How a lesson runs
 
@@ -31,11 +37,33 @@ Lessons are real hands on the real engine. A lesson deals a prepared wall, so ev
   - A Charleston pass uses `{ do: 'exchange', tiles: '45m8p' }`. A vote or courtesy offer uses `{ do: 'exchange', count: 0 }`. Give each scripted opponent a `passes` array of their first three passes in right, across, left order. They then vote to stop and offer zero. See `american-1`.
   - `{ do: 'pass' }` keeps Pass visible and hides the other claim buttons. See `hk-2` for passing a chow to protect the minimum faan.
   - `{ do: 'next' }` pauses the scheduler, so the table holds still while you read, until you press Next.
-  - `{ do: 'free' }` lifts all limits until the hand ends.
+  - `{ do: 'decide' }`, `{ do: 'ask' }` and `{ do: 'play' }` leave the choice to the learner (see below).
 - **Points and pulses.** Tiles in `show` (or the tile the beat asks for) pulse. `point` makes part of the HUD breathe: `plates`, `actions`, `dora`, `round` or `menu`.
 - **Completes the lesson** when the last beat is done and the hand is over for you. It then freezes the table, which matters in Sichuan, where the bloody battle would otherwise play on.
 
-The scripted players (`botMove` in `runner.ts`) always discard the tile they just drew (unless the rules force a different one, e.g. a missing-suit tile). They pass every claim and take exchange and missing-suit picks from `lesson.bots[seat]`. So **their discards are exactly the `draws` you planned for them.**
+The scripted players (`botMove` in `runner.ts`) always discard the tile they just drew (unless the rules force a different one, e.g. a missing-suit tile). They pass every claim and take exchange and missing-suit picks from `lesson.bots[seat]`. So **their discards are exactly the `draws` you planned for them.** A script can add to that: `calls` lists kinds to pung and `sheds` the tile to throw after each call in turn, `riichi` is the drawn tile to declare riichi with, and `wins: true` lets them win on a discard. See `play-4` and `riichi-3`. A lesson in which somebody else should win sets `ending: 'safe'`.
+
+## Letting the learner decide
+
+| Beat | What happens |
+| --- | --- |
+| `{ do: 'decide', choices, other }` | Every legal move is offered at the table. A `right` choice is played. Any other is explained by its `say` and not played, so it can be tried again. `other` covers the moves you did not list. |
+| `{ do: 'ask', answers }` | A question on the card, with exactly one `right` answer. The table waits. Keys 1–9 answer. |
+| `{ do: 'play' }` | The learner plays the rest of the hand. `judgeMove` accepts any move nothing beats and says how it compares. |
+
+After a right answer to `decide` or `ask`, the table holds still and shows why until the learner presses Next. While the question is open the tile tips and the ready card keep quiet (`guide.quiet`), because they would give the answer away.
+
+When writing one:
+
+- More than one choice can be right, and the lesson has to work out after each. The test follows every combination.
+- Say why this answer falls short, not just that it does. Don't scold.
+- Write counts as "N unseen tiles" and waits as "ready on" or "waits on" followed by the tiles. `strategy.test.ts` finds those phrases and recounts them from the learner's view. A claim in other words needs its own assertion there.
+- `bun packages/client/test/drive.ts <id> --ranks` prints what each discard would leave at every decision.
+- Never offer a win at a `decide` beat without listing it as right. It counts as a hidden win.
+
+## Drills
+
+`dealPuzzle(drill, step, seed)` deals random hands until one suits the step, so an exercise is fixed by its seed. The answers come from `waitsOf` and `rankDiscards`, never from a list. *Find the waits* shows each winning tile in the finished hand it makes. *Choose a discard* accepts every tied best tile and compares the unseen tiles each discard leaves. Both are about four sets and a pair: hands nearly as close to Seven Pairs or Thirteen Orphans are not dealt. Only the tiles on screen count as seen. Streaks count right answers in a row at one step, and the best is kept for each.
 
 ## Seats and turn order
 
@@ -79,7 +107,8 @@ wall: {
    - there are no hidden wins (the lesson never narrows away, or passes for the player, a win the engine offered: `hiddenWins`). If this fails, the hand is ready earlier than the script says. Change the wall so that only the planned tile completes it.
    - every beat is seen
    - the guide allows the button needed for each scripted action
-   - you win and no one else does
+   - you win and no one else does (or, with `ending: 'safe'`, someone else pays)
+   - every wrong answer gets its feedback and another try, every piece of feedback can be reached, and every right answer leads to the end
    - every scoring pattern of the win has a rule book description, and the score explanation reads cleanly
    - the bonuses and payments described in the lesson match the result
 5. Play it in the browser (Learn → your lesson). Check that the coach card stays clear of the plates and the hand at desktop and phone sizes. The runner's `strays` and `hiddenWins` counters (`__mj.session.value.tutorial.strays`) should stay 0.

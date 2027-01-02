@@ -7,7 +7,7 @@ Browser mahjong has eleven rulesets (Riichi, Hong Kong Old Style, Sichuan Bloody
 | a ruleset, scoring, options, the engine or the bots | [docs/rulesets.md](docs/rulesets.md) |
 | how a match runs: host, transports, online play, saves | [docs/architecture.md](docs/architecture.md) |
 | screens, the 3D table, styles, art, fonts | [docs/client.md](docs/client.md) |
-| lessons or the practice coach | [docs/lessons.md](docs/lessons.md) |
+| lessons, drills or the practice coach | [docs/lessons.md](docs/lessons.md) |
 
 ## The bar
 
@@ -27,7 +27,7 @@ bun test                        # every package, or bun test packages/engine
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
 bun run sim presets 1           # full match per preset with point conservation and exact replay checks
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset
-bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log
+bun packages/client/test/drive.ts basics-1    # play one lesson headlessly and print its log (--ranks: what each discard would leave)
 bun packages/client/test/advice-sample.ts 2   # one example of every kind of coach advice (--hands shows the hand each was said of)
 bun run perf                    # what a frame of the 3D table costs at each quality level (needs Chrome)
 bun run build                   # static client in dist/ (solo, lessons and nearby multiplayer)
@@ -56,11 +56,11 @@ packages/protocol  wire types and validators: GameUpdate, ClientMessage, ServerM
 packages/host      MatchHost: engine + bots + timers + autoplay + saves; runs in browser and server
 packages/server    Bun.serve: rooms.ts (Lobby, Room, Session; protocol notes at the top), persist.ts, server.ts, main.ts
 packages/client    Preact + @preact/signals + three.js
-  ui/                screens (Title, Setup, Online, Learn, Rules, Settings); ui/game/ is the in-game HUD
+  ui/                screens (Title, Setup, Online, Learn, Drills, Rules, Settings); ui/game/ is the in-game HUD
   state/             session.ts (match ↔ stage ↔ HUD), auto.ts (auto-win and the other switches), settings, storage keys, app routing, call words, hints
   scene/             stage.ts (renderer, camera, picking), layout.ts (view → placements), tiles.ts (instanced tiles), table.ts, rooms.ts (the rooms, as data), room.ts (reflections and cast shade), dice.ts, celebrate.ts (a win's glow and petals), quality.ts (what each quality level spends)
   net/               transport.ts (interface), local.ts (single-player + save), online.ts (shared rooms), nearby.ts and pairing.ts (WebRTC, see docs/webrtc.md)
-  tutorial/          lessons.ts, runner.ts (TutorialMatch), coach.ts, solve.ts, play.ts, types.ts
+  tutorial/          lessons.ts, strategy.ts, runner.ts (TutorialMatch), judge.ts (how good a move is), drills.ts, coach.ts, solve.ts, play.ts, types.ts
   rules/             content.ts and imported guides (rule book), scoring.ts (result-sheet explanations), split.ts (a win in its sets)
   tiles/names.ts     tile names for people ("5 Dots", 五筒)
   art/ audio/        procedural tile faces and atlas; synthesized sound
@@ -97,7 +97,7 @@ assets             fonts/, gen/ (original generated PNGs), img/ (WebP the game l
 
 - Always run `bun run typecheck && bun test`.
 - For engine or AI changes, also run `bun run sim all 4`. For scoring changes, add `scoreHand` cases under `packages/engine/test/`.
-- For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
+- For lessons or the coach, `bun test packages/client` plays every lesson to its end and fails if a lesson hides a win from the player. `strategy.test.ts` tries every answer where the learner decides and recounts the numbers in the feedback; `drills.test.ts` checks hundreds of generated exercises by brute force. `drive.ts <id>` prints one lesson's log. `advice-sample.ts 3 --hands` prints the coach's sentences with the hand each was said of, to read in bulk. `coach-facts.test.ts` recounts every number the coach states from the visible table and fails if advice changes with hidden tiles.
 - For bot changes, compare `bun run sim all 30` before and after: the share of hands that end in a draw is the number to watch. Then check `bun run levels all 96`.
 - For changes to the 3D scene, run `bun run perf` before and after.
 - For anything visible, look at it in a browser:

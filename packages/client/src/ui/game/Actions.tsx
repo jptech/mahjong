@@ -299,7 +299,9 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   if (!h) return null;
   const o = s.options.value;
   const showName = st.tileNames;
-  const turn = h.own && st.hints && o?.kind === 'turn';
+  // while a lesson has a question open, working out what a discard leaves is the exercise
+  const hints = st.hints && !s.tutorial?.guide.value.quiet;
+  const turn = h.own && hints && o?.kind === 'turn';
   const allowed = turn ? (s.riichiMode.value ? o.riichi : o.discard) : [];
   const legal = turn && allowed.includes(h.tile);
   const final = legal ? finalDiscardNote(view, h.tile) : null;
@@ -323,7 +325,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   }
   // how a tile in the discards got there: worth knowing when you read another player's hand
   const thrown = view.players.flatMap((p) => p.discards).find((d) => d.tile === h.tile && !d.claimed);
-  const unseen = st.hints && (info.kind < 34 || rules.cardHand) ? seenCounts(view).unseen[cardFlower ? 34 : info.kind] ?? 0 : null;
+  const unseen = hints && (info.kind < 34 || rules.cardHand) ? seenCounts(view).unseen[cardFlower ? 34 : info.kind] ?? 0 : null;
   return (
     <div class="hint plaque tile-tip" ref={tip} style={{ top: `${h.y}px` }} role="tooltip">
       {showName ? (

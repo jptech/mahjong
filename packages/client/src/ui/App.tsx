@@ -10,6 +10,7 @@ import { Settings } from './Settings.tsx';
 import { Online } from './Online.tsx';
 import { TileNameLayer } from './TileNames.tsx';
 import { Learn } from './Learn.tsx';
+import { Drills } from './Drills.tsx';
 
 export function App() {
   const still = settings.value.reducedMotion;
@@ -29,6 +30,7 @@ export function App() {
       {screen.value === 'online' || (screen.value === 'rules' && returnTo.value === 'online') ?
         <div style={{ display: screen.value === 'online' ? 'contents' : 'none' }}><Online /></div> : null}
       {screen.value === 'learn' ? <Learn /> : null}
+      {screen.value === 'drills' ? <Drills /> : null}
       {screen.value === 'rules' ? <Rules /> : null}
       {/* the game stays mounted under the rules page so the table keeps its state */}
       {screen.value === 'game' || (screen.value === 'rules' && hasSession()) ? (

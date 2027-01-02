@@ -28,6 +28,7 @@ import {
 import type { MatchTransport } from '../net/transport.ts';
 import { pacingFor } from '../net/local.ts';
 import { callWord } from '../state/words.ts';
+import { judgeMove, type Verdict } from './judge.ts';
 import type { Beat, Expect, Lesson, Point } from './types.ts';
 
 /** Opponents in lessons: patient, and the same faces every time. */
@@ -92,11 +93,13 @@ export interface Guide {
   /** Missing suit: the only suit offered. */
   dingque: Suit | null;
   point: Point | null;
+  /** A question is open: the tile tips and the ready card keep the answer to themselves. */
+  quiet: boolean;
 }
 
-export const NO_GUIDE: Guide = { actions: null, pulse: [], exchange: null, dingque: null, point: null };
+export const NO_GUIDE: Guide = { actions: null, pulse: [], exchange: null, dingque: null, point: null, quiet: false };
 
-const CLAIMS = new Set(['pon', 'chi', 'ron', 'pass', 'kan', 'expose']);
+const CLAIMS = new Set(['pon', 'chi', 'ron', 'pass', 'kan', 'expose', 'decide', 'play']);
 
 const kindsOf = (s: string | undefined): number[] => (s ? parseTiles(s).map(kindOf) : []);
 
@@ -123,9 +126,12 @@ const sameKinds = (a: readonly TileId[], kinds: number[]) =>
 export function accepts(e: Expect, a: Action): boolean {
   switch (e.do) {
     case 'next':
+    case 'ask':
       return false;
-    case 'free':
+    case 'play':
       return true;
+    case 'decide':
+      return e.choices.some((c) => c.right && accepts(c.move, a));
     case 'discard':
       return a.type === 'discard' && !a.riichi && (!e.tile || kindsOf(e.tile).includes(kindOf(a.tile)));
     case 'riichi':
@@ -149,7 +155,9 @@ export function accepts(e: Expect, a: Action): boolean {
 
 /** Narrow a decision to the beat's ask. Null if the decision is not the kind the beat expects. */
 export function restrict(o: Options, e: Expect): Options | null {
-  if (e.do === 'free') return o;
+  if (e.do === 'play') return o;
+  // everything is on offer, as long as the right move is among it
+  if (e.do === 'decide') return e.choices.some((c) => c.right && hasMove(restrict(o, c.move))) ? o : null;
   if (o.kind === 'turn') {
     const none: TurnOptions = { ...o, discard: [], riichi: [], tsumo: false, ankan: [], kakan: [], kyuushu: false, kita: [], redeem: [] };
     switch (e.do) {
@@ -202,6 +210,12 @@ export function restrict(o: Options, e: Expect): Options | null {
   if (o.kind === 'exchange') return e.do === 'exchange' ? o : null;
   if (o.kind === 'dingque') return e.do === 'dingque' ? o : null;
   return null;
+}
+
+/** A narrowed decision can come back with nothing left in it. */
+function hasMove(o: Options | null): boolean {
+  if (o?.kind === 'turn') return !!(o.discard.length || o.riichi.length || o.tsumo || o.ankan.length || o.kakan.length || o.kita?.length || o.redeem?.length);
+  return o !== null;
 }
 
 function nudgeFor(e: Expect, variant: VariantId): string {
@@ -274,6 +288,10 @@ export class TutorialMatch implements MatchTransport {
   readonly waiting = signal('');
   /** A gentle correction after a wrong move. */
   readonly nudge = signal<string | null>(null);
+  /** What to say about the learner's last answer. A right one stays up until they press Next. */
+  readonly verdict = signal<Verdict | null>(null);
+  /** Wrong answers already given to this question, by index. */
+  readonly tried = signal<ReadonlySet<number>>(new Set());
   readonly complete = signal(false);
   /** In bloody battle the lesson freezes on our win, before the hand has a final result. */
   win: WinRecord | null = null;
@@ -344,10 +362,35 @@ export class TutorialMatch implements MatchTransport {
     return this;
   }
 
-  /** The player read a 'next' beat. */
-  next(): void {
+  /** The table waits for the player to press Next: a beat to read, or the reason an answer was right. */
+  get reading(): boolean {
     const b = this.beat;
-    if (b && this.active.value && b.expect.do === 'next') this.enter(this.step.value + 1);
+    return !!b && this.active.value && (b.expect.do === 'next' || this.settled);
+  }
+
+  /** The learner has given the right answer and is reading why. */
+  private get settled(): boolean {
+    return !!this.verdict.value?.ok && this.beat?.expect.do !== 'play';
+  }
+
+  next(): void {
+    if (this.reading) this.enter(this.step.value + 1);
+  }
+
+  /** Put the correction away and look at the question afresh. Trying another answer works too. */
+  askAgain(): void {
+    if (!this.settled) this.verdict.value = null;
+  }
+
+  /** Answer the question on the card. */
+  answer(i: number): void {
+    const e = this.beat?.expect;
+    if (!this.active.value || e?.do !== 'ask' || this.settled) return;
+    const a = e.answers[i];
+    if (!a) return;
+    if (!a.right) this.tried.value = new Set(this.tried.value).add(i);
+    this.verdict.value = { ok: !!a.right, say: a.say };
+    this.updateGuide();
   }
 
   // ───────────────────────────── MatchTransport ─────────────────────────────
@@ -361,7 +404,15 @@ export class TutorialMatch implements MatchTransport {
   submit(decisionId: string, action: Action): void {
     if (this.closed) return;
     const b = this.beat;
-    const guided = !!b && this.active.value && b.expect.do !== 'free';
+    const e = this.active.value ? b?.expect : undefined;
+    const deciding = e?.do === 'decide' || e?.do === 'play';
+    const verdict = e && deciding ? this.judge(e, action) : null;
+    if (verdict && !verdict.ok) {
+      this.verdict.value = verdict;
+      this.represent();
+      return;
+    }
+    const guided = !!b && !!e && !deciding;
     if (guided && !accepts(b.expect, action)) {
       this.nudge.value = nudgeFor(b.expect, this.lesson.config.variant);
       this.represent();
@@ -379,8 +430,23 @@ export class TutorialMatch implements MatchTransport {
     }
     this.raw = null;
     this.nudge.value = null;
+    if (verdict) {
+      this.verdict.value = verdict.say ? verdict : null;
+      if (e?.do === 'decide') {
+        // a win speaks for itself; anything else waits while the learner reads why it was good
+        if (action.type === 'ron' || action.type === 'tsumo') this.enter(this.step.value + 1);
+        else this.sched.pause();
+      }
+      this.updateGuide();
+    }
     if (guided) this.enter(this.step.value + 1);
     for (const u of answered) this.fromHost(u);
+  }
+
+  private judge(e: Expect, action: Action): Verdict {
+    if (e.do !== 'decide') return this.raw ? judgeMove(this.raw.view, action) : { ok: true, say: '' };
+    const c = e.choices.find((x) => accepts(x.move, action));
+    return c ? { ok: !!c.right, say: c.say } : { ok: false, say: e.other };
   }
 
   resync(): void {
@@ -399,6 +465,8 @@ export class TutorialMatch implements MatchTransport {
     this.step.value = i;
     this.active.value = false;
     this.nudge.value = null;
+    this.verdict.value = null;
+    this.tried.value = new Set();
     const b = this.beat;
     if (!b) {
       this.waiting.value = '';
@@ -421,7 +489,7 @@ export class TutorialMatch implements MatchTransport {
     this.active.value = true;
     this.waiting.value = '';
     const b = this.beat!;
-    if (b.expect.do === 'next') this.sched.pause();
+    if (b.expect.do === 'next' || b.expect.do === 'ask') this.sched.pause();
     else this.sched.resume();
     this.updateGuide();
   }
@@ -471,10 +539,12 @@ export class TutorialMatch implements MatchTransport {
     for (const e of u.events) {
       if (e.type === 'win' && e.win.seat === u.view.seat) this.win = e.win;
     }
+    // playing the hand out alone ends with the hand
+    if (this.active.value && this.beat?.expect.do === 'play' && this.ended(u)) this.step.value++;
     const b = this.beat;
     const o = u.decisionId ? u.view.options : null;
     if (o?.kind === 'claim') {
-      const wanted = b && (this.active.value ? CLAIMS.has(b.expect.do) || b.expect.do === 'free' : this.matches(b, u));
+      const wanted = b && (this.active.value ? CLAIMS.has(b.expect.do) : this.matches(b, u));
       if (!wanted && !this.complete.value && !(this.step.value >= this.lesson.beats.length)) {
         // Not this lesson's moment: pass for the player, out of sight.
         const id = u.decisionId!;
@@ -511,14 +581,16 @@ export class TutorialMatch implements MatchTransport {
       this.strays++;
       return u;
     }
-    if (b.expect.do === 'next') return strip(u);
+    if (b.expect.do === 'ask' || this.reading) return strip(u);
     const narrowed = restrict(o, b.expect);
     if (!narrowed) {
       this.strays++;
       return u;
     }
     const couldWin = (x: Options) => (x.kind === 'turn' && x.tsumo) || (x.kind === 'claim' && x.ron);
-    if (couldWin(o) && !couldWin(narrowed)) this.hideWin(u.decisionId!);
+    // a decision that has nothing to say about a win on offer would call it a mistake
+    const offersWin = b.expect.do === 'decide' ? b.expect.choices.some((c) => c.right && (c.move.do === 'ron' || c.move.do === 'tsumo')) : couldWin(narrowed);
+    if (couldWin(o) && !offersWin) this.hideWin(u.decisionId!);
     return { ...u, view: { ...u.view, options: narrowed } };
   }
 
@@ -547,16 +619,18 @@ export class TutorialMatch implements MatchTransport {
       return;
     }
     const e = b.expect;
+    const open = e.do === 'decide' || e.do === 'play';
     const view = this.raw?.view;
     const hand = view ? mine(view) : [];
     const show = kindsOf(b.show ?? ('tile' in e ? e.tile : 'tiles' in e ? e.tiles : undefined));
     this.guide.value = {
       // 'kan' is both a response to another player's discard and a move on our own turn.
-      actions: e.do === 'kan' ? ['ankan', 'kakan', 'minkan'] : e.do === 'kita' || e.do === 'redeem' || CLAIMS.has(e.do) ? [e.do] : null,
+      actions: open ? null : e.do === 'kan' ? ['ankan', 'kakan', 'minkan'] : e.do === 'kita' || e.do === 'redeem' || CLAIMS.has(e.do) ? [e.do] : null,
       pulse: hand.filter((t) => show.includes(kindOf(t))),
       exchange: e.do === 'exchange' && e.tiles ? pickKinds(hand, kindsOf(e.tiles)) : null,
       dingque: e.do === 'dingque' && e.suit !== undefined ? e.suit : null,
       point: b.point ?? null,
+      quiet: (e.do === 'decide' || e.do === 'ask') && !this.settled,
     };
   }
 
@@ -570,11 +644,18 @@ export class TutorialMatch implements MatchTransport {
       case 'turn': {
         // Throw away the tile just drawn, so every discard is the draw the lesson planned.
         const d = view.drawn;
+        if (d !== null && o.riichi.includes(d) && kindsOf(script?.riichi).includes(kindOf(d))) return { type: 'discard', tile: d, riichi: true };
         if (d !== null && o.discard.includes(d)) return { type: 'discard', tile: d };
+        // straight after a call there is no drawn tile: throw the next one the lesson planned
+        const shed = d === null ? kindsOf(script?.sheds)[view.players[seat]!.melds.length - 1] : undefined;
+        const planned = o.discard.find((t) => kindOf(t) === shed);
+        if (planned !== undefined) return { type: 'discard', tile: planned };
         // The rules may insist on another tile first (a missing-suit tile in Sichuan).
         return { type: 'discard', tile: o.discard[0]! };
       }
       case 'claim':
+        if (o.ron && script?.wins) return { type: 'ron' };
+        if (o.pon[0] && kindsOf(script?.calls).includes(kindOf(o.tile))) return { type: 'pon', tiles: o.pon[0] };
         return { type: 'pass' };
       case 'exchange': {
         const c = o.charleston;

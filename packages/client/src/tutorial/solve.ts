@@ -1,6 +1,7 @@
-/** The move a lesson's current beat asks for, given the decision the player was shown. */
+/** The moves that satisfy a lesson's current beat, given the decision the player was shown. */
 import { decide, persona } from '@mahjong/ai';
-import { kindOf, parseKinds, type Action, type PlayerView, type Suit, type TileId } from '@mahjong/engine';
+import { bestMoves } from './judge.ts';
+import { kindOf, kindToString, parseKinds, type Action, type PlayerView, type Suit, type TileId } from '@mahjong/engine';
 import type { Expect } from './types.ts';
 
 export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): Action | null {
@@ -9,9 +10,12 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
   const ks = (s?: string) => (s ? parseKinds(s) : []);
   switch (e.do) {
     case 'next':
+    case 'ask':
       return null;
-    case 'free':
-      return decide(view, persona('owl'), () => 0.5);
+    case 'play':
+      return bestMoves(view)[0] ?? null;
+    case 'decide':
+      return solutions(e, view, exchange)[0] ?? null;
     case 'discard':
     case 'riichi': {
       if (o.kind !== 'turn') return null;
@@ -55,4 +59,14 @@ export function solve(e: Expect, view: PlayerView, exchange: TileId[] | null): A
       if (o.kind !== 'dingque') return null;
       return { type: 'dingque', suit: (e.suit ?? o.suggested) as Suit };
   }
+}
+
+/** Every right answer: one for an ordinary beat, several where the learner decides. */
+export function solutions(e: Expect, view: PlayerView, exchange: TileId[] | null): Action[] {
+  if (e.do === 'play') return bestMoves(view);
+  const moves = e.do === 'decide'
+    ? e.choices.flatMap(({ right, move }): Expect[] =>
+        !right ? [] : move.do === 'discard' && move.tile ? parseKinds(move.tile).map((k) => ({ do: 'discard', tile: kindToString(k) })) : [move])
+    : [e];
+  return moves.map((m) => solve(m, view, exchange)).filter((a) => a !== null);
 }
