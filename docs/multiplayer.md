@@ -8,11 +8,11 @@ Up to four people play at one table (three in Sanma and Kawuxing), others can wa
 | Players reach it | directly (WebRTC), or through a public broker where no direct way exists | by WebSocket |
 | The host leaves for good | the table ends | someone else becomes host |
 | The host reloads | the table comes back, game and all | nothing happens to it |
-| Needs | free public services, best effort | a machine to run on |
+| Needs | free public services, best effort | [a machine to run on](deployment.md#a-server-of-your-own) |
 
 `serverEnabled` in `net/config.ts` decides which one a page is. In development `?p2p` tries the static way on the Bun server.
 
-What a server of our own, or other services, would add is in [multiplayer-opportunities.md](multiplayer-opportunities.md).
+What a server of our own, or other services, would add is in [multiplayer-opportunities.md](multiplayer-opportunities.md). Where and how to run one is in [deployment.md](deployment.md).
 
 ## For players
 

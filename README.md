@@ -92,13 +92,13 @@ Open [the game](https://jptech.github.io/mahjong/) and choose **Play with friend
 
 The host's browser runs the game, so keep that page open, and play with people you trust: that device holds every hand. Finding each other relies on free public services, which are best effort. [Playing with friends](docs/multiplayer.md) explains how it works, what those services see, and what to try when a network gets in the way.
 
-**With a server of your own,** run `bun run start` on any machine that allows WebSockets. The screens are the same, but the server holds the table, so the host can leave, no player's device knows the hands, and nothing depends on public services. [What multiplayer could do next](docs/multiplayer-opportunities.md) compares places to run it.
+**With a server of your own,** run `bun run start` on any machine that allows WebSockets. The screens are the same, but the server holds the table, so the host can leave, no player's device knows the hands, and nothing depends on public services. [Putting the game online](docs/deployment.md) compares places to run it, and [what multiplayer could do next](docs/multiplayer-opportunities.md) says what more it would allow.
 
 Everyone at a table needs the same version of the game. After an update, reload the page.
 
 ## Architecture
 
-Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md), [playing with friends](docs/multiplayer.md), [lessons](docs/lessons.md) and [languages](docs/localization.md).
+Working on the code, yourself or with a coding agent? Start with [AGENTS.md](AGENTS.md): commands, the repo map, the rules that keep the design sound, and how to verify a change. Deeper notes are in [docs/](docs/): [architecture](docs/architecture.md), [rulesets and bots](docs/rulesets.md), [client](docs/client.md), [playing with friends](docs/multiplayer.md) and [what could come next](docs/multiplayer-opportunities.md), [deployment](docs/deployment.md), [lessons](docs/lessons.md) and [languages](docs/localization.md).
 
 ```
 packages/
@@ -157,6 +157,6 @@ Rules were checked against these references. Where traditions disagree, the rule
 
 ## Deployment and license
 
-The [Pages workflow](.github/workflows/pages.yml) builds the static client on pushes to `main`. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys.
+The [Pages workflow](.github/workflows/pages.yml) builds the static client on pushes to `main`. To deploy a fork, select GitHub Actions as the Pages source. The static site needs no game server or API keys. [Putting the game online](docs/deployment.md) has the details, and how to run a server of your own.
 
 Mahjong is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The fonts and derived glyphs use the SIL Open Font License ([Kaisei Decol](assets/fonts/KaiseiDecol-OFL.txt), [Alegreya Sans](assets/fonts/AlegreyaSans-OFL.txt), [Noto Serif SC](assets/fonts/NotoSerifSC-OFL.txt)). The static build includes these notices in `licenses.txt`.

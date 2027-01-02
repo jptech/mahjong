@@ -7,6 +7,8 @@ Browser mahjong has fourteen rulesets (Riichi, Hong Kong Old Style, Sichuan Bloo
 | a ruleset, scoring, options, the engine or the bots | [docs/rulesets.md](docs/rulesets.md) |
 | how a match runs: host, transports, the wire protocol, saves | [docs/architecture.md](docs/architecture.md) |
 | playing with friends: codes, connections, the relay, the public services | [docs/multiplayer.md](docs/multiplayer.md) |
+| what multiplayer gets next: a broker of our own, a server, matchmaking | [docs/multiplayer-opportunities.md](docs/multiplayer-opportunities.md) |
+| where the game runs: the Pages workflow, a server of our own | [docs/deployment.md](docs/deployment.md) |
 | screens, the 3D table, styles, art, fonts | [docs/client.md](docs/client.md) |
 | lessons, drills or the practice coach | [docs/lessons.md](docs/lessons.md) |
 | any words a player sees, or a language | [docs/localization.md](docs/localization.md) |

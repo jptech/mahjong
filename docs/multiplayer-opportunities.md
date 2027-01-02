@@ -15,7 +15,7 @@ Playing with friends works today without a server of ours ([multiplayer.md](mult
 | Step | Cost | Size | Solves |
 | --- | --- | --- | --- |
 | 1. A broker with an account of our own | $0 | an hour | 3, 4 |
-| 2. The Bun server on a small machine, with a domain | $2–7 a month | a day | 1, 2, 3, 4 |
+| 2. The Bun server on [a small machine](deployment.md#a-server-of-your-own), with a domain | $2–7 a month | a day | 1, 2, 3, 4 |
 | 3. Hand the table to another browser | $0 | 2–4 days | 1 on the static site |
 | 4. Public tables and matchmaking, on the server of step 2 | as 2 | 1–2 weeks | 5 |
 | 5. Accounts, ratings, turn-by-turn play with notifications | as 2, plus a database | weeks | |
@@ -48,18 +48,7 @@ The `ICE` build setting takes any of them. A whole evening for four is a few meg
 
 The Bun server in this repository already does all of this today; it only needs a place to run: the host can leave, no player holds the hidden tiles, games survive restarts, connections always work, and a link opens in any browser.
 
-| Place | Cost | Notes |
-| --- | --- | --- |
-| [Fly.io](https://fly.io/docs/about/pricing/) | $2.19–3.69 a month | Runs as is. Tokyo, Singapore, San Jose. Best fit for China and the US together |
-| [Railway](https://docs.railway.com/pricing/plans) | $5 a month including use | Runs as is. Singapore, California, Virginia, Amsterdam |
-| [Render](https://render.com/docs/free) | $0, or $7 | The free one sleeps after 15 minutes, needs a minute to wake and forgets running games |
-| [Cloudflare Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) | $0 within limits | Needs a port: a Worker in front, `Transport` over its sockets, `MatchStore` on its storage. The free plan fits one object awake all day |
-| [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | $0, card needed | A whole machine to look after. Idle ones may be taken back |
-| A Mac at home with a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) | $0 | For one evening. The address changes each time |
-
-**Recommendation:** Fly.io in Tokyo for groups across the Pacific (China about 95 ms, and no player has to host), or San Jose for groups within North America, with a domain of our own. One process holds all rooms in memory, so run exactly one.
-
-Before a public launch: a Dockerfile, a persistent volume for `DATA_DIR`, and a limit on rooms per address. Rate limits, message checks and saving at shutdown exist.
+**Recommendation:** Fly.io with a domain of our own, in Tokyo for groups across the Pacific (China about 95 ms, and no player has to host) or in San Jose for groups within North America. [Putting the game online](deployment.md#a-server-of-your-own) compares the hosts, says how to set one up, and lists what is missing before a public launch.
 
 **Both editions at once** are possible: the static site could try the server first and host in the browser when it is down. Small once a server exists: `serverEnabled` becomes a question asked at run time, and links name the edition.
 
