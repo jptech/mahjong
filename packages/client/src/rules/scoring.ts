@@ -11,6 +11,7 @@ const drawNotes: Record<string, string> = {
   'nagashi mangan': 'Discarding only terminals and honors, with none claimed, earns a mangan payment.',
   'flower pig': 'Players still holding their missing suit pay the maximum hand value to each remaining player who cleared theirs.',
   'not ready': 'Players who cleared their missing suit but were still unready pay each ready player the value of their best wait.',
+  'first reveal': 'The first player to reveal pays each opponent 1 point when nobody wins.',
   'kong refund': 'Players who finished unready return any kong payments they kept.',
 };
 
@@ -129,6 +130,21 @@ function explainValue(view: TableView, w: WinRecord): string[] {
         (raw > fan ? `The table caps ${raw} fan at ${fan}. ` : '') + `10 points × ${points(2 ** fan)} (${fan} fan) = ${base} points.`,
         w.tsumo ? `Each remaining opponent pays ${base}${extra ? ` plus ${extra} for the self-draw` : ''}.`
           : w.transfers.some((t) => t.reason === 'call transfer') ? `${provider} also gives up the income from the last kong.` : `${provider} alone pays.`,
+      ];
+    }
+    case 'kawuxing': {
+      const { product = basePoints, cap = basePoints } = summary;
+      const factors = items.filter((i) => i.value > 1).map((i) => i.value);
+      const shares = [...new Set(w.transfers.map((t) => t.amount))].sort((a, b) => a - b);
+      const doubled = shares.length > 1 || shares[0]! > basePoints;
+      const worth = (n: number) => `${points(n)} ${n === 1 ? 'point' : 'points'}`;
+      return [
+        (factors.length > 1 ? `${factors.join(' × ')} = ${points(product)}` : `The hand is worth ${worth(product)}`) +
+          (product > cap ? `, and the limit stops each payment at ${points(cap)}.` : '.'),
+        (w.tsumo ? 'Each opponent pays this amount.' : `${provider} pays this amount.`) +
+          (doubled ? ' It is doubled, up to the limit, for a player whose own hand was revealed.' : ''),
+        ...(w.transfers.some((t) => t.reason === 'revealed liability')
+          ? ['The winner’s hand was revealed and the discarder’s was not, so the discarder also pays the other opponent’s share.'] : []),
       ];
     }
     case 'sanma':

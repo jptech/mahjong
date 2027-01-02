@@ -4,7 +4,7 @@
  */
 import { VARIANTS, type Action, type GameEvent, type PlayerView, type RulesetConfig, type Seat } from '@mahjong/engine';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export interface DeadlineInfo {
   /** Milliseconds of base time for this decision. */
@@ -168,7 +168,7 @@ export function validAction(x: unknown): x is Action {
   if (!isObj(x) || typeof x['type'] !== 'string') return false;
   switch (x['type']) {
     case 'discard':
-      return isTile(x['tile']) && (x['riichi'] === undefined || typeof x['riichi'] === 'boolean');
+      return isTile(x['tile']) && [x['riichi'], x['reveal']].every((flag) => flag === undefined || typeof flag === 'boolean');
     case 'kita':
     case 'kakan':
       return isTile(x['tile']);

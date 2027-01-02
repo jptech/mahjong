@@ -155,7 +155,8 @@ export const kawuxing: Variant = {
     return {
       transfers: first === undefined ? [] : others(g, first).map((to) => ({ from: first, to, amount: 1, reason: 'first reveal' })),
       notes: first === undefined ? [] : [{ seat: first, text: 'Revealed first, and nobody won' }],
-      tenpai: shown.map((s) => s.seat).sort(), reveal: [], dealerRepeats: true,
+      // a closed hand that was ready stays closed, so there is no list of ready players to give
+      tenpai: [], reveal: [], dealerRepeats: true,
     };
   },
   dealerRepeatsAfterWin: (g) => nextDealer(g.dealer, g.hand!.wins) === g.dealer,

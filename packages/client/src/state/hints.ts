@@ -4,7 +4,7 @@
  * alone, so a hand that is one tile from complete but has no yaku, too few faan or the wrong
  * pattern is not called ready to win.
  */
-import { countIds, drawOutlook, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId } from '@mahjong/engine';
+import { countIds, drawOutlook, getVariant, JOKER, kindOf, readyDrawCount, shanten, waitOutlook, type Meld, type PlayerView, type TileId, type TurnOptions } from '@mahjong/engine';
 import { seenCounts } from '@mahjong/ai';
 import { stakesOf } from './match.ts';
 
@@ -47,12 +47,24 @@ export interface DiscardHint {
   reason?: string;
   /** A closed hand that wins on discards only once riichi is declared. */
   needsRiichi: boolean;
+  /** A hand that wins on more discards once it is laid open. */
+  needsReveal?: boolean;
   /** The scorer awards Double Riichi for this declaration. */
   doubleRiichi?: boolean;
 }
 
+/** How a discard may declare a ready hand: with riichi, or by laying the hand open. */
+export interface Declared {
+  riichi?: boolean;
+  reveal?: boolean;
+}
+
+/** The declaration these rules offer, and the discards that may make it. */
+export const declaration = (o: TurnOptions): { how: Declared; tiles: TileId[] } =>
+  o.reveal ? { how: { reveal: true }, tiles: o.reveal } : { how: { riichi: true }, tiles: o.riichi };
+
 /** What holding `tiles` (the concealed hand after a discard or a call) amounts to. */
-export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?: Meld[]; discarding?: TileId; riichi?: boolean; canRiichi?: boolean } = {}): DiscardHint | null {
+export function handHint(view: PlayerView, tiles: readonly TileId[], o: Declared & { melds?: Meld[]; discarding?: TileId; canRiichi?: boolean; canReveal?: boolean } = {}): DiscardHint | null {
   if (view.seat === null) return null;
   const me = view.players[view.seat]!;
   const rules = getVariant(view.variant).coreRules(view.config.opts);
@@ -61,7 +73,7 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   const held = card ? tiles : tiles.filter((t) => t < 136);
   const unseen = seenCounts(view).unseen;
   const outlook = waitOutlook(view, held, {
-    melds, ...(o.riichi ? { riichi: true } : {}),
+    melds, ...(o.riichi ? { riichi: true } : {}), ...(o.reveal ? { reveal: true } : {}),
     ...(rules.lastCopy && o.discarding !== undefined ? { proposedDiscards: [kindOf(o.discarding)] } : {}),
   });
   const own = new Set(me.discards.map((d) => kindOf(d.tile)));
@@ -85,12 +97,15 @@ export function handHint(view: PlayerView, tiles: readonly TileId[], o: { melds?
   if (o.canRiichi && rules.riichi && closed && !me.riichi && !o.riichi && !furiten && waits.some((w) => !w.ron)) {
     needsRiichi = waitOutlook(view, held, { melds, riichi: true }).every((w) => !!w.ron);
   }
+  // the same question for a hand that could be laid open
+  const needsReveal = !!o.canReveal && !o.reveal && !furiten && waits.some((w) => !w.ron) &&
+    waitOutlook(view, held, { melds, reveal: true }).every((w) => !!w.ron);
   const ready = winning.some((w) => w.left > 0);
-  const improving = !ready && !o.riichi && o.discarding !== undefined
+  const improving = !ready && !o.riichi && !o.reveal && o.discarding !== undefined
     ? readyDrawCount(view, held, unseen, { melds, discarding: o.discarding })
     : 0;
   const distance = ready ? 0 : improving ? 1 : Math.max(2, card?.progress(held, melds) ?? shanten(countIds(held), melds.length, rules.forms));
-  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(doubleRiichi ? { doubleRiichi } : {}), ...(passedUntil ? { passedUntil } : {}), ...(reason && ways !== 'any' ? { reason } : {}) };
+  return { shanten: distance, waits, improving, furiten, ways, needsRiichi, ...(needsReveal ? { needsReveal } : {}), ...(doubleRiichi ? { doubleRiichi } : {}), ...(passedUntil ? { passedUntil } : {}), ...(reason && ways !== 'any' ? { reason } : {}) };
 }
 
 /** A view never changes once made, so what each discard leaves is worked out once per view. */
@@ -111,20 +126,23 @@ export function finalDiscardNote(view: PlayerView, tile: TileId): string | null 
   return 'The wall is empty. If nobody wins on this discard, the hand ends in a draw.';
 }
 
+const discards = (opts: TurnOptions, o: Declared): TileId[] => (o.riichi ? opts.riichi : o.reveal ? opts.reveal ?? [] : opts.discard);
+
 /** What discarding `tile` leaves you with. */
-export function discardHint(view: PlayerView, tile: TileId, o: { riichi?: boolean } = {}): DiscardHint | null {
+export function discardHint(view: PlayerView, tile: TileId, o: Declared = {}): DiscardHint | null {
   if (view.seat === null || !view.wall.remaining || view.fourKansAbort) return null;
   const opts = view.options;
-  if (opts?.kind !== 'turn' || !(o.riichi ? opts.riichi : opts.discard).includes(tile)) return null;
+  if (opts?.kind !== 'turn' || !discards(opts, o).includes(tile)) return null;
   const ids = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   if (!ids.includes(tile)) return null;
   let byTile = memo.get(view);
   if (!byTile) memo.set(view, (byTile = new Map()));
-  const key = `${tile}${o.riichi ? 'r' : ''}`;
+  const key = `${tile}${o.riichi ? 'r' : o.reveal ? 'o' : ''}`;
   if (byTile.has(key)) return byTile.get(key) ?? null;
   // riichi can be suggested only where the engine offers it with this very tile
   const canRiichi = opts.riichi.includes(tile);
-  const hint = handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, ...(o.riichi ? { riichi: true } : {}) });
+  const canReveal = opts.reveal?.includes(tile);
+  const hint = handHint(view, ids.filter((t) => t !== tile), { discarding: tile, canRiichi, canReveal, ...o });
   byTile.set(key, hint);
   return hint;
 }
@@ -165,11 +183,11 @@ export interface DiscardField {
   readyChoices: number;
 }
 
-/** Looks at every tile the engine would let you discard now (the riichi discards, when declaring). */
-export function discardField(view: PlayerView, o: { riichi?: boolean } = {}): DiscardField | null {
+/** Looks at every tile the engine would let you discard now (or to declare with, when declaring). */
+export function discardField(view: PlayerView, o: Declared = {}): DiscardField | null {
   const opts = view.options;
   if (opts?.kind !== 'turn') return null;
-  const tiles = o.riichi ? opts.riichi : opts.discard;
+  const tiles = discards(opts, o);
   let field: DiscardField | null = null;
   const seenKinds = new Set<number>();
   for (const t of tiles) {
@@ -225,6 +243,7 @@ export function waysNote(h: DiscardHint): string | null {
         : `Some tiles complete the shape without winning (${lower(h.reason)}).`;
     case 'selfDraw':
       if (h.reason === 'Self-draw or rob a kong') return 'Draw the tile yourself or rob an added kong. Ordinary discards cannot win.';
+      if (h.needsReveal) return 'This hand is too small to win on a discard. Draw the tile yourself, or reveal the hand and a discard wins too.';
       if (h.reason === 'Self-draw only') return 'You must draw the winning tile yourself at this table.';
       return `A discard would not win (${lower(h.reason)}): only a tile you draw yourself does.${h.needsRiichi ? ' Declare riichi and a discard wins too.' : ''}`;
     case 'none':

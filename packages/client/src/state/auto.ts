@@ -1,6 +1,6 @@
 /**
  * Moves the table makes for you: the auto-win, no-calls and auto-discard switches, and the throw a
- * riichi hand has no choice about. A pure choice among the options the engine offers.
+ * locked hand (after riichi, or once revealed) has no choice about. A pure choice among the options the engine offers.
  */
 import type { Action, PlayerView } from '@mahjong/engine';
 
@@ -27,7 +27,8 @@ export function autoMove(view: PlayerView, autos: Autos): Action | null {
   if (o.kita?.length || o.redeem?.length) return null;
   const drawn = view.drawn;
   if (drawn === null || !o.discard.includes(drawn)) return null;
-  // after riichi the drawn tile must go back, unless it can be a concealed kan
-  const forced = view.seat !== null && !!view.players[view.seat]!.riichi && o.discard.length === 1 && (!o.ankan.length || autos.pass);
+  // a locked hand must throw the drawn tile back, unless it can be a kan
+  const me = view.seat === null ? null : view.players[view.seat]!;
+  const forced = !!(me?.riichi || me?.reveal) && o.discard.length === 1 && (!(o.ankan.length || o.kakan.length) || autos.pass);
   return autos.discard || forced ? { type: 'discard', tile: drawn } : null;
 }

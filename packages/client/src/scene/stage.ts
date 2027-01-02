@@ -16,7 +16,7 @@ import {
   WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { dealOrder, HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type WinRecord } from '@mahjong/engine';
+import { dealOrder, HIDDEN, kindOf, WIND_KANJI, type GameEvent, type PlayerView, type Seat, type TileId, type WinRecord } from '@mahjong/engine';
 import type { Atlas } from '../art/atlas.ts';
 import { Celebration } from './celebrate.ts';
 import { Dice } from './dice.ts';
@@ -410,6 +410,21 @@ export class Stage {
       for (const id of ids) mark(`id:${id}`);
     };
 
+    /** Hands that lie face up: their tiles already have ids, and only a tile drawn since is hidden. */
+    const open = new Map<Seat, TileId[]>();
+    if (!plan.dealing) for (const p of prev?.players ?? []) if (p.reveal) open.set(p.seat, p.reveal.tiles);
+    /** Turn a hand over, pushed from one end to the other as a player lays it down. */
+    const layDown = (seat: Seat, ids: TileId[]) => {
+      if (seat !== me && !open.has(seat)) {
+        const n = Math.min(count[seat]!, ids.length);
+        tr.apply(Array.from({ length: n }, (_, i): [string, string] => [hidden(seat, i), `id:${ids[i]}`]));
+      }
+      ids.forEach((id, i) => {
+        plan.delays.set(`id:${id}`, t + 60 + i * 28);
+        plan.moves.set(`id:${id}`, { dur: 420, arc: 0.4 });
+      });
+    };
+
     for (const e of events) {
       switch (e.type) {
         case 'handStart': {
@@ -436,6 +451,8 @@ export class Stage {
           break;
         }
         case 'draw': {
+          // at the very end of a wall the head can reach tiles the tail has already given
+          if (!e.tail) while (prevTail.has(head) || newTail.slice(0, tailIdx).includes(head)) head++;
           const pos = e.tail ? (newTail[tailIdx++] ?? view.wall.size - 1) : head++;
           const key = me === e.seat ? `id:${e.tile}` : hidden(e.seat, count[e.seat]!);
           tr.apply([[`w:${pos}`, key]]);
@@ -488,6 +505,11 @@ export class Stage {
           }
           plan.cues.push({ at: t, event: e });
           t += STEP;
+          if (e.reveal) {
+            layDown(e.seat, e.reveal);
+            open.set(e.seat, e.reveal);
+            t += STEP;
+          }
           break;
         }
         case 'call':
@@ -500,7 +522,12 @@ export class Stage {
             mark(`id:${added}`);
           } else {
             const mask = fromHand.includes(HIDDEN) ? `k:${e.seat}:${view.players[e.seat]!.melds.length - 1}` : undefined;
-            if (me !== e.seat) takeHidden(e.seat, fromHand, false, mask);
+            const shown = open.get(e.seat);
+            if (me !== e.seat && shown) {
+              const drawn = fromHand.find((id) => !shown.includes(id));
+              if (drawn !== undefined) tr.apply([[hidden(e.seat, count[e.seat]! - 1), `id:${drawn}`]]);
+              count[e.seat]! -= fromHand.length;
+            } else if (me !== e.seat) takeHidden(e.seat, fromHand, false, mask);
             else count[e.seat]! -= fromHand.length;
             for (const [i, id] of e.meld.tiles.entries()) mark(mask ? `${mask}:${i}` : `id:${id}`);
           }
@@ -535,19 +562,7 @@ export class Stage {
           break;
         }
         case 'handEnd': {
-          for (const r of e.result.revealed) {
-            if (r.seat !== me) {
-              const n = count[r.seat]!;
-              const batch: [string, string][] = [];
-              for (let i = 0; i < Math.min(n, r.tiles.length); i++) batch.push([hidden(r.seat, i), `id:${r.tiles[i]}`]);
-              tr.apply(batch);
-            }
-            // pushed over from one end to the other, as a player lays down a finished hand
-            r.tiles.forEach((id, i) => {
-              plan.delays.set(`id:${id}`, t + 60 + i * 28);
-              plan.moves.set(`id:${id}`, { dur: 420, arc: 0.4 });
-            });
-          }
+          for (const r of e.result.revealed) layDown(r.seat, r.tiles);
           plan.cues.push({ at: t, event: e });
           t += 400;
           break;

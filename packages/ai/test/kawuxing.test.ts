@@ -13,7 +13,7 @@ function opening(hand: string, opts: Record<string, OptionValue> = {}): Action {
 }
 
 test('a wide wait is laid open; a narrow one, or a hand already at the limit, stays closed', () => {
-  const nine = { type: 'discard', tile: expect.any(Number) };
+  const nine: Action = { type: 'discard', tile: expect.any(Number) };
   // 1, 4 and 7 of Bamboo
   expect(opening('22789p23456888s')).toEqual({ ...nine, reveal: true });
   // only the 3 of Dots

@@ -6,8 +6,8 @@ import { getVariant, isRedId, kindOf, type Action, type ClaimOptions, type Playe
 import type { GameSession } from '../../state/session.ts';
 import { seatName, variantOf } from '../../state/session.ts';
 import { SUIT_NAMES, tileInfo } from '../../tiles/names.ts';
-import { callWord } from '../../state/words.ts';
-import { discardField, discardHint, distanceWords, finalDiscardNote, readyDrawWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
+import { CALL_GLYPH, callWord } from '../../state/words.ts';
+import { declaration, discardField, discardHint, distanceWords, finalDiscardNote, readyDrawWords, waitLabel, waysNote, winningLeft } from '../../state/hints.ts';
 import { settings } from '../../state/settings.ts';
 import { Tile } from '../Tile.tsx';
 
@@ -33,6 +33,10 @@ function turnActions(s: GameSession, view: PlayerView, o: TurnOptions): ActionDe
   if (o.riichi.length) {
     const on = s.riichiMode.value;
     out.push({ key: 'riichi', glyph: '立直', label: on ? 'Cancel riichi' : callWord(v, 'riichi'), tone: 'riichi', kbd: 'R', pressed: on, run: () => s.setRiichiMode(!on) });
+  }
+  if (o.reveal?.length) {
+    const on = s.riichiMode.value;
+    out.push({ key: 'reveal', glyph: CALL_GLYPH.reveal, label: on ? 'Keep closed' : callWord(v, 'reveal'), tone: 'riichi', kbd: 'R', pressed: on, run: () => s.setRiichiMode(!on) });
   }
   const mine = [...view.hand, ...(view.drawn !== null ? [view.drawn] : [])];
   for (const k of o.ankan) {
@@ -91,7 +95,7 @@ export function ActionBar({ s, view, menuOpen }: { s: GameSession; view: PlayerV
   const advice = s.advice.value;
   const pulse = (a: ActionDef) => {
     if (lessonPoints) return a.tone !== 'pass' || only?.includes('pass');
-    if (!advice || typeOf(a) !== advice.action || (advice.action === 'riichi' && s.riichiMode.value)) return false;
+    if (!advice || typeOf(a) !== advice.action || ((advice.action === 'riichi' || advice.action === 'reveal') && s.riichiMode.value)) return false;
     // Several chows, red-five choices or kongs can share a verb. Point to exactly one.
     if (typeOf(a) === 'expose' && a.tiles?.length !== advice.callTiles?.length) return false;
     return !a.tiles || !advice.callTiles || advice.callTiles.every((t) => a.tiles!.includes(t));
@@ -275,7 +279,7 @@ export function Prompts({ s, view }: { s: GameSession; view: PlayerView }) {
   if (o.kind === 'turn' && s.riichiMode.value) {
     return (
       <div class="prompt plaque" role="status">
-        <p>Choose the tile to discard with your riichi declaration.</p>
+        <p>{declaration(o).how.reveal ? 'Choose the tile to discard as you reveal your hand.' : 'Choose the tile to discard with your riichi declaration.'}</p>
       </div>
     );
   }
@@ -302,16 +306,19 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
   // while a lesson has a question open, working out what a discard leaves is the exercise
   const hints = st.hints && !s.tutorial?.guide.value.quiet;
   const turn = h.own && hints && o?.kind === 'turn';
-  const allowed = turn ? (s.riichiMode.value ? o.riichi : o.discard) : [];
+  const declaring = turn && s.riichiMode.value ? declaration(o) : null;
+  const allowed = turn ? declaring?.tiles ?? o.discard : [];
   const legal = turn && allowed.includes(h.tile);
   const final = legal ? finalDiscardNote(view, h.tile) : null;
-  const hint = legal ? discardHint(view, h.tile, { riichi: s.riichiMode.value }) : null;
+  const hint = legal ? discardHint(view, h.tile, declaring?.how) : null;
   const note = hint ? waysNote(hint) : null;
   // every other discard on offer, to say how this one compares
-  const field = hint ? discardField(view, { riichi: s.riichiMode.value }) : null;
+  const field = hint ? discardField(view, declaring?.how) : null;
   const choices = new Set(allowed.map(kindOf)).size;
   const blocked = turn && !legal;
-  if (!showName && !hint && !blocked && !final) return null;
+  // everybody can see a revealed hand, and what it waits on
+  const wanted = turn ? view.players.filter((p) => p.seat !== view.seat && p.reveal?.waits.includes(kindOf(h.tile))).map((p) => seatName(s, p.seat)) : [];
+  if (!showName && !hint && !blocked && !final && !wanted.length) return null;
   const rules = variantOf(view).coreRules(view.config.opts);
   const info = tileInfo(kindOf(h.tile), isRedId(h.tile, rules.redFives));
   const cardFlower = rules.cardHand && info.kind >= 34 && info.kind < 42;
@@ -349,6 +356,7 @@ export function TileTip({ s, view }: { s: GameSession; view: PlayerView }) {
       ) : null}
       {showName && thrown ? <small class="muted">{thrown.tsumogiri ? 'Drawn and thrown straight back' : 'Discarded from the hand'}</small> : null}
       {blocked ? <span class="warn">You can't discard this tile now.</span> : null}
+      {wanted.length ? <span class="warn">{wanted.join(' and ')} {wanted.length > 1 ? 'are' : 'is'} waiting on this tile.</span> : null}
       {final ? <span>{final}</span> : null}
       {hint ? (
         <div class="tip-hint">

@@ -95,7 +95,7 @@ function NameGate({ onDone }: { onDone: () => void }) {
       }}
     >
       <p class="lede" style={{ margin: 0, color: 'var(--ivory-2)', maxWidth: '56ch' }}>
-        Invite two friends for Three-player Riichi or up to three for the other styles. Empty seats are filled by the house. Choose the name the others will see.
+        Invite up to three friends, or two for a three-player style. Empty seats are filled by the house. Choose the name the others will see.
       </p>
       <label class="field" style={{ maxWidth: '360px' }}>
         <span>Your name</span>

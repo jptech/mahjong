@@ -34,7 +34,7 @@ for (const { id, name } of VARIANT_LIST) {
       expect(patternDescription(id, item), message).toBe(e.description);
       if (/yakuman/i.test(e.value)) expect(item.value, message).toBe(e.value === 'Double yakuman' ? 2 : 1);
       else if (/limit|fence/i.test(e.value)) expect(item.limit, message).toBe(true);
-      else expect(item.value, message).toBe(parseInt(e.value, 10));
+      else expect(item.value, message).toBe(parseInt(e.value.replace('×', ''), 10));
     }
   });
 }

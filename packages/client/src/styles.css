@@ -990,6 +990,21 @@ details.more {
   color: var(--cinnabar);
   font-weight: 700;
 }
+.chip.reveal {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.35rem;
+  background: #f1ebdf;
+  color: var(--cinnabar);
+  font-weight: 700;
+}
+.chip.reveal .tiles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  padding: 2px 0;
+}
 .chip.won {
   background: var(--cinnabar);
   color: #fff;
@@ -3691,10 +3706,19 @@ body[data-still] *::after {
   }
 }
 @media (max-width: 600px) and (orientation: portrait) {
+  /* three abreast: a revealed hand names up to two waits beside the word, more go below it */
+  .chip.reveal {
+    gap: 0 0.25rem;
+    padding: 0 0.3rem;
+  }
+  .chip.reveal .tile {
+    --w: 14px !important;
+  }
   /* A missing suit, win or riichi badge adds a row to the opponent scoreboard. */
   .hud { --coach-top: 122px; }
   .hud:has(.plate:not(.rel0) .chip) { --coach-top: 146px; }
-  .hud:has(.plate:not(.rel0) .chip:nth-child(2)) { --coach-top: 170px; }
+  .hud:has(.plate:not(.rel0) :is(.chip:nth-child(2), .chip.reveal .tile:nth-child(3))) { --coach-top: 170px; }
+  .hud:has(.plate:not(.rel0) .chip) .notices { top: var(--coach-top); }
   .hud:has(.coach) .notices { top: calc(var(--coach-top) + 32vh + 6px); }
   /* the far side of the table matters least: the card sits there, under the opponents */
   .coach {

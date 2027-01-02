@@ -33,6 +33,7 @@ The Learn screen follows one path: the basics (rules, mostly told), *Play well* 
   - `{ do: 'discard', tile: '4z' }` offers only North winds. Any other move gets a nudge instead of being played.
   - `{ do: 'kan' }` includes all three actions. The engine offers `ankan` or `kakan` on a turn and `minkan` on a claim.
   - `{ do: 'kita' }` sets aside a North and draws a replacement from `wall.tail`. See `sanma-1`.
+  - `{ do: 'reveal', tile: '8s' }` lays the ready hand open with that discard. See `kawuxing-1`.
   - American hands use `{ do: 'expose', tiles: '3m1j' }` for the player's own tiles in a called group and `{ do: 'redeem', tile: '3m' }` for a trade. See `american-2`.
   - A Charleston pass uses `{ do: 'exchange', tiles: '45m8p' }`. A vote or courtesy offer uses `{ do: 'exchange', count: 0 }`. Give each scripted opponent a `passes` array of their first three passes in right, across, left order. They then vote to stop and offer zero. See `american-1`.
   - `{ do: 'pass' }` keeps Pass visible and hides the other claim buttons. See `hk-2` for passing a chow to protect the minimum faan.
@@ -119,11 +120,14 @@ wall: {
 `advise(view, nameOf)` (`tutorial/coach.ts`) asks the strongest house persona for the move and for what it rested on (`explain(view, persona('owl'), …)`), then says so from public facts only. The reason given is the one that decided the move, in this order:
 - the tile is in your missing suit
 - safety decided it (`explanation.defensive`): who is threatening and why, and whether the tile is certainly safe (and by which rule) or only the least likely to deal in
+- another player's open hand waits on every tile that could go
 - the discard leaves the hand ready: that is the reason, with the waits and how many copies are unseen
 - it doesn't fit the hand you're building (a named plan: a flush, All Simples, All Pungs, Seven Pairs)
 - for Seven Pairs and All Pungs, that it is the hardest of your single tiles to match
 - otherwise, for a hand of runs: a lone honor, a tile with no neighbours, an end tile
 - it costs the hand least
+
+Whenever you hold tiles an open hand is waiting on, the sentence ends by saying which to keep and for whom (`openWaits`). Where a hand could be revealed and the house player would not, it says to keep it closed. Where the house player gives up a ready hand for a better one, it says how many winning tiles being ready now would leave.
 
 Two rules keep the sentences honest:
 

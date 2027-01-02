@@ -83,7 +83,7 @@ function play(variant: VariantId, opts: Opts, seed: string) {
 for (const v of VARIANT_LIST.filter((x) => x.optionDefs.some((d) => d.key === 'stakes'))) {
   test(`${v.id}: the house plays the same at any stakes, and the result sheet explains what was paid`, () => {
     const short: Opts = v.optionDefs.some((d) => d.key === 'hands') ? { hands: 4 } : { length: 'east' };
-    expect(seatCount({ variant: v.id, opts: short })).toBe(4);
+    expect(seatCount({ variant: v.id, opts: short })).toBe(v.id === 'kawuxing' ? 3 : 4);
     const startingPoints = v.optionDefs.find((d) => d.key === 'startingPoints')!.choices!.at(-1)!.value;
     const one = play(v.id, short, `same-${v.id}`), ten = play(v.id, { ...short, stakes: 10, startingPoints }, `same-${v.id}`);
     expect(ten.moves).toEqual(one.moves);
