@@ -1,5 +1,4 @@
 /** Boot the UI and keep the tile atlas, audio and active match in sync. */
-import { KEYS } from './state/storage.ts';
 import { render } from 'preact';
 import { effect, signal } from '@preact/signals';
 import { App } from './ui/App.tsx';
@@ -10,9 +9,9 @@ import { settings } from './state/settings.ts';
 import { sound } from './audio/sfx.ts';
 import { roomById } from './scene/rooms.ts';
 import { stageRef } from './ui/game/Game.tsx';
-import { pendingInvite, resumeOnline } from './ui/Online.tsx';
+import { pendingInvite } from './ui/Online.tsx';
 import { INVITE } from './net/pairing.ts';
-import { serverEnabled } from './net/nearby.ts';
+import { invitation, pendingTable, resumeTable } from './state/tables.ts';
 
 render(<App />, document.getElementById('app')!);
 
@@ -51,19 +50,22 @@ async function boot() {
   if (params.has('debug') || params.has('autoplay')) Object.assign(globalThis, { __mj: { session, atlas, settings, screen, stage: stageRef } });
   if (params.has('autoplay')) (globalThis as { __autoplay?: boolean }).__autoplay = true;
   if (params.get('autoplay') === 'hold') (globalThis as { __autoplayHold?: boolean }).__autoplayHold = true;
-  const room = params.get('room');
-  if (location.hash.startsWith(INVITE)) {
-    pendingInvite.value = location.hash;
-    history.replaceState(null, '', location.pathname);
-    screen.value = 'online';
-  } else if (room && serverEnabled) {
-    sessionStorage.setItem(KEYS.join, room.toUpperCase());
-    history.replaceState(null, '', location.pathname);
-    screen.value = 'online';
-  } else {
+  if (!openInvitation()) {
     screen.value = 'title';
-    resumeOnline();
+    resumeTable();
   }
+  // a link opened in a tab that already has the game changes only what follows the #
+  window.addEventListener('hashchange', () => session.value === null && openInvitation());
+}
+
+/** The page was opened from an invitation: go to that table. */
+function openInvitation(): boolean {
+  const code = invitation();
+  if (location.hash.startsWith(INVITE)) pendingInvite.value = location.hash;
+  else if (code) pendingTable.value = code;
+  else return false;
+  screen.value = 'online';
+  return true;
 }
 
 void boot();

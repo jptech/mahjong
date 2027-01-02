@@ -1,17 +1,19 @@
 /**
- * Shared lobby and match client. WebSockets can reconnect automatically, while a lost
- * nearby connection needs a new pairing before it can reclaim a seat.
+ * The client of a lobby, wherever that is: on the server, in this page or in another player's
+ * browser (links.ts). Holds the room, the chat and the running match, measures the connection, and
+ * comes back by itself after a drop.
  */
 import { pack, t } from '../i18n/index.ts';
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import type { Level } from '@mahjong/ai';
 import type { Action, RulesetConfig, Seat } from '@mahjong/engine';
-import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type RoomInfo, type ServerMessage, type TimingConfig } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, type ClientMessage, type GameUpdate, type QuickPhrase, type RoomInfo, type ServerMessage, type TableInfo, type TimingConfig } from '@mahjong/protocol';
+import type { Channel } from './channel.ts';
 import type { MatchTransport } from './transport.ts';
 import { KEYS } from '../state/storage.ts';
-import { NearbyGuest, NearbyHost, type Nearby } from './nearby.ts';
+import type { Link } from './links.ts';
+import { MeetError, type MeetFailure, type MeetStep } from './meet.ts';
 
-const TOKEN_KEY = KEYS.token;
 const ROOM_KEY = KEYS.room;
 /** How long after the last sign of a room we still try to return to it on load. */
 const ROOM_MEMORY_MS = 6 * 60 * 60 * 1000;
@@ -23,7 +25,7 @@ function rememberRoom(code: string): void {
     /* storage full or blocked */
   }
 }
-function forgetRoom(): void {
+export function forgetRoom(): void {
   try {
     localStorage.removeItem(ROOM_KEY);
   } catch {
@@ -48,9 +50,13 @@ export function rememberedRoom(): string | null {
 }
 
 export interface ChatLine {
+  id: number;
   from: string;
   seat: Seat | null;
   text: string;
+  phrase?: QuickPhrase;
+  you: boolean;
+  /** When it arrived, by this page's own clock (performance.now). */
   at: number;
 }
 
@@ -58,12 +64,16 @@ export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'rep
 
 function errorText(code: string, message: string): string {
   switch (code) {
-    case 'room_not_found': return t('No room has that code. Check it with the host.');
-    case 'room_full': return t('That room is full.');
+    case 'room_not_found': return t('No table has that code. Check it with the host.');
+    case 'room_full': return t('That table is full.');
     case 'seat_taken': return t('Someone else took that seat.');
     case 'too_many_players': return t('Four people are seated. Open a seat before switching to three-player rules.');
     case 'not_ready': return t('Everyone seated needs to be ready first.');
     case 'not_host': return t('Only the host can do that.');
+    case 'removed': return t('The host removed you from the table.');
+    case 'room_closed': return t('The host ended the table.');
+    case 'bad_protocol': return t('This table uses a different version of the game. Reload the page on every device.');
+    case 'session_replaced': return t('Your seat is open in another tab.');
     case 'rate_limited': return t('Slow down a little — too many messages.');
     case 'chat_rate_limited': return t('You are sending messages too quickly.');
     case 'server_full': return t('The server is full right now. Try again in a minute.');
@@ -74,132 +84,207 @@ function errorText(code: string, message: string): string {
   }
 }
 
+function failureText(why: MeetFailure): string {
+  switch (why) {
+    case 'nobody': return t('No table answers to that code. Check it with the host, whose page must stay open.');
+    case 'offline': return t('The services that connect players cannot be reached. Check your internet connection.');
+    default: return t('Your networks would not let the two browsers connect. Try another network, such as a phone hotspot.');
+  }
+}
+
+/** Codes after which the lobby will not have us back. */
+const FINAL = new Set(['removed', 'room_closed', 'bad_protocol', 'session_replaced']);
+
+const PING_EVERY = 8000;
+/** Pings without any answer before the connection counts as lost. */
+const PING_MISSES = 3;
+const WELCOME_WITHIN = 12_000;
+/** A host who reloads is back in seconds, one who walks to another room in minutes. */
+const GIVE_UP = 6 * 60_000;
+const RETRY_MAX = 15_000;
+
 export class OnlineClient {
   readonly state = signal<ConnState>('connecting');
+  /** How far a first connection to another browser has come. */
+  readonly step = signal<MeetStep>('looking');
+  /** How the frames travel. */
+  readonly path = signal<Channel['path'] | null>(null);
   readonly room = signal<RoomInfo | null>(null);
+  readonly tables = signal<TableInfo[]>([]);
   readonly chat = signal<ChatLine[]>([]);
   readonly error = signal<string | null>(null);
   readonly name = signal('');
-  private ws: WebSocket | null = null;
-  private retry = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private joinTimer: ReturnType<typeof setTimeout> | null = null;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** Round trip to the lobby, ms. */
+  readonly latency = signal<number | null>(null);
+  private channel: Channel | null = null;
+  private dialing: AbortController | null = null;
+  private tries = 0;
+  private lostAt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private welcomeTimer: ReturnType<typeof setTimeout> | undefined;
+  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private unanswered = 0;
   private gameListeners = new Set<(u: GameUpdate) => void>();
   private lastGame: GameUpdate | null = null;
   private outbox: ClientMessage[] = [];
   private greeted = false;
-  private closedByUser = false;
-  readonly latency = signal<number | null>(null);
+  /** Has been at this table before: its host may only be reloading. */
+  private known = false;
+  private ended = false;
+  private nextLine = 1;
 
   constructor(
     private profile: { name: string; avatar: string },
-    readonly nearby?: Nearby,
+    readonly link: Link,
   ) {
-    if (nearby) {
-      this.joinTimer = setTimeout(() => {
-        this.error.value = t('The table did not respond. Ask the host for a new invite.');
-        this.close();
-      }, 15000);
-      nearby.receive = raw => this.receive(raw);
-      nearby.disconnected = () => {
-        if (this.closedByUser) return;
-        this.error.value = this.state.value === 'outdated' ? t('Different game versions. Reload the game on both devices.')
-          : this.state.value === 'replaced' ? t('Your seat is open in another tab.')
-          : t('Table disconnected. If the host is still playing, pair again in this tab to return to your seat.');
-        this.close();
-      };
-      this.hello(nearby instanceof NearbyGuest ? nearby.token : undefined);
-    } else this.connect();
+    this.dial();
     document.addEventListener('visibilitychange', this.onVisible);
+    window.addEventListener('online', this.onNetwork);
   }
 
-  private hello(token?: string): void {
-    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) });
+  /** The table is in a browser, this one or another. */
+  get hosted(): boolean {
+    return this.link.kind !== 'server';
   }
 
-  private receive(raw: string): void {
-    if (this.closedByUser) return;
+  // ───────────────────────────── connection ─────────────────────────────
+
+  private dial(): void {
+    if (this.ended) return;
+    clearTimeout(this.retryTimer);
+    const dialing = (this.dialing = new AbortController());
+    this.link.open(dialing.signal, (s) => (this.step.value = s)).then(
+      (channel) => {
+        if (this.ended || this.dialing !== dialing) return channel.close();
+        this.dialing = null;
+        this.use(channel);
+      },
+      (e: unknown) => {
+        if (this.ended || this.dialing !== dialing) return;
+        this.dialing = null;
+        const why = e instanceof MeetError ? e.why : 'offline';
+        if (this.link.kind === 'server' || (this.known && this.link.kind === 'code' && Date.now() - this.lostAt < GIVE_UP)) this.retry();
+        else this.end(this.known ? t('The table did not come back. The host may have closed it.') : failureText(why));
+      },
+    );
+  }
+
+  private use(channel: Channel): void {
+    this.channel = channel;
+    this.greeted = false;
+    this.unanswered = 0;
+    channel.onMessage = (text) => {
+      if (this.channel === channel) this.receive(text);
+    };
+    channel.onClose = (code) => {
+      if (this.channel === channel) this.lost(code);
+    };
+    const token = this.link.token();
+    this.raw({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.profile.name, avatar: this.profile.avatar, ...(token ? { token } : {}) });
+    this.welcomeTimer = setTimeout(() => this.hangUp(), WELCOME_WITHIN);
+  }
+
+  /** Drop the connection ourselves, as if it had been lost. */
+  private hangUp(): void {
+    const channel = this.channel;
+    if (!channel) return;
+    this.lost();
+    channel.close();
+  }
+
+  private lost(code?: number): void {
+    this.channel = null;
+    this.greeted = false;
+    clearTimeout(this.welcomeTimer);
+    clearInterval(this.pingTimer);
+    batch(() => {
+      this.path.value = null;
+      this.latency.value = null;
+    });
+    if (this.ended) return;
+    if (code === 4000) return this.end(errorText('bad_protocol', ''), 'outdated');
+    if (code === 4001) return this.end(errorText('session_replaced', ''), 'replaced');
+    if (this.link.kind === 'table' || this.link.kind === 'paired') return this.end(t('Connection lost. If the host is still playing, pair again to return to your seat.'));
+    this.lostAt ||= Date.now();
+    // a channel that opens and then says nothing is no better than none
+    if (!this.known && this.hosted && this.tries >= 2) return this.end(failureText('blocked'));
+    this.state.value = this.known ? 'reconnecting' : 'connecting';
+    this.retry();
+  }
+
+  private retry(): void {
+    const delay = Math.min(RETRY_MAX, 500 * 2 ** this.tries++) * (0.75 + Math.random() * 0.5);
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.dial(), delay);
+  }
+
+  /** Something has changed for the better: do not wait for the next try. */
+  private onNetwork = () => {
+    if (this.ended || this.channel || this.dialing) return;
+    this.tries = 0;
+    this.dial();
+  };
+
+  private onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    this.onNetwork();
+    if (!this.greeted) return;
+    // a page that slept may hold a connection that died: find out now
+    this.ping();
+    if (this.room.value?.phase === 'playing') this.send({ t: 'resync' });
+  };
+
+  private ping = (): void => {
+    if (this.unanswered >= PING_MISSES) return this.hangUp();
+    this.unanswered++;
+    const rtt = this.latency.value;
+    this.raw({ t: 'ping', at: performance.now(), ...(rtt !== null && this.link.kind !== 'table' ? { rtt } : {}) });
+  };
+
+  // ───────────────────────────── messages ─────────────────────────────
+
+  private receive(text: string): void {
+    this.unanswered = 0;
     let m: ServerMessage;
     try {
-      m = JSON.parse(raw);
+      m = JSON.parse(text) as ServerMessage;
     } catch {
       return;
     }
     if (m && typeof m.t === 'string') this.handle(m);
   }
 
-  private onVisible = () => {
-    if (document.visibilityState === 'visible') {
-      if (this.state.value === 'reconnecting' && this.retryTimer) {
-        clearTimeout(this.retryTimer);
-        this.retryTimer = null;
-        this.connect();
-      } else if (this.state.value === 'open' && this.room.value?.phase === 'playing') this.send({ t: 'resync' });
-    }
-  };
-
-  private connect(): void {
-    this.greeted = false;
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    } catch {
-      this.scheduleReconnect();
-      return;
-    }
-    this.ws = ws;
-    ws.onopen = () => this.hello(localStorage.getItem(TOKEN_KEY) ?? undefined);
-    ws.onmessage = ev => this.receive(String(ev.data));
-    ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.pingTimer) clearInterval(this.pingTimer);
-      if (this.closedByUser) return;
-      if (ev.code === 4000) {
-        this.state.value = 'outdated';
-        return;
-      }
-      if (ev.code === 4001) {
-        this.state.value = 'replaced';
-        return;
-      }
-      this.scheduleReconnect();
-    };
-  }
-
-  private scheduleReconnect(): void {
-    this.state.value = 'reconnecting';
-    const delay = Math.min(15000, 500 * 2 ** this.retry) * (0.75 + Math.random() * 0.5);
-    this.retry++;
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null;
-      this.connect();
-    }, delay);
-  }
-
   private handle(m: ServerMessage): void {
     switch (m.t) {
       case 'welcome':
-        if (!this.nearby) localStorage.setItem(TOKEN_KEY, m.token);
-        if (this.nearby instanceof NearbyGuest) this.nearby.remember(m);
-        this.name.value = m.name;
+        clearTimeout(this.welcomeTimer);
+        this.link.remember(m.token);
         this.greeted = true;
-        this.retry = 0;
-        this.state.value = 'open';
-        for (const q of this.outbox.splice(0)) this.send(q);
-        if (this.pingTimer) clearInterval(this.pingTimer);
-        this.pingTimer = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 15000);
+        this.known = true;
+        this.tries = this.lostAt = 0;
+        batch(() => {
+          this.name.value = m.name;
+          this.state.value = 'open';
+          this.path.value = this.channel?.path ?? null;
+        });
+        for (const q of this.outbox.splice(0)) this.raw(q);
+        clearInterval(this.pingTimer);
+        this.pingTimer = setInterval(this.ping, PING_EVERY);
+        this.ping();
+        // the second one reports the first one's time
+        setTimeout(() => this.greeted && this.ping(), 1500);
         break;
       case 'room':
-        if (m.room && this.joinTimer) clearTimeout(this.joinTimer);
+        // back at a table whose host gave our place away, or there for the first time
+        if (!m.room && this.link.code) {
+          this.joinRoom(this.link.code);
+          break;
+        }
         this.room.value = m.room;
         if (!m.room) this.lastGame = null;
-        if (!this.nearby) {
+        if (this.link.kind === 'server') {
           if (m.room) rememberRoom(m.room.code);
           else forgetRoom();
-        } else if (!m.room && this.nearby instanceof NearbyGuest) {
-          this.joinRoom(this.nearby.details.code);
         }
         break;
       case 'game':
@@ -207,50 +292,73 @@ export class OnlineClient {
         for (const l of this.gameListeners) l(m.update);
         break;
       case 'chat':
-        this.chat.value = [...this.chat.value.slice(-99), { from: m.from, seat: m.seat, text: m.text, at: m.at }];
+        this.chat.value = [...this.chat.value.slice(-99), { id: this.nextLine++, from: m.from, seat: m.seat, text: m.text, you: m.you ?? false, at: performance.now(), ...(m.phrase ? { phrase: m.phrase } : {}) }];
         break;
-      case 'pong':
-        this.latency.value = Math.round(performance.now() - m.at);
+      case 'tables':
+        this.tables.value = m.tables;
         break;
-      case 'error': {
-        if (m.code === 'bad_protocol') this.state.value = 'outdated';
-        if (m.code === 'session_replaced') this.state.value = 'replaced';
-        const text = errorText(m.code, m.message);
-        this.error.value = text;
-        if (this.nearby && !this.room.value) {
-          this.close();
-          return;
-        }
-        setTimeout(() => {
-          if (this.error.value === text) this.error.value = null;
-        }, 5000);
+      case 'pong': {
+        const now = Math.max(0, Math.round(performance.now() - m.at));
+        const was = this.latency.value;
+        // one slow answer is not a slow connection
+        this.latency.value = Math.min(60_000, was === null ? now : Math.round(was * 0.6 + now * 0.4));
         break;
       }
+      case 'error':
+        if (m.code === 'late') {
+          // the clock ran out while the move was on its way; see what was played instead
+          this.send({ t: 'resync' });
+          break;
+        }
+        if (m.code === 'rejected') this.send({ t: 'resync' });
+        if (FINAL.has(m.code) && (this.hosted || m.code !== 'removed')) {
+          this.end(errorText(m.code, m.message), m.code === 'bad_protocol' ? 'outdated' : m.code === 'session_replaced' ? 'replaced' : 'closed');
+          break;
+        }
+        // the lobby is there but the table is not, or has no room for us
+        if (this.link.code && !this.room.value) {
+          this.end(errorText(m.code, m.message));
+          break;
+        }
+        this.complain(errorText(m.code, m.message));
+        break;
     }
   }
 
-  send(m: ClientMessage): void {
-    if (this.closedByUser) return;
-    if (this.nearby && (this.greeted || m.t === 'hello')) return this.nearby.send(m);
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && (this.greeted || m.t === 'hello' || m.t === 'ping')) this.ws.send(JSON.stringify(m));
-    else if (m.t !== 'ping') this.outbox.push(m);
+  private complain(text: string): void {
+    this.error.value = text;
+    setTimeout(() => {
+      if (this.error.value === text && !this.ended) this.error.value = null;
+    }, 5000);
   }
 
-  createRoom(config: RulesetConfig, level: Level, timing?: TimingConfig): void {
-    this.send({ t: 'createRoom', config, level, ...(timing ? { timing } : {}) });
+  private raw(m: ClientMessage): void {
+    this.channel?.send(JSON.stringify(m));
   }
+
+  send(m: ClientMessage): void {
+    if (this.ended) return;
+    if (this.greeted) return this.raw(m);
+    // a move made while cut off is asked for again once the table is back
+    if (m.t !== 'action' && m.t !== 'resync' && m.t !== 'browse') this.outbox.push(m);
+  }
+
+  createRoom(config: RulesetConfig, level: Level, listed: boolean, timing?: TimingConfig): void {
+    this.send({ t: 'createRoom', config, level, listed, ...(timing ? { timing } : {}) });
+  }
+  /** Join to play: an open seat if there is one. */
   joinRoom(code: string): void {
-    this.send({ t: 'joinRoom', code: code.trim() });
+    this.send({ t: 'joinRoom', code: code.trim().slice(0, 12), sit: true });
   }
-  leaveRoom(): boolean {
-    if (this.nearby instanceof NearbyHost && !confirm(t('End this table for everyone? The game cannot be resumed.'))) return false;
+
+  /** Leave the table, and end it if it is ours. */
+  leaveRoom(): void {
     this.send({ t: 'leaveRoom' });
     // drop the room locally at once, so nothing routes back to a table we are leaving
     this.room.value = null;
     this.lastGame = null;
-    if (this.nearby) this.close();
+    if (this.hosted) this.close();
     else forgetRoom();
-    return true;
   }
 
   /** The running match as a transport (valid while the room is playing). */
@@ -275,19 +383,30 @@ export class OnlineClient {
     };
   }
 
-  close(): void {
-    if (this.closedByUser) return;
-    this.closedByUser = true;
+  /** It is over, and the player should know why. */
+  private end(why: string, state: ConnState = 'closed'): void {
+    this.error.value = why;
+    this.close(state);
+  }
+
+  close(state: ConnState = 'closed'): void {
+    if (this.ended) return;
+    this.ended = true;
     document.removeEventListener('visibilitychange', this.onVisible);
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    if (this.joinTimer) clearTimeout(this.joinTimer);
-    if (this.pingTimer) clearInterval(this.pingTimer);
-    this.ws?.close(1000);
-    this.nearby?.close();
-    if (this.nearby) {
-      this.room.value = null;
+    window.removeEventListener('online', this.onNetwork);
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.welcomeTimer);
+    clearInterval(this.pingTimer);
+    this.dialing?.abort();
+    const channel = this.channel;
+    this.channel = null;
+    channel?.close();
+    this.link.close();
+    batch(() => {
+      if (this.hosted) this.room.value = null;
       this.lastGame = null;
-    }
-    this.state.value = 'closed';
+      this.path.value = null;
+      this.state.value = state;
+    });
   }
 }

@@ -2,7 +2,7 @@
  * Wire protocol shared by client, local host and server. Every message is a JSON object with a
  * `t` (type) field. Incoming messages are validated before use; anything malformed is rejected.
  */
-import { VARIANTS, type Action, type GameEvent, type PlayerView, type RulesetConfig, type Seat } from '@mahjong/engine';
+import { VARIANTS, type Action, type GameEvent, type PlayerView, type RulesetConfig, type Seat, type VariantId } from '@mahjong/engine';
 
 export const PROTOCOL_VERSION = 5;
 
@@ -84,7 +84,7 @@ export interface TableInfo {
   /** The host's name and portrait. */
   host: string;
   avatar: string;
-  variant: string;
+  variant: VariantId;
   seats: number;
   open: number;
   phase: RoomInfo['phase'];
@@ -161,7 +161,8 @@ export type ServerMessage =
  * - room_not_found, room_full, not_in_room, not_host, not_seated, seat_taken, not_ready, bad_phase
  * - bad_config (unknown variant), bad_persona, bad_level
  * - removed: the host took you off the table. room_closed: the host ended the table for everyone
- * - rejected: the match refused an `action` (message holds the reason, e.g. "stale decision")
+ * - rejected: the match refused an `action` (message holds the reason)
+ * - late: the decision an `action` answers is no longer open (its time ran out on the way)
  * - internal: unexpected server error (logged); the request had no effect or a partial one
  */
 export type ErrorCode =
@@ -188,6 +189,7 @@ export type ErrorCode =
   | 'removed'
   | 'room_closed'
   | 'rejected'
+  | 'late'
   | 'internal';
 
 // ───────────────────────────── validation ─────────────────────────────

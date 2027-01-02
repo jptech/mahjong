@@ -1,5 +1,6 @@
 import { pack, t, tr } from '../../i18n/index.ts';
 import { useEffect, useState } from 'preact/hooks';
+import { online } from '../../state/app.ts';
 import { WIND_KANJI, type PlayerView, type Seat } from '@mahjong/engine';
 import type { DeadlineInfo } from '@mahjong/protocol';
 import type { GameSession } from '../../state/session.ts';
@@ -10,6 +11,8 @@ import { SUIT_NAMES, suitName } from '../../tiles/names.ts';
 import { settings } from '../../state/settings.ts';
 import { change, LONG, sum, TIGHT, unitOf, worth, writer } from '../../state/money.ts';
 import { relSeat } from '../../scene/layout.ts';
+import { lineText } from '../../state/talk.ts';
+import { Signal, useSpeech } from '../Chat.tsx';
 import { HandStatus } from './HandStatus.tsx';
 import { Tile } from '../Tile.tsx';
 
@@ -48,6 +51,8 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
   const roomy = innerWidth >= 1200 && innerHeight >= 640;
   const cut = roomy ? Infinity : LONG;
   const write = writer(view, cut);
+  const friends = s.transport.kind === 'online' ? online.value : null;
+  const speech = useSpeech(friends);
   return (
     <>
       {view.players.map((p) => {
@@ -58,6 +63,8 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
         const thinking = active && !isYou && view.phase === 'turn';
         const delta = result?.deltas[p.seat] ?? 0;
         const name = isYou ? t('You') : nameOfSeat(d, p.seat);
+        const said = speech.get(p.seat);
+        const rtt = !friends || friends.link.kind === 'table' && isYou ? undefined : isYou ? friends.latency.value : d?.rtt;
         const prefix = d?.kind === 'bot' ? name.indexOf(' ') + 1 : 0;
         return (
           <div key={p.seat} class={`plate rel${rel}${active ? ' active' : ''}`} aria-label={t('{name}, {wind} seat, {sum}', { name, wind: tr(['East', 'South', 'West', 'North'][p.wind]!), sum: worth(view, p.points) })}>
@@ -78,12 +85,14 @@ export function Plates({ s, view }: { s: GameSession; view: PlayerView }) {
                     <i />
                   </span>
                 ) : null}
+                {d?.kind === 'human' && d.connected && typeof rtt === 'number' ? <Signal rtt={rtt} /> : null}
               </div>
               <div class="score num" style={{ '--chars': sum(view, p.points, cut).length }}>
                 <CountUp value={p.points * unit} format={write} />
                 {result && delta !== 0 ? <span class={`delta ${delta > 0 ? 'up' : 'down'}`}>{change(view, delta, roomy ? LONG : TIGHT)}</span> : null}
               </div>
             </div>
+            {said ? <div key={said.id} class="speech" role="status">{lineText(said)}</div> : null}
             {isYou && settings.value.hints && !s.tutorial?.guide.value.quiet ? <HandStatus view={view} /> : null}
             <div class="chips">
               {p.riichi ? <span class="chip riichi">{p.riichi.double ? t('Double riichi') : t('Riichi##declared')}</span> : null}

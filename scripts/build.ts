@@ -1,7 +1,9 @@
 /**
  * Static production build of the browser client: `bun run build` → dist/.
  *
- * Static hosts support solo and nearby tables. The Bun server also enables WebSocket rooms.
+ * A static site has everything: games with friends run in the host's browser (docs/multiplayer.md).
+ * The public services that connect them can be replaced, each by a JSON array:
+ *   BROKERS='["wss://user:password@host/mqtt"]' TRACKERS='["wss://…"]' ICE='[{"urls":"stun:…"}]' bun run build
  */
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -11,6 +13,15 @@ const outdir = resolve(root, 'dist');
 
 await rm(outdir, { recursive: true, force: true });
 
+/** A JSON array from the environment, as source text. */
+function list(name: string): string {
+  const text = process.env[name];
+  if (!text) return 'null';
+  const value: unknown = JSON.parse(text);
+  if (!Array.isArray(value)) throw new Error(`${name} must be a JSON array`);
+  return JSON.stringify(value);
+}
+
 const started = performance.now();
 const result = await Bun.build({
   entrypoints: [resolve(root, 'packages/client/index.html')],
@@ -18,7 +29,13 @@ const result = await Bun.build({
   minify: true,
   sourcemap: 'none',
   target: 'browser',
-  define: { __STATIC_BUILD__: 'true', 'process.env.NODE_ENV': '"production"' },
+  define: {
+    __STATIC_BUILD__: 'true',
+    __BROKERS__: list('BROKERS'),
+    __TRACKERS__: list('TRACKERS'),
+    __ICE__: list('ICE'),
+    'process.env.NODE_ENV': '"production"',
+  },
 });
 
 if (!result.success) {

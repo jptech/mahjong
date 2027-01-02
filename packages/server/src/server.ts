@@ -4,8 +4,10 @@
  *   /assets/*  files under the repo's assets/ directory (no traversal, no dotfiles)
  *   /ws        WebSocket endpoint (JSON text frames, permessage-deflate)
  *   /health    JSON status
+ *   /lan       this computer's address on the local network, for a browser on this computer
  */
 import { realpathSync, statSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { resolve, sep } from 'node:path';
 import type { HTMLBundle, Server } from 'bun';
 import type { Client, Lobby } from './rooms.ts';
@@ -46,6 +48,15 @@ export function requestNetwork(address: string | undefined, forwarded: string | 
   return trustProxy && last ? networkOf(last) : undefined;
 }
 
+/** The address other devices on the local network reach this computer at: an invitation to localhost goes nowhere. */
+export function lanAddress(interfaces = networkInterfaces()): string | null {
+  const all = Object.values(interfaces).flatMap((x) => x ?? []).filter((x) => x.family === 'IPv4' && !x.internal && !x.address.startsWith('169.254.'));
+  // home networks first: virtual machines and VPNs like the others
+  const rank = (a: string) => (a.startsWith('192.168.') ? 0 : a.startsWith('10.') ? 1 : 2);
+  return all.map((x) => x.address).sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+const LOOPBACK = /^(::1|127\.|::ffff:127\.)/;
+
 export function createServer(o: ServerOptions): Server<WsData> {
   const { lobby } = o;
   const log = o.log ?? ((m: string) => console.log(`[server] ${m}`));
@@ -63,6 +74,8 @@ export function createServer(o: ServerOptions): Server<WsData> {
           { ok: true, uptime: Math.round(process.uptime()), ...lobby.stats() },
           { headers: { 'Cache-Control': 'no-store' } },
         ),
+      // nobody else has any business with it
+      '/lan': (req: Request, server: Server<WsData>) => (LOOPBACK.test(server.requestIP(req)?.address ?? '') && !req.headers.has('x-forwarded-for') ? Response.json({ address: lanAddress() }, { headers: { 'Cache-Control': 'no-store' } }) : notFound()),
       '/assets/*': (req: Request) => (assetsDir ? serveAsset(req, assetsDir, production) : notFound()),
       '/ws': (req, server) => {
         if (!lobby.canAccept) return new Response('server full', { status: 503, headers: { 'Retry-After': '30' } });

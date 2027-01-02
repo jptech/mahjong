@@ -1,0 +1,197 @@
+/**
+ * A table without a direct connection: some networks let no browser through, and then the game's
+ * messages travel sealed over the same brokers that introduced the two. Brokers promise nothing, so
+ * every frame is numbered, acknowledged, put in order and sent again until it has arrived. A hand
+ * comes to 30–140 KB for each guest, after compression.
+ */
+import { realScheduler, type Scheduler } from '@mahjong/host';
+import { MAX_FRAME, type Channel } from './channel.ts';
+import type { Bytes } from './seal.ts';
+
+const DATA = 1, FIN = 2, PING = 4;
+const HEAD = 9;
+/** Messages that belong together leave in one frame. */
+const GATHER = 12;
+const RESEND_MIN = 1200;
+const RESEND_MAX = 6000;
+/** Something is said at least this often, so that silence means the other end is gone. */
+const BEAT = 10_000;
+const SILENT_BEATS = 4;
+const MAX_WAITING = 400;
+/** How long a goodbye waits for what was said before it. */
+const LAST_WORDS = 3000;
+
+export async function deflate(text: string): Promise<Bytes> {
+  return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+}
+
+/** Throws when it is not deflated text, or longer than `max`. */
+export async function inflate(data: Bytes, max: number): Promise<string> {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts: Bytes[] = [];
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) return await new Blob(parts).text();
+    if ((size += value.length) > max) {
+      await reader.cancel();
+      throw new Error('too long');
+    }
+    parts.push(value);
+  }
+}
+
+export class RelayChannel implements Channel {
+  readonly path = 'relay' as const;
+  onMessage: (text: string) => void = () => {};
+  onClose: () => void = () => {};
+  private texts: string[] = [];
+  private gather: unknown = null;
+  private nextOut = 1;
+  private waiting = new Map<number, { frame: Promise<Bytes>; at: number; tries: number }>();
+  private nextIn = 1;
+  private early = new Map<number, string[]>();
+  private reading = new Set<number>();
+  /** The number of the other end's goodbye, once it has come. */
+  private last = Infinity;
+  private farewell: unknown = null;
+  private resend: unknown = null;
+  private beat: unknown;
+  private silent = 0;
+  private closed = false;
+
+  constructor(
+    /** Pass a frame on. `again`: the quick way did not work, try every way. */
+    private readonly pass: (frame: Bytes, again: boolean) => void,
+    private readonly clock: Scheduler = realScheduler,
+    /** It is over, and nothing more will come or go. */
+    private readonly ended: () => void = () => {},
+  ) {
+    this.beat = clock.setTimeout(() => this.onBeat(), BEAT);
+  }
+
+  send(text: string): void {
+    if (this.closed) return;
+    this.texts.push(text);
+    this.gather ??= this.clock.setTimeout(() => this.flush(), GATHER);
+  }
+
+  private flush(): void {
+    this.gather = null;
+    if (!this.texts.length || this.closed) return;
+    if (this.waiting.size >= MAX_WAITING) return this.end();
+    const body = deflate(JSON.stringify(this.texts.splice(0)));
+    const seq = this.nextOut++;
+    const frame = body.then((b) => this.frame(DATA, seq, b));
+    this.waiting.set(seq, { frame, at: this.clock.now(), tries: 0 });
+    // even if the channel has closed in the meantime
+    void frame.then((f) => this.stamp(f, false));
+    this.plan();
+  }
+
+  private frame(flags: number, seq: number, body?: Uint8Array): Bytes {
+    const f = new Uint8Array(HEAD + (body?.length ?? 0));
+    const view = new DataView(f.buffer);
+    f[0] = flags;
+    view.setUint32(1, seq);
+    if (body) f.set(body, HEAD);
+    return f;
+  }
+
+  private out(frame: Bytes, again: boolean): void {
+    if (!this.closed) this.stamp(frame, again);
+  }
+
+  /** Every frame carries the latest word on what has arrived here. */
+  private stamp(frame: Bytes, again: boolean): void {
+    new DataView(frame.buffer).setUint32(5, this.nextIn - 1);
+    this.pass(frame.slice(), again);
+  }
+
+  private plan(): void {
+    this.clock.clearTimeout(this.resend);
+    const first = this.waiting.values().next().value;
+    if (!first || this.closed) return;
+    const due = first.at + Math.min(RESEND_MAX, RESEND_MIN * 1.6 ** first.tries);
+    this.resend = this.clock.setTimeout(() => {
+      const now = this.clock.now();
+      // the oldest decides; those sent in the same while go with it
+      for (const w of this.waiting.values()) {
+        if (now - w.at < RESEND_MIN) break;
+        w.at = now;
+        w.tries++;
+        void w.frame.then((f) => this.out(f, true));
+      }
+      this.plan();
+    }, Math.max(0, due - this.clock.now()));
+  }
+
+  /** A frame from the other end, in any order and any number of times. */
+  async receive(frame: Bytes): Promise<void> {
+    if (this.closed || frame.length < HEAD) return;
+    this.silent = 0;
+    const view = new DataView(frame.buffer, frame.byteOffset);
+    const flags = frame[0]!, seq = view.getUint32(1), arrived = view.getUint32(5);
+    let news = false;
+    for (const n of this.waiting.keys()) {
+      if (n > arrived) break;
+      this.waiting.delete(n);
+      news = true;
+    }
+    if (news) this.plan();
+    // answered here and now: a page in the background would keep a timer waiting for a minute
+    if (flags & PING) this.out(this.frame(0, 0), false);
+    if (flags & FIN) {
+      this.last = seq;
+      this.farewell ??= this.clock.setTimeout(() => this.end(), LAST_WORDS);
+      return this.deliver();
+    }
+    if (!(flags & DATA)) return;
+    if (seq < this.nextIn || this.early.has(seq) || this.reading.has(seq) || seq > this.nextIn + MAX_WAITING) return this.out(this.frame(0, 0), false);
+    this.reading.add(seq);
+    let texts: unknown;
+    try {
+      texts = JSON.parse(await inflate(frame.slice(HEAD), MAX_FRAME * 8));
+    } catch {
+      return this.close();
+    }
+    if (!Array.isArray(texts) || !texts.every((t) => typeof t === 'string')) return this.close();
+    this.reading.delete(seq);
+    this.early.set(seq, texts);
+    this.deliver();
+    this.out(this.frame(0, 0), false);
+  }
+
+  private deliver(): void {
+    for (let next; !this.closed && (next = this.early.get(this.nextIn)); ) {
+      this.early.delete(this.nextIn++);
+      for (const t of next) if (!this.closed) this.onMessage(t);
+    }
+    if (this.nextIn >= this.last) this.end();
+  }
+
+  private onBeat(): void {
+    if (++this.silent >= SILENT_BEATS) return this.close();
+    this.out(this.frame(PING, 0), this.silent > 1);
+    this.beat = this.clock.setTimeout(() => this.onBeat(), BEAT);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.flush();
+    const seq = this.nextOut, sent = [...this.waiting.values()].map((w) => w.frame);
+    // what was said last goes ahead of the goodbye, once: nobody is left to send it again
+    void Promise.all(sent).then(() => this.pass(this.frame(FIN, seq), true));
+    this.end();
+  }
+
+  private end(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const t of [this.gather, this.resend, this.beat, this.farewell]) this.clock.clearTimeout(t);
+    this.waiting.clear();
+    this.early.clear();
+    this.onClose();
+    // the goodbye still has to get out
+    this.clock.setTimeout(this.ended, LAST_WORDS);
+  }
+}

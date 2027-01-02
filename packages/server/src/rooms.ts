@@ -40,7 +40,8 @@
  *    seats become bots. ⇒ `room` (phase 'playing') to everyone, then a stream of `game {update}`
  *    (seat-redacted for players, spectator view for the rest). Whenever `update.decisionId` is
  *    non-null, answer with `action {decisionId, action}`; a refusal ⇒ error `rejected` (nothing
- *    changed — the decision is still pending until its deadline).
+ *    changed — the decision is still pending until its deadline), or `late` when the decision was
+ *    no longer open.
  * 4. Match end ⇒ the final `game` update (view.over, standings), then `room` (phase 'finished',
  *    all ready flags reset). Seats are kept (players who left are bots now); the host may change
  *    seats/config and `start` again for a rematch.
@@ -735,7 +736,7 @@ export class Lobby {
     const seat = room.seatOf(s);
     if (seat < 0) return fail('not_seated', 'spectators cannot act');
     const res = room.match.submit(seat, decisionId, action);
-    if (!res.ok) fail('rejected', res.error);
+    if (!res.ok) fail(res.late ? 'late' : 'rejected', res.error);
   }
 
   private resync(s: Session): void {

@@ -320,7 +320,7 @@ describe('matches', () => {
     expect(host.room!.seats[0]).toMatchObject({ kind: 'human', ready: false });
   });
 
-  test('stale or illegal actions are rejected with an error', () => {
+  test('a stale action is late, an illegal one rejected, and both are told apart', () => {
     const env = setup();
     const host = env.conn('Solo');
     host.send({ t: 'createRoom', config: RIICHI_EAST, timing: UNTIMED });
@@ -328,9 +328,9 @@ describe('matches', () => {
     const u = host.updates.at(-1)!;
     expect(u.view.options?.kind).toBe('turn');
     host.send({ t: 'action', decisionId: 'bogus', action: { type: 'pass' } });
-    expect(host.last('error')).toMatchObject({ code: 'rejected', message: 'stale decision' });
+    expect(host.last('error')).toMatchObject({ code: 'late' });
     host.send({ t: 'action', decisionId: u.decisionId, action: { type: 'pon', tiles: [0, 1] } });
-    expect(host.errors).toEqual(['rejected', 'rejected']);
+    expect(host.errors).toEqual(['late', 'rejected']);
     const spectator = env.conn('Spec');
     spectator.send({ t: 'joinRoom', code: host.room!.code });
     spectator.send({ t: 'action', decisionId: u.decisionId, action: { type: 'pass' } });

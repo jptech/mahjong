@@ -34,6 +34,8 @@ export interface Settings {
   lastOpponents: string[];
   /** How hard the house plays. */
   level: Level;
+  /** Show the tables you host to people on your network. */
+  listed: boolean;
 }
 
 const KEY = KEYS.settings;
@@ -64,6 +66,7 @@ const DEFAULTS: Settings = {
   lastOpts: {},
   lastOpponents: ['fox', 'tiger', 'crane'],
   level: 'normal',
+  listed: true,
 };
 
 function load(): Settings {

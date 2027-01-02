@@ -1,0 +1,17 @@
+/** A question before something that cannot be undone. The browser's own would stop the page, and with it a table it hosts. */
+import { useEffect, useRef } from 'preact/hooks';
+
+export function Confirm({ title, text, yes, no, onYes, onNo }: { title: string; text: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+  return (
+    <dialog ref={ref} class="plaque confirm" aria-labelledby="confirm-title" onClose={onNo} onKeyDown={(e) => e.stopPropagation()}>
+      <h3 id="confirm-title">{title}</h3>
+      <p>{text}</p>
+      <div class="confirm-actions">
+        <button class="btn" autoFocus onClick={onNo}>{no}</button>
+        <button class="btn danger" onClick={onYes}>{yes}</button>
+      </div>
+    </dialog>
+  );
+}

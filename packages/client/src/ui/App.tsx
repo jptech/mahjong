@@ -24,7 +24,7 @@ export function App() {
   useLayoutEffect(() => {
     document.documentElement.lang = LANGUAGES.find((l) => l.id === lang.value)!.tag;
     document.title = t('Mahjong');
-    document.querySelector('meta[name="description"]')?.setAttribute('content', t('Learn and play fourteen styles of three- and four-player mahjong including Hong Kong, American, Riichi and Competition Rules. Try a guided lesson, play against the house or invite nearby friends.'));
+    document.querySelector('meta[name="description"]')?.setAttribute('content', t('Learn and play fourteen styles of three- and four-player mahjong including Hong Kong, American, Riichi and Competition Rules. Try a guided lesson, play against the house or with friends anywhere.'));
   }, [lang.value]);
   return (
     <>

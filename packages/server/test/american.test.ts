@@ -111,7 +111,7 @@ test('Garden card online through four deals with private passes, reconnect, clai
         // An old exchange id is invalid even when the next pass uses exactly the same action type.
         expect(decisionId).not.toBe(staleId);
         host.send({ t: 'action', decisionId: staleId, action });
-        expect((await host.next('error')).code).toBe('rejected');
+        expect((await host.next('error')).code).toBe('late');
       }
       if (!reconnected && seat === 1 && passes.length === 1) {
         const c = clients[seat]!;

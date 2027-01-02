@@ -168,7 +168,8 @@ export function VariantList({ variant, onPick, disabled }: { variant: VariantId;
   );
 }
 
-export function LevelPicker({ level, onLevel }: { level: Level; onLevel: (l: Level) => void }) {
+/** One level for every house player. `null` when they have levels of their own, which a choice here evens out. */
+export function LevelPicker({ level, onLevel }: { level: Level | null; onLevel: (l: Level) => void }) {
   return (
     <div class="level-picker">
       <div class="segmented" role="group" aria-label={t('Difficulty')}>
@@ -178,7 +179,7 @@ export function LevelPicker({ level, onLevel }: { level: Level; onLevel: (l: Lev
           </button>
         ))}
       </div>
-      <p class="preset-note" aria-live="polite">{tr(LEVELS.find((l) => l.id === level)?.blurb ?? '')}</p>
+      <p class="preset-note" aria-live="polite">{level ? tr(LEVELS.find((l) => l.id === level)?.blurb ?? '') : t('Each house player has a level of their own.')}</p>
     </div>
   );
 }

@@ -7,9 +7,12 @@ export const KEYS = {
   save: 'mahjong:save:v1',
   token: 'mahjong:token',
   room: 'mahjong:room',
-  /** sessionStorage: a room code from an invite link, waiting for the online screen. */
-  join: 'mahjong:join',
-  nearby: 'mahjong:nearby:v1',
+  /** The table this browser hosts, to open it again after a reload. */
+  table: 'mahjong:table:v1',
+  /** The seat at the last table joined by its code, to return to it. */
+  seat: 'mahjong:seat:v1',
+  /** sessionStorage: what this tab was doing at a table, so that a reload goes straight back. */
+  tab: 'mahjong:tab',
   /** Lessons finished. */
   lessons: 'mahjong:lessons:v1',
   /** Best streaks and the last step chosen in each practice drill. */

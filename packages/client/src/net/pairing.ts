@@ -1,4 +1,9 @@
-/** One offer and one reply per direct connection. No external discovery or relay. */
+/**
+ * Pairing by hand, for two devices on one network with no internet: one offer and one reply per
+ * connection, carried by camera or clipboard. Nothing outside the two devices takes part.
+ */
+import { DirectChannel } from './rtc.ts';
+
 export const INVITE = '#nearby=';
 const REPLY = 'mj-reply-';
 const MAX = 16384;
@@ -44,7 +49,7 @@ export async function unpack(input: string, expected?: PairDetails): Promise<Pai
     }
     const { table, id, code, type, sdp } = JSON.parse(await new Blob(chunks).text());
     if (![table, id].every(v => typeof v === 'string' && /^[a-f0-9]{24}$/.test(v)) ||
-        typeof code !== 'string' || !/^[A-Z2-9]{5}$/.test(code) ||
+        typeof code !== 'string' || !/^[A-Z2-9]{5,6}$/.test(code) ||
         type !== (expected ? 'answer' : 'offer') || typeof sdp !== 'string' || !sdp.startsWith('v=0') ||
         (expected && (expected.id !== id || expected.table !== table || expected.code !== code))) throw Error();
     return { table, code, id, sdp };
@@ -53,71 +58,18 @@ export async function unpack(input: string, expected?: PairDetails): Promise<Pai
   }
 }
 
+/** One side of a hand-made connection. Every address it has goes into the code, since a scan happens once. */
 export class Peer {
-  private pc = new RTCPeerConnection({ iceServers: [] });
-  private channel = this.pc.createDataChannel('mahjong', { negotiated: true, id: 0, ordered: true });
-  private timer = 0;
-  private closed = false;
-  onMessage: (text: string) => void = () => {};
-  onClose: () => void = () => {};
-
-  constructor(open: () => void) {
-    this.channel.onopen = () => {
-      if (!this.closed) open();
-    };
-    this.channel.onmessage = e => {
-      if (typeof e.data !== 'string' || e.data.length > 65536) this.close();
-      else this.onMessage(e.data);
-    };
-    this.channel.onclose = this.channel.onerror = () => this.close();
-    this.pc.onconnectionstatechange = () => {
-      window.clearTimeout(this.timer);
-      if (this.pc.connectionState === 'failed') this.close();
-      if (this.pc.connectionState === 'disconnected') this.timer = window.setTimeout(() => this.close(), 10000);
-    };
-  }
+  readonly channel = new DirectChannel([]);
 
   async describe(details: PairDetails, offer?: string): Promise<string> {
-    if (offer) await this.pc.setRemoteDescription({ type: 'offer', sdp: offer });
-    await this.pc.setLocalDescription(offer ? await this.pc.createAnswer() : await this.pc.createOffer());
-    // Gather before sharing. A scan is a single message and can't trickle more candidates.
-    if (this.pc.iceGatheringState !== 'complete') {
-      await new Promise<void>(resolve => {
-        const timer = window.setTimeout(resolve, 12000);
-        this.pc.onicegatheringstatechange = () => {
-          if (this.pc.iceGatheringState === 'complete') {
-            window.clearTimeout(timer);
-            resolve();
-          }
-        };
-      });
-    }
-    const local = this.pc.localDescription;
-    if (!local) throw new Error('Could not prepare this connection.');
-    return pack(details, local);
+    if (offer) await this.channel.meet({ sdp: offer, ice: [] }, true);
+    else await this.channel.offer();
+    return pack(details, await this.channel.gathered(12_000));
   }
 
   async accept(text: string, details: PairDetails): Promise<void> {
     const { sdp } = await unpack(text, details);
-    await this.pc.setRemoteDescription({ type: 'answer', sdp });
-  }
-
-  send(text: string): void {
-    if (this.closed) return;
-    if (this.channel.readyState !== 'open' || this.channel.bufferedAmount > 1024 * 1024) return this.close();
-    try {
-      this.channel.send(text);
-    } catch {
-      this.close();
-    }
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    window.clearTimeout(this.timer);
-    this.channel.close();
-    this.pc.close();
-    this.onClose();
+    await this.channel.meet({ sdp, ice: [] }, false);
   }
 }

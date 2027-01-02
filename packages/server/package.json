@@ -7,7 +7,9 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./lobby": "./src/rooms.ts"
+    "./lobby": "./src/rooms.ts",
+    "./persist": "./src/persist.ts",
+    "./util": "./src/util.ts"
   },
   "dependencies": {
     "@mahjong/ai": "workspace:*",

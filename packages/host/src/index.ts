@@ -238,10 +238,10 @@ export class MatchHost {
   }
 
   /** Apply a human decision. */
-  submit(seat: Seat, decisionId: string, action: Action): { ok: true } | { ok: false; error: string } {
+  submit(seat: Seat, decisionId: string, action: Action): { ok: true } | { ok: false; error: string; late?: boolean } {
     if (this.disposed) return { ok: false, error: 'match closed' };
     const id = this.decisionIdFor(seat);
-    if (!id || id !== decisionId) return { ok: false, error: 'stale decision' };
+    if (!id || id !== decisionId) return { ok: false, error: 'stale decision', late: true };
     const p = this.pending.get(id);
     if (p) {
       const used = this.sched.now() - p.startedAt - p.lag;

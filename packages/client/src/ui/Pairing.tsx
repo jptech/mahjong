@@ -1,10 +1,15 @@
-/** Camera and text pairing for a single nearby guest. Only the two players exchange codes. */
+/**
+ * Camera and text pairing for one guest at a time, for a network without internet. Only the two
+ * players exchange codes. With internet a table's code does all this by itself (net/meet.ts).
+ */
 import { t } from '../i18n/index.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import encodeQR from 'qr';
 import decodeQR from 'qr/decode.js';
 import { nonce, Peer, unpack, type PairDetails } from '../net/pairing.ts';
-import { NearbyGuest, type NearbyHost } from '../net/nearby.ts';
+import type { TableHost } from '../net/host.ts';
+import { joinPaired } from '../state/tables.ts';
+import { copyText } from './copy.ts';
 
 function Scanner({ read, stop }: { read: (s: string) => void; stop: (error?: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -73,11 +78,10 @@ function Share({ text, invite }: { text: string; invite: boolean }) {
       <div class="pair-copy">
         <input class="input" ref={field} aria-label={invite ? t('Invite') : t('Reply')} readOnly value={text} onFocus={e => e.currentTarget.select()} />
         <button class="btn small" onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(text);
+          if (await copyText(text)) {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
-          } catch {
+          } else {
             field.current?.focus();
             field.current?.select();
           }
@@ -88,16 +92,29 @@ function Share({ text, invite }: { text: string; invite: boolean }) {
 }
 
 interface PairProps {
-  host?: NearbyHost;
-  code?: string;
-  invite?: string;
-  joined: (guest?: NearbyGuest) => void;
-  cancel: () => void;
+  /** The table in this page, to invite to. Without one, this is the guest's side. */
+  host: TableHost | null;
+  code: string | undefined;
+  invite: string;
+  /** Connected, or given up. */
+  done: () => void;
 }
 
-export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
+const supported = typeof RTCPeerConnection !== 'undefined' && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+
+export function Pairing(props: PairProps) {
+  if (supported) return <Pair {...props} />;
+  return (
+    <div class="lobby">
+      <p>{t('Pairing needs a browser with WebRTC and compression support. Try updating your browser.')}</p>
+      <div><button class="btn" onClick={props.done}>{t('Back')}</button></div>
+    </div>
+  );
+}
+
+function Pair({ host, code, invite, done }: PairProps) {
   const [share, setShare] = useState('');
-  const [input, setInput] = useState(invite ?? '');
+  const [input, setInput] = useState(invite);
   const [scan, setScan] = useState(false);
   const [busy, setBusy] = useState(!!host);
   const [error, setError] = useState('');
@@ -118,20 +135,20 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
     window.clearTimeout(timeout.current);
     const pair = pending.current;
     pending.current = null;
-    pair?.peer.close();
+    pair?.peer.channel.close();
   };
   const prepare = async (details: PairDetails, offer?: string) => {
-    const peer = new Peer(() => {
+    const peer = new Peer();
+    peer.channel.onOpen = () => {
       if (pending.current?.peer !== peer) return;
       window.clearTimeout(timeout.current);
       pending.current = null; // ownership passes to the lobby
-      if (host) {
-        host.attach(peer);
-        joined();
-      } else joined(new NearbyGuest(peer, details));
-    });
+      if (host) host.attach(peer.channel);
+      else joinPaired(peer.channel, details);
+      done();
+    };
     pending.current = { peer, details };
-    peer.onClose = () => {
+    peer.channel.onClose = () => {
       if (pending.current?.peer === peer) fail(t('Could not connect. Check that both devices are on the same Wi-Fi and try a new invite.'));
     };
     timeout.current = window.setTimeout(() => fail(t('Pairing expired. Ask for a fresh invite.')), 180000);
@@ -198,7 +215,7 @@ export function Pairing({ host, code, invite, joined, cancel }: PairProps) {
                   </label>
                   <button class="btn" disabled={!input.trim()} onClick={() => submit(input)}>{host ? t('Connect player') : t('Create reply')}</button>
                 </> : null}
-          <button class="link" onClick={cancel}>{failed ? t('Back') : t('Cancel')}</button>
+          <button class="link" onClick={done}>{failed ? t('Back') : t('Cancel')}</button>
         </div>
       </section>
     </div>

@@ -41,6 +41,8 @@ export interface SeatDisplay {
   kind: 'human' | 'bot' | 'open';
   persona?: string;
   connected: boolean;
+  /** Round trip to the table in ms, for people once it is known. */
+  rtt?: number;
   you?: boolean;
 }
 
@@ -460,6 +462,12 @@ export class GameSession {
 
   private say(text: string): void {
     this.announcement.value = text;
+  }
+
+  /** News from around the table: who came, who left, who lost the connection. */
+  news(text: string): void {
+    this.say(text);
+    this.notify(text, 'info');
   }
 
   /** Show a line of news for a few seconds. */

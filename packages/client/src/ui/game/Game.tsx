@@ -1,13 +1,13 @@
 /** The playable table, its HUD and in-game menu. */
 import { pack, para, t, tr } from '../../i18n/index.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { getVariant, type PlayerView, type VariantId } from '@mahjong/engine';
 import { persona } from '@mahjong/ai';
 import { relSeat } from '../../scene/layout.ts';
 import { Stage } from '../../scene/stage.ts';
 import { atlas, go, online, returnTo, rulesPage, screen, session, settingsOpen } from '../../state/app.ts';
-import { NearbyHost } from '../../net/nearby.ts';
 import { formatOf, matchFacts } from '../../state/match.ts';
 import { sum, worth } from '../../state/money.ts';
 import { settings, updateSettings } from '../../state/settings.ts';
@@ -17,6 +17,8 @@ import { ROOM_ART } from '../art.ts';
 import { roomById } from '../../scene/rooms.ts';
 import { wildWord } from '../../state/words.ts';
 import { kindName } from '../../tiles/names.ts';
+import { Chat } from '../Chat.tsx';
+import { LeaveTable, leavingEndsIt } from '../Online.tsx';
 import { RichText, Tile } from '../Tile.tsx';
 import { GardenCard } from './GardenCard.tsx';
 import { Plates } from './Plates.tsx';
@@ -78,13 +80,37 @@ function Notices({ s, view }: { s: GameSession; view: PlayerView }) {
   );
 }
 
-function TopBar({ view, onMenu }: { view: PlayerView; onMenu: () => void }) {
+function TalkIcon() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M3 4.5h14v9H9l-4 3v-3H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+    </svg>
+  );
+}
+
+/** Opens the talk of the table. A dot says there is something you have not read. */
+function TalkButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const last = online.value?.chat.value.at(-1)?.id ?? 0;
+  const [read, setRead] = useState(last);
+  useEffect(() => {
+    if (open) setRead(last);
+  }, [open, last]);
+  const unread = !open && last > read;
+  return (
+    <button class={`icon-btn${unread ? ' unread' : ''}`} aria-label={unread ? t('Chat, new messages') : t('Chat')} aria-expanded={open} onClick={onToggle}>
+      <TalkIcon />
+    </button>
+  );
+}
+
+function TopBar({ view, onMenu, talk }: { view: PlayerView; onMenu: () => void; talk: ComponentChildren }) {
   const { riichi, stakes = 1 } = getVariant(view.variant).coreRules(view.config.opts);
   return (
     <div class="topbar">
       <button class="icon-btn" aria-label={t('Menu')} onClick={onMenu}>
         <MenuIcon />
       </button>
+      {talk}
       <div class="round-card plaque">
         <b>{tr(view.handLabel)}</b>
         <span class="num">
@@ -129,6 +155,7 @@ function DoraCard({ view }: { view: PlayerView }) {
 }
 
 function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
+  const [sure, setSure] = useState(false);
   const leave = () => {
     if (s.tutorial) {
       leaveLesson();
@@ -136,16 +163,16 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
     }
     const isOnline = s.transport.kind === 'online';
     // leave the room first, so the lobby does not route us straight back to this table
-    if (isOnline && online.value && !online.value.leaveRoom()) return;
+    if (isOnline) online.value?.leaveRoom();
     s.close();
     session.value = null;
     go(isOnline ? 'online' : 'title');
   };
   useLayoutEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !sure && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, sure]);
   const view = s.view.value;
   const format = view && formatOf(view.variant, view.config.opts);
   return (
@@ -171,12 +198,13 @@ function Menu({ s, onClose }: { s: GameSession; onClose: () => void }) {
       >
         {view ? t('Rules of {ruleset}', { ruleset: tr(getVariant(view.variant).name) }) : t('Rule book')}
       </button>
-      {s.transport.kind === 'online' && online.value?.nearby instanceof NearbyHost && (
-        <button class="btn quiet" role="menuitem" onClick={() => go('online')}>{t('Reconnect a player')}</button>
-      )}
-      <button class="btn quiet" role="menuitem" onClick={leave}>
-        {s.tutorial ? t('Leave the lesson') : s.transport.kind === 'online' ? t('Leave the table') : t('Save and leave')}
+      {s.transport.kind === 'online' ? (
+        <button class="btn quiet" role="menuitem" onClick={() => go('online')}>{t('Table, players and invites')}</button>
+      ) : null}
+      <button class="btn quiet" role="menuitem" onClick={() => (s.transport.kind === 'online' && online.value && leavingEndsIt(online.value) ? setSure(true) : leave())}>
+        {s.tutorial ? t('Leave the lesson') : s.transport.kind !== 'online' ? t('Save and leave') : online.value?.link.kind === 'table' ? t('End the table') : t('Leave the table')}
       </button>
+      {sure ? <LeaveTable onYes={leave} onNo={() => setSure(false)} /> : null}
       {s.transport.kind === 'local' ? (
         <button class="btn quiet" role="menuitem" aria-pressed={settings.value.coach} onClick={() => {
           onClose();
@@ -193,6 +221,7 @@ export function Game() {
   const s = session.value;
   const host = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
+  const [talk, setTalk] = useState(false);
   const [focus, setFocus] = useState(-1);
 
   // stage lifecycle
@@ -261,6 +290,8 @@ export function Game() {
 
   if (!s) return null;
   const room = roomById(settings.value.room);
+  /** The connection to the other people at the table. */
+  const friends = s.transport.kind === 'online' ? online.value : null;
   const leaveToTitle = () => {
     if (s.tutorial) {
       leaveLesson();
@@ -293,7 +324,13 @@ export function Game() {
       <div class="stage-host" ref={host} />
       {view ? (
         <div class="hud">
-          <TopBar view={view} onMenu={() => setMenu(!menu)} />
+          <TopBar view={view} onMenu={() => {
+            setTalk(false);
+            setMenu(!menu);
+          }} talk={friends ? <TalkButton open={talk} onToggle={() => {
+            setMenu(false);
+            setTalk(!talk);
+          }} /> : null} />
           <DoraCard view={view} />
           {getVariant(view.variant).card ? <GardenCard view={view} /> : null}
           <Plates s={s} view={view} />
@@ -307,6 +344,11 @@ export function Game() {
           <ResultOverlay s={s} view={view} />
           <GameOver s={s} view={view} onLeave={leaveToTitle} onRematch={rematch} />
           {menu ? <Menu s={s} onClose={() => setMenu(false)} /> : null}
+          {friends && talk ? (
+            <div class="drawer talk plaque" role="dialog" aria-label={t('Chat')} onKeyDown={(e) => e.key === 'Escape' && setTalk(false)}>
+              <Chat c={friends} focus />
+            </div>
+          ) : null}
           {s.connection.value !== 'ok' ? <div class="banner plaque">{t('Reconnecting to the table…')}</div> : null}
         </div>
       ) : (
