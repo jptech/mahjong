@@ -205,7 +205,7 @@ describe('stakes', () => {
         expect(more.g.over).toBe(true);
         expect(more.paid).toEqual(times(one.paid, stakes)!);
         expect(more.g.state.points).toEqual(one.g.state.points.map((p) => start + (p - start) * stakes));
-        expect(more.g.state.points.reduce((a, b) => a + b, 0)).toBe(4 * start);
+        expect(more.g.state.points.reduce((a, b) => a + b, 0)).toBe(one.g.state.points.length * start);
         for (const [n, r] of more.results.entries()) {
           const base = one.results[n]!;
           expect(r.deltas).toEqual(base.deltas.map((d) => d * stakes));
@@ -272,6 +272,7 @@ describe('defaults', () => {
     zungjung: ['0e9b414c73c9', '6c5025cb7d15'],
     classical: ['c86f7c9100ac', 'c86f7c9100ac'],
     sanma: ['19f3f81e0dbc', '9738dd272ab3'],
+    kawuxing: ['1a34a238ea14', 'bd55ac23201e'],
     mcr: ['dc6fe0d49497', '5a23d3e68b28'],
     american: ['89d2340d679d', 'a6d23bb8fee3'],
   };

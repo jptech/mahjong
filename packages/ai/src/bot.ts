@@ -34,7 +34,7 @@ import {
   type VariantId,
 } from '@mahjong/engine';
 import { americanMove } from './american.ts';
-import { ALL_KINDS, kindsWhere, meldsCompatible, planShanten, planUkeire, readyChance, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
+import { ALL_KINDS, kindsWhere, meldsCompatible, openWaits, planShanten, planUkeire, readyChance, rulesOf, seenCounts, winChance, yakuhaiKinds, type Plan, type PlanShape, type Seen } from './analysis.ts';
 import { assessThreats, totalDanger, type Threat } from './danger.ts';
 import { lapses, wobble, type Persona } from './personas.ts';
 
@@ -51,6 +51,8 @@ interface Ctx {
   /** Every tile not in view: the wall and the other hands. */
   unseenTotal: number;
   threats: Threat[];
+  /** Waits of opponents' open hands: thrown only when there is nothing else to throw. */
+  barred: ReadonlySet<Kind>;
   rand: Random;
   tilesLeft: number;
   /** Filled in by the decision functions for `explain`. */
@@ -74,7 +76,7 @@ interface Why {
  * amounts, and the same error seldom changes the choice. These keep a level equally hard at every
  * table. (Tuned with `bun run levels`.)
  */
-const MISREAD_SCALE: Partial<Record<VariantId, number>> = { shanghai: 1.7, sichuan: 1.8 };
+const MISREAD_SCALE: Partial<Record<VariantId, number>> = { shanghai: 1.7, sichuan: 1.8, kawuxing: 0.7 };
 
 /** How far off this player's judgement of a hand is, as a factor. Exactly 1 at full skill, with no dice rolled. */
 function misjudge(ctx: Ctx): number {
@@ -214,6 +216,18 @@ function plansFor(ctx: Ctx, melds: Meld[], concealed: number[], tiles: readonly 
       if (shantenKnitted(concealed, melds.length) <= 3) {
         plans.push({ id: 'knitted', label: 'Knitted hand', shape: 'knitted', allowed: base, value: 54 });
       }
+      break;
+    }
+    case 'kawuxing': {
+      // rough multipliers. Two dragon sets point at a hand worth several times a plain one.
+      const dragons = [31, 32, 33].filter((k) => meldKinds.includes(k) || concealed[k]! >= 2).length;
+      const bonus = dragons === 3 ? 3 : 1;
+      plans.push({ id: 'free', label: 'Any hand', shape: 'standard', allowed: base, value: 1.6 * bonus });
+      for (const s of suits.filter((s) => !rules.excludedKinds?.includes(s * 9))) {
+        plans.push({ id: `pure${s}`, label: 'All One Suit', shape: 'standard', allowed: pure(s), value: 5 });
+      }
+      plans.push({ id: 'pungs', label: 'All Pungs', shape: 'pungs', allowed: base, value: 2.6 * bonus });
+      if (closed) plans.push({ id: 'pairs', label: 'Seven Pairs', shape: 'pairs', allowed: base, value: 5 });
       break;
     }
     case 'classical':
@@ -438,7 +452,10 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   const extract = kita !== undefined && (view.players[ctx.seat]!.riichi || (counts[NORTH] === 1 && shantenOrphans(counts) > 2));
   if (!extract && o.kyuushu && shantenOrphans(counts) > 2) return { type: 'kyuushu' };
 
-  const kinds = [...new Set(o.discard.map(kindOf))];
+  let kinds = [...new Set(o.discard.map(kindOf))];
+  // a tile an open hand wins on goes only when every choice is one
+  const safe = kinds.filter((k) => !ctx.barred.has(k));
+  if (safe.length) kinds = safe;
   if (!ctx.tilesLeft || view.fourKansAbort) {
     // There are no more chances to improve. Compare draw qualifications, then deal-in danger.
     const choices = kinds.map(k => {
@@ -492,6 +509,7 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
   }
   for (const t of o.kakan) {
     const k = kindOf(t);
+    if (ctx.barred.has(k)) continue; // it would be robbed
     const c = counts.slice();
     c[k]!--;
     const upgraded = melds.map((m) => (m.type === 'pon' && kindOf(m.tiles[0]!) === k ? { ...m, type: 'kakan' as const, tiles: [...m.tiles, t] } : m));
@@ -530,7 +548,39 @@ function turnDecision(ctx: Ctx, o: TurnOptions): Action {
     }
   }
   note(choice.kind);
-  return { type: 'discard', tile: pickTile(view, o.discard, choice.kind) };
+  const tile = pickTile(view, o.discard, choice.kind);
+  if (o.reveal?.includes(tile) && wantsReveal(ctx, without(tiles, choice.kind), melds)) return { type: 'discard', tile, reveal: true };
+  return { type: 'discard', tile };
+}
+
+/**
+ * Whether to lay a ready hand open. It doubles the win, but careful opponents now keep the tiles it
+ * needs, so it has to be drawn, and what they win is doubled too. Playing the same walls both ways
+ * shows where that pays: the wait must be wide, a little less so for a hand that is worth more, and
+ * never for one that already pays the limit. Once somebody else has revealed, the payments between
+ * the two are doubled anyway, and less is gained.
+ */
+function wantsReveal(ctx: Ctx, rest: TileId[], melds: Meld[]): boolean {
+  if (overlooks(ctx)) return false;
+  const { view, seat, persona } = ctx;
+  const quiet = waitOutlook(view, rest, { melds });
+  let live = 0;
+  let worth = 0;
+  for (const w of waitOutlook(view, rest, { melds, reveal: true })) {
+    const how = w.ron ?? w.tsumo;
+    const before = quiet.find((q) => q.kind === w.kind);
+    if (!how) continue;
+    const left = ctx.seen.unseen[w.kind]!;
+    live += left;
+    // how many times over revealing pays: 2, or 1 at the limit, or more where only an open hand
+    // could win on a discard at all
+    worth += left * (how.basePoints / (before?.ron?.basePoints ?? how.basePoints / 3));
+  }
+  if (!live || worth / live < 1.3) return false;
+  const value = quiet.reduce((n, w) => Math.max(n, (w.ron ?? w.tsumo)?.basePoints ?? 0), 0);
+  const shown = view.players.filter((p) => p.seat !== seat && p.reveal).length;
+  const needed = (value > 1 ? 4.5 : 6.5) + 2 * shown - (worth / live > 2 ? 2 : 0) + 2 * (0.7 - persona.riichi);
+  return live * misjudge(ctx) >= needed;
 }
 
 function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
@@ -558,8 +608,9 @@ function claimDecision(ctx: Ctx, o: ClaimOptions): Action {
     const forced = missing !== null && held.some((t) => suitOf(kindOf(t)) === missing);
     // after a call we must discard: take the best discard
     let best: Eval | null = null;
+    const spare = c.some((n, d) => n > 0 && !forbidden.includes(d) && !ctx.barred.has(d));
     for (let d = 0; d < 34; d++) {
-      if (!c[d] || forbidden.includes(d) || (forced && suitOf(d) !== missing)) continue;
+      if (!c[d] || (spare && ctx.barred.has(d)) || forbidden.includes(d) || (forced && suitOf(d) !== missing)) continue;
       c[d]!--;
       const e = evaluateHand(ctx, c, nm, without(held, d), d)[0];
       c[d]!++;
@@ -691,7 +742,7 @@ export function explain(view: PlayerView, persona: Persona, rand: Random = Math.
   const seen = seenCounts(view);
   const { notice } = lapses(persona.skill);
   const threats = assessThreats(view, seat).map((t) => ({ ...t, level: t.level * notice }));
-  const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats, rand, tilesLeft: view.wall.remaining };
+  const ctx: Ctx = { view, seat, persona, seen, unseenTotal: total(seen), threats, barred: openWaits(view), rand, tilesLeft: view.wall.remaining };
   let action: Action;
   switch (o.kind) {
     case 'turn':
@@ -731,7 +782,7 @@ export interface HandProgress {
 export function handProgress(view: PlayerView, tiles: readonly TileId[], melds?: Meld[]): HandProgress | null {
   if (view.seat === null) return null;
   const seen = seenCounts(view);
-  const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen, unseenTotal: total(seen), threats: [], rand: () => 0.5, tilesLeft: view.wall.remaining };
+  const ctx: Ctx = { view, seat: view.seat, persona: NEUTRAL, seen, unseenTotal: total(seen), threats: [], barred: new Set(), rand: () => 0.5, tilesLeft: view.wall.remaining };
   const ms = melds ?? myMelds(ctx);
   const counts = countIds(tiles.filter((t) => t < 136));
   // A rack evaluated after a proposed discard can earn Last Tile on the fourth copy.

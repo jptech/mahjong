@@ -14,9 +14,10 @@ export { AMERICAN_CARD, americanPlan, americanProgress, americanWaits, type Amer
 import { mcr } from './mcr.ts';
 export { MCR_PATTERNS } from './mcr.ts';
 import { sanma } from './sanma.ts';
+import { kawuxing } from './kawuxing.ts';
 import { classical } from './classical.ts';
 
-export const VARIANTS: Record<VariantId, Variant> = { riichi, hk, sichuan, shanghai, taiwan, guangdong, zungjung, classical, sanma, mcr, american };
+export const VARIANTS: Record<VariantId, Variant> = { riichi, hk, sichuan, shanghai, taiwan, guangdong, zungjung, classical, sanma, kawuxing, mcr, american };
 export const VARIANT_LIST = Object.values(VARIANTS);
 
 export function getVariant(id: VariantId): Variant {
@@ -33,5 +34,5 @@ export function seatCount(config: RulesetConfig): 3 | 4 {
   return v.coreRules({ ...defaultsOf(v), ...config.opts }).playerCount ?? 4;
 }
 
-export { hk, riichi, shanghai, sichuan, taiwan, guangdong, zungjung, classical, sanma, mcr, american };
+export { hk, riichi, shanghai, sichuan, taiwan, guangdong, zungjung, classical, sanma, kawuxing, mcr, american };
 export { ZJ_PATTERNS } from './zungjung.ts';

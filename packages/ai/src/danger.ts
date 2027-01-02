@@ -23,7 +23,8 @@ export function assessThreats(view: PlayerView, me: Seat): Threat[] {
   // only where a player may not win on their own discards is a discarded tile proof of safety
   const furiten = rules.furiten === 'full';
   for (const p of view.players) {
-    if (p.seat === me || p.won) continue;
+    // an open hand is no guesswork: `openWaits` names the tiles to keep
+    if (p.seat === me || p.won || p.reveal) continue;
     let level = 0;
     const openMelds = p.melds.filter((m) => m.type !== 'ankan').length;
     if (p.riichi) level = 1;

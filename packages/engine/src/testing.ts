@@ -25,6 +25,8 @@ export interface HandSpec {
   riichi?: boolean;
   doubleRiichi?: boolean;
   ippatsu?: boolean;
+  /** The winner's hand was laid open. */
+  reveal?: boolean;
   rinshan?: boolean;
   flowerReplacement?: boolean;
   chankan?: boolean;
@@ -104,6 +106,7 @@ export function buildContext(spec: HandSpec): WinContext {
     riichi: !!(spec.riichi || spec.doubleRiichi),
     doubleRiichi: !!spec.doubleRiichi,
     ippatsu: !!spec.ippatsu,
+    ...(spec.reveal ? { revealed: true } : {}),
     rinshan: !!spec.rinshan,
     flowerReplacement: !!spec.flowerReplacement,
     chankan: !!spec.chankan,

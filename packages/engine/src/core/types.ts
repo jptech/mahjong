@@ -5,7 +5,7 @@ import type { Kind, Suit, TileId } from '../tiles.ts';
 /** Seats are numbered 0..3 counter-clockwise around the table, i.e. in turn order. */
 export type Seat = number;
 
-export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai' | 'taiwan' | 'guangdong' | 'zungjung' | 'classical' | 'american' | 'sanma' | 'mcr';
+export type VariantId = 'riichi' | 'hk' | 'sichuan' | 'shanghai' | 'taiwan' | 'guangdong' | 'zungjung' | 'classical' | 'american' | 'sanma' | 'kawuxing' | 'mcr';
 
 export type MeldType = 'chi' | 'pon' | 'minkan' | 'ankan' | 'kakan' | 'expose';
 
@@ -39,7 +39,8 @@ export interface DiscardRecord {
 // ───────────────────────────── Actions (inputs) ─────────────────────────────
 
 export type Action =
-  | { type: 'discard'; tile: TileId; riichi?: boolean }
+  /** `reveal`: lay the ready hand this leaves face up for everyone (see `CoreRules.reveal`). */
+  | { type: 'discard'; tile: TileId; riichi?: boolean; reveal?: boolean }
   | { type: 'tsumo' }
   | { type: 'ankan'; kind: Kind }
   | { type: 'kakan'; tile: TileId }
@@ -66,6 +67,8 @@ export interface TurnOptions {
   discard: TileId[];
   /** Tiles whose discard may declare riichi. */
   riichi: TileId[];
+  /** Tiles whose discard may lay the hand open. Present only where the rules have it. */
+  reveal?: TileId[];
   tsumo: boolean;
   ankan: Kind[];
   kakan: TileId[];
@@ -249,7 +252,8 @@ export type GameEvent =
   | { type: 'flower'; seat: Seat; tile: TileId }
   | { type: 'kita'; seat: Seat; tile: TileId }
   | { type: 'redeem'; seat: Seat; tile: TileId; joker: TileId; owner: Seat }
-  | { type: 'discard'; seat: Seat; tile: TileId; tsumogiri: boolean; riichi: boolean }
+  /** `reveal`: the hand laid open with this discard, public from now on. */
+  | { type: 'discard'; seat: Seat; tile: TileId; tsumogiri: boolean; riichi: boolean; reveal?: TileId[] }
   | { type: 'riichi'; seat: Seat; points: number[]; pot: number }
   | { type: 'call'; seat: Seat; meld: Meld }
   | { type: 'kan'; seat: Seat; meld: Meld; hidden?: boolean }
@@ -302,6 +306,11 @@ export interface CoreRules {
    * full: riichi furiten (own discards, temporary, and riichi-permanent).
    */
   furiten: 'none' | 'temporary' | 'full';
+  /**
+   * A discard that leaves the hand ready may also lay it face up, while at least `minWall` tiles
+   * are left to draw. The hand is then locked and public; what it is worth is up to the variant.
+   */
+  reveal?: { minWall: number };
   riichi: boolean;
   /** Riichi deposit (and minimum points needed to declare). */
   riichiCost: number;

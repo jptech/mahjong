@@ -69,6 +69,8 @@ export interface WinQuery {
   melds?: Meld[];
   /** Score as if riichi had been declared (for a closed hand that could still declare). */
   riichi?: boolean;
+  /** Score as if the hand had been laid open. */
+  reveal?: boolean;
   /** Discards that would already be face up by the time this proposed hand wins. */
   proposedDiscards?: readonly Kind[];
 }
@@ -117,6 +119,7 @@ export function previewWin(view: PlayerView, q: WinQuery): WinEvaluation | null 
     riichi,
     doubleRiichi,
     ippatsu: false,
+    ...(me.reveal || q.reveal ? { revealed: true } : {}),
     rinshan: false,
     flowerReplacement: false,
     chankan: false,
@@ -151,7 +154,7 @@ export interface WaitOutlook {
  * legal: `ron` and `tsumo` say which wins the rules would actually allow.
  */
 export function waitOutlook(
-  view: PlayerView, concealed: readonly TileId[], o: Pick<WinQuery, 'melds' | 'riichi' | 'proposedDiscards'> = {},
+  view: PlayerView, concealed: readonly TileId[], o: Pick<WinQuery, 'melds' | 'riichi' | 'reveal' | 'proposedDiscards'> = {},
 ): WaitOutlook[] {
   const seat = view.seat;
   if (seat === null) return [];
@@ -191,8 +194,8 @@ export function readyDrawCount(
 ): number {
   if (view.seat === null || view.wall.remaining === 0 || view.fourKansAbort) return 0;
   const me = view.players[view.seat]!;
-  // A player in riichi can only discard the tile just drawn, so cannot change the wait this way.
-  if (me.riichi) return 0;
+  // A locked hand can only discard the tile just drawn, so cannot change the wait this way.
+  if (me.riichi || me.reveal) return 0;
   const rules = stateFor(view.config).rules;
   const { melds } = o;
   const counts = countIds(concealed);

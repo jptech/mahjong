@@ -28,7 +28,7 @@ export interface Seen {
 
 /**
  * Count everything this seat can see on the table: own tiles, all discards, all melds, dora
- * indicators and the winning tile laid beside a player who has already won.
+ * indicators, hands laid open and the winning tile laid beside a player who has already won.
  */
 export function seenCounts(view: PlayerView): Seen {
   // by tile id, so a tile shown in two roles (a discard that was then won on) counts once
@@ -44,6 +44,7 @@ export function seenCounts(view: PlayerView): Seen {
     for (const d of p.discards) if (!d.claimed) add(d.tile);
     for (const m of p.melds) m.tiles.forEach(add);
     if (p.winTile !== null) add(p.winTile);
+    p.reveal?.tiles.forEach(add);
   }
   view.doraIndicators.forEach(add);
   const unseen = new Array<number>(rules.cardHand ? 43 : 34).fill(0);
@@ -55,6 +56,11 @@ export function seenCounts(view: PlayerView): Seen {
     if (unseen[k]) unseen[k]!--;
   }
   return { unseen };
+}
+
+/** The tiles opponents with an open hand are waiting on. Everyone can see them. */
+export function openWaits(view: PlayerView): Set<Kind> {
+  return new Set(view.players.flatMap((p) => (p.seat === view.seat ? [] : p.reveal?.waits ?? [])));
 }
 
 export function rulesOf(view: PlayerView): CoreRules {
@@ -195,6 +201,7 @@ export function winChance(shanten: number, ukeire: number, tilesLeft: number, un
 
 export const yakuhaiKinds = (view: PlayerView, seat: number): Kind[] => {
   const p = view.players[seat]!;
+  if (view.variant === 'kawuxing') return []; // no set of dragons scores by itself
   if (view.variant === 'zungjung') return [31, 32, 33, 27 + p.wind];
   return [31, 32, 33, 27 + p.wind, 27 + view.roundWind];
 };

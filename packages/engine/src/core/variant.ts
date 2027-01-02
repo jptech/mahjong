@@ -30,6 +30,8 @@ export interface WinContext {
   riichi: boolean;
   doubleRiichi: boolean;
   ippatsu: boolean;
+  /** The hand lies face up (`CoreRules.reveal`). */
+  revealed?: boolean;
   /** Won on a replacement tile after a kan. */
   rinshan: boolean;
   /** Won on a flower replacement tile. */
