@@ -45,6 +45,9 @@ class Sound {
 
   private ensure(): AudioContext | null {
     if (typeof AudioContext === 'undefined') return null;
+    // a page that was reloaded in the middle of a game may not sound before it is touched, and then
+    // would play everything it had missed at once
+    if (navigator.userActivation?.hasBeenActive === false) return null;
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.master = this.ctx.createGain();

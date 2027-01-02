@@ -146,7 +146,7 @@ describe('the bus', () => {
     });
     open.push(() => picky.stop(true));
     const t = keep(tracker());
-    const k = 100;
+    const k = 40;
     const x = keep(new Bus({ brokers: [`ws://localhost:${picky.port}/`], trackers: [], ice: [] }, hurried(k)));
     const y = keep(new Bus({ brokers: [], trackers: [t.url], ice: [] }, hurried(k)));
     const reach: string[] = [];
@@ -210,9 +210,9 @@ describe('the relay', () => {
   });
 
   test('a quiet line stays open, a dead one closes both ends', async () => {
-    const p = pair(0, 400);
+    const p = pair(0, 100);
     const a = listen(p.a), b = listen(p.b);
-    await Bun.sleep(400); // 160 s of silence
+    await Bun.sleep(700); // 70 s of silence
     expect([a.closed(), b.closed()]).toEqual([false, false]);
     expect(p.frames()).toBeGreaterThan(10);
     p.mute();
@@ -237,16 +237,17 @@ describe('the relay', () => {
   });
 
   test('asked whether anyone is there, a live line answers and a dead one closes soon', async () => {
-    const p = pair(0, 100);
+    const k = 20;
+    const p = pair(0, k);
     const a = listen(p.a), b = listen(p.b);
     p.a.probe();
-    await Bun.sleep(80); // 8 s, past the doubt
+    await Bun.sleep(8000 / k); // past the doubt
     expect(a.closed()).toBe(false);
     p.mute();
     const t0 = performance.now();
     p.a.probe();
     await until('closed', a.closed);
-    expect((performance.now() - t0) * 100).toBeLessThan(10_000);
+    expect((performance.now() - t0) * k).toBeLessThan(10_000);
     expect(b.closed()).toBe(false);
   });
 

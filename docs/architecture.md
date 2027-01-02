@@ -75,9 +75,11 @@ One `Lobby` holds the sessions, rooms and seats, and runs a `MatchHost` for each
 - `server.ts` holds `Bun.serve`: the WebSocket upgrade, static assets, the client bundle, `/health`, and `/lan`, which tells a browser on this computer its address on the local network so that invite links work.
 - `main.ts` reads the environment: `PORT`, `HOST`, `DATA_DIR`, `PERSIST=0`, `GRACE_SECONDS`, `TRUST_PROXY=1`.
 
+A connection that says no hello within 15 s is closed (`CLOSE.silent`, 4003), and so is one whose seat was opened elsewhere (4001) or that speaks another protocol (4000). Whoever has seen one hand of a deal cannot sit down at another before the next (`Room.knows`, error `seen_hand`).
+
 `rooms.ts`, `persist.ts` and `util.ts` must stay free of Bun and Node. The lobby state survives `bun --hot` reloads. Edits to the lobby code itself need a restart.
 
-`bun test packages/server/test/matches.test.ts` plays every preset and a few of the longer formats on localhost with one WebSocket per player and another for a spectator. On every move it compares the views and events received over the wire to the corresponding projections of a local game with the same seed. It also checks the final state against replay. `packages/client/test/table.test.ts` plays every preset at a table hosted in a page.
+`bun test packages/server/test/matches.test.ts` plays every preset and a few of the longer formats on localhost with one WebSocket per player and another for a spectator. On every move it compares the views and events received over the wire to the corresponding projections of a local game with the same seed. It also checks the final state against replay. `packages/client/test/table.test.ts` deals every preset at a table hosted in a page.
 
 A new client message type needs four things: the type in `ClientMessage`, a branch in `parseClientMessage`, handling in `Lobby`, and a test in `packages/server/test/`. Bump `PROTOCOL_VERSION` if old clients would misbehave. Both sides must match: after an update, open tabs need a reload, and the page says so.
 

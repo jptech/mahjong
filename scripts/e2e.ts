@@ -355,18 +355,18 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
 /** What can be asked of services that belong to others: one short visit. */
 const visit: typeof scenes = {
   async 'the public services'(s) {
-    const [ada, ben] = await Promise.all([s.friend('Ada'), s.friend('Ben')]);
+    const [ada, ben, cho] = await Promise.all([s.friend('Ada'), s.friend('Ben'), s.friend('Cho')]);
     const host = await ada.open();
     await host.press('Play with friends');
     await host.press('Open a table');
-    const key = await code(host);
+    const link = new URL(await invite(host)).hash;
     const t0 = performance.now();
-    const guest = await ben.open(`#table=${key}`);
+    const guest = await ben.open(link);
     await guest.until(SEATED);
     s.note(`seated after ${Math.round(performance.now() - t0)} ms`);
     await guest.until("document.querySelector('.path')", 8000);
     s.note(await guest.eval<string>("document.querySelector('.path').textContent"));
-    const other = await ben.open();
+    const other = await cho.open();
     await other.press('Play with friends');
     await other.until("document.querySelector('[aria-label=\"Join Ada’s table\"]')", 15_000);
     s.note('the table is on the network list');

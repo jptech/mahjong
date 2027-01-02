@@ -91,4 +91,4 @@ What a server would make possible:
 | Discord Activity | Friends are already there, with voice | [No WebRTC](https://docs.discord.com/developers/activities/development-guides/networking), so it needs the server. Blocked in China |
 | Desktop app (Tauri) | Finds tables on a network by itself, hosts for browsers on it | A download per system, signing, updates |
 | Steam | Its relay network, invites, friends | [$100](https://partner.steamgames.com/doc/gettingstarted/appfee), a native build, a store page |
-| WeChat mini program | Where Chinese players are | Chinese company registration, another runtime, strict rules on card and tile games |
+| WeChat mini program | Where Chinese players are | Not looked into. Expect another runtime, registration in China and rules for tile games |

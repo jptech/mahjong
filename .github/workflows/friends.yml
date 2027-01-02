@@ -1,0 +1,30 @@
+# Play the tables with friends in real browsers (docs/multiplayer.md, Testing). Apart from the deployment, which does not wait for it.
+name: Play with friends
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: mkdir -p shots && bun run e2e --soft --shots shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: shots
+          path: shots
