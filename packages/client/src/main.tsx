@@ -58,8 +58,10 @@ async function boot() {
   // a link opened in a tab that already has the game changes only what follows the #
   window.addEventListener('hashchange', () => {
     if (!invitation() && !location.hash.startsWith(INVITE)) return;
-    if (session.value === null) openInvitation();
-    else {
+    if (session.value === null) {
+      // to the table this tab is at, or on its way to
+      if (!openInvitation()) resumeTable();
+    } else {
       session.value.news(t('You are in a game. Leave it first, then open the invitation again.'));
       usedInvitation();
     }

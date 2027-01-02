@@ -3,16 +3,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { effect, signal } from '@preact/signals';
 import { getVariant } from '@mahjong/engine';
 import type { RoomInfo, TableInfo } from '@mahjong/protocol';
+import type { PersistedRoom } from '@mahjong/server/persist';
 import { t, tr } from '../i18n/index.ts';
 import { useBus } from '../net/bus.ts';
 import { netConfig, serverEnabled } from '../net/config.ts';
-import { forgetTable, savedTable } from '../net/host.ts';
 import { savedSeat } from '../net/links.ts';
 import { lookAround } from '../net/neighbours.ts';
 import type { OnlineClient } from '../net/online.ts';
 import { go, online, screen, session, settingsOpen } from '../state/app.ts';
 import { settings, updateSettings } from '../state/settings.ts';
-import { createTable, hosted, joiningEndsTable, joinTable, pendingTable, reopenTable, server, trouble, usedInvitation } from '../state/tables.ts';
+import { createTable, dropTable, hosted, joiningEndsTable, joinTable, keptTable, pendingTable, reopenTable, server, stopLooking, trouble, usedInvitation } from '../state/tables.ts';
 import { AVATAR_IDS, BACKDROP, portrait } from './art.ts';
 import { Confirm } from './Confirm.tsx';
 import { LanguageSwitch } from './LanguageSwitch.tsx';
@@ -93,9 +93,22 @@ function tableNote(x: TableInfo): string {
   return x.open ? t('{ruleset}, {n} open seat|{ruleset}, {n} open seats', { ruleset: style, n: x.open }) : t('{ruleset}, no open seat', { ruleset: style });
 }
 
+/** The table this browser was hosting, if it is closed and can be opened again. */
+function useKept(): { kept: PersistedRoom | null; look: () => void } {
+  const [kept, setKept] = useState<PersistedRoom | null>(null);
+  const look = () => void keptTable().then(setKept);
+  useEffect(() => {
+    look();
+    // it may have been opened or closed in another tab meanwhile
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
+  return { kept, look };
+}
+
 function Home({ pair }: { pair: () => void }) {
   const code = typed.value;
-  const [kept, setKept] = useState(() => (serverEnabled ? null : savedTable()));
+  const { kept, look } = useKept();
   const { tables, cut } = useNeighbours();
   const mine = serverEnabled ? undefined : savedSeat()?.code;
   return (
@@ -111,11 +124,8 @@ function Home({ pair }: { pair: () => void }) {
               <p>{kept.match
                 ? t('Your table {code} closed in the middle of a game. Open it again and the others can return to their seats.', { code: spaced(kept.code) })
                 : t('Your table {code} is still set up as you left it.', { code: spaced(kept.code) })}</p>
-              <button class="btn small" onClick={() => void reopenTable()}>{t('Open it again')}</button>
-              <button class="btn small quiet" onClick={() => {
-                forgetTable();
-                setKept(null);
-              }}>{t('Forget it')}</button>
+              <button class="btn small" onClick={() => void reopenTable().then((ok) => ok || look())}>{t('Open it again')}</button>
+              <button class="btn small quiet" onClick={() => void dropTable().then(look)}>{t('Forget it')}</button>
             </div>
           ) : null}
         </section>
@@ -195,13 +205,18 @@ export const leavingEndsIt = (c: OnlineClient): boolean => c.link.kind === 'tabl
 
 export function Online() {
   const [named, setNamed] = useState(!!settings.value.name);
-  const [pairing, setPairing] = useState(!!pendingInvite.value);
+  const [asked, setAsked] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const c = named && online.value?.state.value !== 'closed' ? online.value : null;
   const room = c?.room.value ?? null;
   const state = c?.state.value;
   const host = useMemo(hosted, [c]);
+  // a host who opens an invitation to another table gives up their own first
+  const pairing = asked || (!!pendingInvite.value && !host);
+  useEffect(() => {
+    if (named && host && pendingInvite.value) setLeaving(true);
+  }, [named, pendingInvite.value, host]);
   useEffect(() => {
     const invite = pendingTable.value;
     if (!named || !invite) return;
@@ -214,7 +229,7 @@ export function Online() {
   const cancelPairing = () => {
     if (pendingInvite.value) usedInvitation();
     pendingInvite.value = '';
-    setPairing(false);
+    setAsked(false);
   };
   const leave = () => {
     setLeaving(false);
@@ -222,8 +237,8 @@ export function Online() {
   };
   const stay = () => {
     setLeaving(false);
-    if (!pendingTable.value) return;
-    pendingTable.value = '';
+    if (!pendingTable.value && !pendingInvite.value) return;
+    pendingTable.value = pendingInvite.value = '';
     usedInvitation();
   };
   const back = () => {
@@ -232,9 +247,7 @@ export function Online() {
     if (room && c) return leavingEndsIt(c) ? setLeaving(true) : leave();
     if (pendingInvite.value || pendingTable.value) usedInvitation();
     pendingInvite.value = pendingTable.value = '';
-    trouble.value = null;
-    c?.close();
-    online.value = null;
+    stopLooking();
     go('title');
   };
   const view = !named ? 'name' : pairing ? 'pair' : room ? 'room' : c?.hosted ? 'way' : 'home';
@@ -269,10 +282,10 @@ export function Online() {
         </div>
         <div class="sheet-body">
           {view === 'name' ? <NameGate onDone={() => setNamed(true)} />
-            : view === 'pair' ? <Pairing host={host} code={room?.code} invite={pendingInvite.value} done={cancelPairing} />
-            : c && room ? <Room c={c} room={room} pair={() => setPairing(true)} leave={() => (leavingEndsIt(c) ? setLeaving(true) : leave())} />
+            : view === 'pair' ? <Pairing key={pendingInvite.value} host={host} code={room?.code} invite={pendingInvite.value} done={cancelPairing} />
+            : c && room ? <Room c={c} room={room} pair={() => setAsked(true)} leave={() => (leavingEndsIt(c) ? setLeaving(true) : leave())} />
             : c?.hosted ? <Connecting c={c} cancel={() => c.close()} />
-            : <Home pair={() => setPairing(true)} />}
+            : <Home pair={() => setAsked(true)} />}
         </div>
         {c?.error.value ? <div class="toast plaque" role="alert">{c.error.value}</div> : null}
       </div>

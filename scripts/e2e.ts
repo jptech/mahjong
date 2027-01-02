@@ -66,6 +66,11 @@ class Friend {
     return page;
   }
 
+  async close(page: Page): Promise<void> {
+    this.pages.splice(this.pages.indexOf(page), 1);
+    await page.close();
+  }
+
   leave = (): Promise<void> => this.b.forget(this.profile);
 }
 
@@ -127,6 +132,7 @@ interface Scene {
   friend(name: string, net?: Net, screen?: PageOptions): Promise<Friend>;
   note(text: string): void;
 }
+const LONGEST = 'a match and a rematch';
 const scenes: Record<string, (s: Scene) => Promise<void>> = {
   /** Another continent, and networks that let nothing through. */
   async 'far apart, by relay'(s) {
@@ -147,7 +153,7 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
       if (o?.kind === 'claim') s.act({ type: 'pass' });
       else if (o?.kind === 'continue') s.act({ type: 'continue' });
       return o?.kind === 'turn';
-    })()`);
+    })()`, 60_000);
     // the discard leaves the hand before any answer could have come
     const ms = await guest.eval<number>(`(async () => {
       const s = __mj.session.value, tile = s.options.value.discard.at(-1), t = performance.now();
@@ -251,6 +257,87 @@ const scenes: Record<string, (s: Scene) => Promise<void>> = {
       same = a === b && a !== 'null';
     }
     check(same, 'host and guest show different tables');
+  },
+
+  /** A table has one tab, a tab has one table, and giving up is not for good. */
+  async 'second tabs and second thoughts'(s) {
+    const [ada, ben] = await Promise.all([s.friend('Ada', WORK), s.friend('Ben', WORK)]);
+    const host = await ada.open();
+    await host.press('Play with friends');
+    await host.press('Open a table');
+    const key = await code(host), link = new URL(await invite(host)).hash;
+    check(new RegExp(`^#table=${key}\\.[0-9a-f]{16}$`).test(link), `the link does not name the table’s key: ${link}`);
+    const guest = await ben.open(link);
+    await guest.until('globalThis.__mj?.online.value');
+    check((await guest.eval('__mj.online.value.link.table')) === link.split('.')[1], 'the guest would take anyone for the host');
+    await guest.until(SEATED);
+    await host.until("localStorage.getItem('mahjong:table:v1')");
+
+    // another tab of the host neither offers the open table nor takes its place
+    const second = await ada.open();
+    await second.press('Play with friends');
+    await second.press('Open a table');
+    await second.until("document.querySelector('.seat-help')?.textContent === 'You are already hosting a table in another tab.'");
+    check(!(await second.eval("!!document.querySelector('.kept')")), 'the open table is offered as closed');
+
+    // the host’s first tab goes, and the guest reloads and gives up waiting
+    await ada.close(host);
+    await guest.send('Page.reload');
+    await Bun.sleep(300);
+    await guest.until("document.querySelector('.connecting')");
+    await guest.press('Back');
+    // the second tab can have the table now
+    await second.eval("document.dispatchEvent(new Event('visibilitychange'))");
+    await second.until("document.querySelector('.kept') && !document.querySelector('.seat-help')");
+    await second.press('Open it again');
+    check((await code(second)) === key, 'another table');
+    await guest.eval(`void (location.hash = ${JSON.stringify(link)})`);
+    await guest.until(`${SEATED} && __mj.online.value.room.value.seats[1].you`);
+    await second.until('__mj.online.value.room.value.seats[1].connected');
+
+    // a host who opens someone else’s invitation is asked first
+    for (const other of ['#table=ABC234', '#nearby=abc']) {
+      await second.eval(`void (location.hash = '${other}')`);
+      await second.until("document.querySelector('.confirm[open]')");
+      if (other.startsWith('#table')) await second.press('Stay');
+      // as Escape does, which would go to the window in front
+      else await second.eval("document.querySelector('.confirm').requestClose()");
+      await second.until("!document.querySelector('.confirm')");
+      check((await code(second)) === key && !(await second.eval('location.hash')), 'the invitation is still there');
+    }
+    await second.eval("void (location.hash = '#nearby=abc')");
+    await second.until("document.querySelector('.confirm[open]')");
+    await second.eval("document.querySelector('.confirm .danger').click()");
+    await second.until("document.querySelector('.pair-step textarea')?.value === '#nearby=abc'");
+    await guest.until("document.querySelector('.seat-help')?.textContent === 'The host ended the table.'");
+
+    // and the other way round: a table of the guest’s own, and the host gives up another one for it
+    await guest.press('Open a table');
+    const theirs = new URL(await invite(guest)).hash;
+    await second.press('Cancel');
+    await second.press('Open a table');
+    await second.until(SEATED);
+    await second.eval(`void (location.hash = ${JSON.stringify(theirs)})`);
+    await second.until("document.querySelector('.confirm[open]')");
+    await second.eval("document.querySelector('.confirm .danger').click()");
+    await guest.until('__mj.online.value.room.value.seats[1].connected && __mj.online.value.room.value.seats[1].name === "Ada"');
+    // the guest’s browser is closed, and the table no longer wanted
+    await ben.close(guest);
+    const later = await ben.open();
+    await later.press('Play with friends');
+    await later.press('Forget it');
+    await later.until("!document.querySelector('.kept')");
+    check(!(await later.eval("localStorage.getItem('mahjong:table:v1')")), 'the table is kept');
+
+    // the friends screen was open already when this link came
+    await second.press('Leave the table');
+    await second.press('Open a table');
+    await second.until(SEATED);
+    await second.press('Back');
+    await second.eval("document.querySelector('.confirm .danger').click()");
+    await second.until("document.querySelector('.join')");
+    await second.eval("void (location.hash = '#nearby=abc')");
+    await second.until("document.querySelector('.pair-step textarea')");
   },
 
   /** One short match and straight into another, with house players of different levels at the table. */
@@ -409,8 +496,11 @@ try {
     const [first, ...rest] = Object.entries(PUBLIC ? visit : scenes).filter(([name]) => !ONLY || name.includes(ONLY));
     // the first one measures time, so it has the machine to itself
     if (first) await perform(...first);
-    if (SOFT) for (const x of rest) await perform(...x);
-    else await Promise.all(rest.map((x) => perform(...x)));
+    // all at once they starve each other, and then any of them may run out of time
+    const queue = rest.sort(([a], [b]) => Number(b === LONGEST) - Number(a === LONGEST));
+    await Promise.all(Array.from({ length: SOFT ? 1 : 3 }, async () => {
+      for (let x; (x = queue.shift()); ) await perform(...x);
+    }));
   });
 } finally {
   await Promise.all([site.stop(true), mqtt.stop(), far.stop(), torrent.stop()]);

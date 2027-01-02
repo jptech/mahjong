@@ -83,6 +83,15 @@ export function keepScreenOn(): () => void {
   };
 }
 
+const lockName = (name: string) => `mahjong:${name}`;
+
+/** Whether a tab, this one or another, has it at the moment. */
+export async function isClaimed(name: string): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.locks) return false;
+  const { held = [] } = await navigator.locks.query().catch((): LockManagerSnapshot => ({}));
+  return held.some((l) => l.name === lockName(name));
+}
+
 /**
  * Something only one tab may have, such as a seat or a hosted table. Gives a way to let go of it,
  * or null while another tab holds it. A page that is reloading may take a moment to let go.
@@ -94,7 +103,7 @@ export async function claim(name: string, tries = 4): Promise<(() => void) | nul
     if (i) await new Promise((r) => setTimeout(r, 250));
     const got = await new Promise<(() => void) | null>((resolve) => {
       void locks
-        .request(`mahjong:${name}`, { ifAvailable: true }, (lock) => (lock ? new Promise<void>((done) => resolve(done)) : resolve(null)))
+        .request(lockName(name), { ifAvailable: true }, (lock) => (lock ? new Promise<void>((done) => resolve(done)) : resolve(null)))
         .catch(() => resolve(() => {}));
     });
     if (got) return got;

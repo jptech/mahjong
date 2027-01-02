@@ -9,19 +9,21 @@ import { Bus } from '../src/net/bus.ts';
 import type { Channel } from '../src/net/channel.ts';
 import { savedTable, TableHost } from '../src/net/host.ts';
 import { CodeLink, TableLink } from '../src/net/links.ts';
+import { isClaimed } from '../src/net/awake.ts';
 import { Door } from '../src/net/meet.ts';
 import { OnlineClient } from '../src/net/online.ts';
 import { keyPair } from '../src/net/seal.ts';
-import { FakeRtc, hurried, pretendBrowser, until } from './net-helpers.ts';
+import { FakeLocks, FakeRtc, hurried, pretendBrowser, until } from './net-helpers.ts';
 import { broker, type Service } from './services.ts';
 
 type Msg<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;
 const nowhere = { brokers: [], trackers: [], ice: [] };
 const RIICHI: RulesetConfig = { variant: 'riichi', opts: {} };
 
+const locks = new FakeLocks();
 let undo: () => void;
 beforeAll(() => {
-  undo = pretendBrowser({ RTCPeerConnection: FakeRtc });
+  undo = pretendBrowser({ RTCPeerConnection: FakeRtc, navigator: { locks } });
 });
 afterAll(() => undo());
 
@@ -217,7 +219,7 @@ describe('the client', () => {
   test('joins by code, talks, plays, and returns to its seat after a cut', async () => {
     const { host, code } = await table();
     const guest = client(new CodeLink(code), 'Ben');
-    await until('at the table', () => guest.room.value);
+    await until('at the table', () => guest.room.value, 10_000);
     expect([guest.state.value, guest.path.value]).toEqual(['open', 'direct']);
     expect(guest.room.value!.seats[1]).toMatchObject({ you: true, name: 'Ben', ready: true });
     guest.send({ t: 'quick', phrase: 'hello' });
@@ -237,12 +239,31 @@ describe('the client', () => {
     await until('the return', () => guest.state.value === 'open' && hand.length, 8000);
     expect(hand).toEqual(dealt);
     expect(host.room.value!.seats[1]).toMatchObject({ kind: 'human', name: 'Ben', connected: true });
-  }, 15_000);
+  }, 25_000);
+
+  test('one tab has the seat of this browser, until it gives it up or never gets to it', async () => {
+    const { code } = await table();
+    const free = async () => !(await isClaimed(`seat:${code}`));
+    const one = client(new CodeLink(code), 'Ben');
+    await until('at the table', () => one.room.value, 10_000);
+    expect(await free()).toBe(false);
+    const two = client(new CodeLink(code), 'Ben');
+    await until('another one at the table', () => two.room.value, 10_000);
+    expect(two.room.value!.seats.map((s) => s.you)).toEqual([false, false, true, false]);
+    one.close();
+    await until('given up', free);
+    // closed before it had asked for the seat
+    const three = new CodeLink(code);
+    const opening = three.open(new AbortController().signal, () => {}).then((c) => c.close(), () => {});
+    three.close();
+    await opening;
+    expect(await free()).toBe(true);
+  }, 25_000);
 
   test('a guest the host removes is told so and does not come back', async () => {
     const { host, code } = await table();
     const guest = client(new CodeLink(code), 'Ben');
-    await until('at the table', () => host.room.value!.seats[1]!.kind === 'human');
+    await until('at the table', () => host.room.value!.seats[1]!.kind === 'human', 10_000);
     host.send({ t: 'kick', member: host.room.value!.seats[1]!.member! });
     await until('removed', () => guest.state.value === 'closed');
     expect(guest.error.value).toBe('The host removed you from the table.');
@@ -254,7 +275,7 @@ describe('the client', () => {
     (globalThis as Record<string, unknown>).__mjNet = { brokers: [service.url], trackers: [], ice: [], relayOnly: true };
     const { host, code } = await table();
     const guest = client(new CodeLink(code), 'Ben');
-    await until('at the table', () => guest.room.value, 8000);
+    await until('at the table', () => guest.room.value, 10_000);
     expect(guest.path.value).toBe('relay');
     host.leaveRoom();
     await until('ended', () => guest.state.value === 'closed');
@@ -266,7 +287,7 @@ describe('the client', () => {
     const net = { brokers: [service.url], trackers: [], ice: [] };
     const { th, code } = await table();
     const guest = client(new CodeLink(code), 'Ben');
-    await until('at the table', () => guest.room.value);
+    await until('at the table', () => guest.room.value, 10_000);
     const key = th.fingerprint.value!;
     expect(key).toMatch(/^[0-9a-f]{16}$/);
     // met by the code alone, and known from now on

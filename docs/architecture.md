@@ -70,7 +70,7 @@ One `Lobby` holds the sessions, rooms and seats, and runs a `MatchHost` for each
 
 `packages/server`:
 - `rooms.ts` holds the `Lobby`. Its header comment documents the whole conversation: hello and token, create or join, seats, start, actions, resync, disconnects and the grace period. Read it before touching online play. Exported as `@mahjong/server/lobby`.
-- `persist.ts` describes a stored room (`PersistedRoom`) and checks one before use. `files.ts` (`FileStore`) writes them to `$DATA_DIR/matches`; a hosting browser keeps its one room in `localStorage`. On restart the config is checked, and the seats and players must match the table size. `server.test.ts` resumes a Sanma turn after a North extraction for both a player and a spectator.
+- `persist.ts` describes a stored room (`PersistedRoom`) and checks one before use. `files.ts` (`FileStore`) writes them to `$DATA_DIR/matches`; a hosting browser keeps its one room in `localStorage`. On restart the config is checked, and the seats and players must match the table size. `past` carries what the room knows by token of people who may have left: removed by the host, a seat given up, a hand seen. `server.test.ts` resumes a Sanma turn after a North extraction for both a player and a spectator.
 - `util.ts` has the codes, tokens, rate limits and cleaning of names, chat and configs.
 - `server.ts` holds `Bun.serve`: the WebSocket upgrade, static assets, the client bundle, `/health`, and `/lan`, which tells a browser on this computer its address on the local network so that invite links work.
 - `main.ts` reads the environment: `PORT`, `HOST`, `DATA_DIR`, `PERSIST=0`, `GRACE_SECONDS`, `TRUST_PROXY=1`.

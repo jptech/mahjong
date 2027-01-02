@@ -8,7 +8,7 @@ import { realScheduler, type Scheduler } from '@mahjong/host';
 import { MAX_FRAME, type Channel } from './channel.ts';
 import type { Bytes } from './seal.ts';
 
-const DATA = 1, FIN = 2, PING = 4;
+const DATA = 1, FIN = 2, PING = 4, PONG = 8;
 const HEAD = 9;
 /** Messages that belong together leave in one frame. */
 const GATHER = 12;
@@ -81,6 +81,10 @@ export class RelayChannel implements Channel {
   private resend: unknown = null;
   private beat: unknown;
   private silent = 0;
+  /** Questions and answers are numbered too, so that one sent again by a stranger is no sign of life. */
+  private asked = 0;
+  private lastPing = 0;
+  private lastPong = 0;
   private doubt: unknown = null;
   private closed = false;
 
@@ -162,22 +166,30 @@ export class RelayChannel implements Channel {
   /** A frame from the other end, in any order and any number of times. */
   async receive(frame: Bytes): Promise<void> {
     if (this.closed || frame.length < HEAD) return;
-    this.silent = 0;
-    this.clock.clearTimeout(this.doubt);
-    this.doubt = null;
     const view = new DataView(frame.buffer, frame.byteOffset);
     const flags = frame[0]!, seq = view.getUint32(1), arrived = view.getUint32(5);
-    let news = false;
+    let confirmed = false;
     for (const [n, w] of this.waiting) {
       if (n > arrived) break;
       this.waiting.delete(n);
-      news = true;
+      confirmed = true;
       // after a resend there is no telling which one this answers
       if (!w.tries) this.trip = this.trip === null ? this.clock.now() - w.at : this.trip * 0.8 + (this.clock.now() - w.at) * 0.2;
     }
-    if (news) this.plan();
-    // answered here and now: a page in the background would keep a timer waiting for a minute
-    if (flags & PING) this.out(this.frame(0, 0), false);
+    if (confirmed) {
+      this.heard();
+      this.plan();
+    }
+    if (flags & PING) {
+      if (seq > this.lastPing) this.heard();
+      this.lastPing = Math.max(this.lastPing, seq);
+      // answered here and now: a page in the background would keep a timer waiting for a minute
+      this.out(this.frame(PONG, seq), false);
+    }
+    if (flags & PONG && seq > this.lastPong) {
+      this.lastPong = seq;
+      this.heard();
+    }
     if (flags & FIN) {
       this.last = seq;
       this.farewell ??= this.clock.setTimeout(() => this.end(), LAST_WORDS);
@@ -186,6 +198,7 @@ export class RelayChannel implements Channel {
     if (!(flags & DATA)) return;
     const room = this.held + frame.length <= MAX_HELD || (seq === this.nextIn && !this.ready.length);
     if (room && seq >= this.nextIn && seq <= this.nextIn + MAX_WAITING && !this.early.has(seq)) {
+      this.heard();
       this.held += frame.length;
       this.early.set(seq, frame.slice(HEAD));
       for (let next; (next = this.early.get(this.nextIn)); ) {
@@ -210,16 +223,31 @@ export class RelayChannel implements Channel {
     if (this.nextIn >= this.last) this.end();
   }
 
-  /** Something suggests that the other end is gone: ask it. */
+  /** The other end said something it had not said before, so it is there. */
+  private heard(): void {
+    this.silent = 0;
+    this.clock.clearTimeout(this.doubt);
+    this.doubt = null;
+  }
+
+  private ask(again: boolean): void {
+    this.out(this.frame(PING, ++this.asked), again);
+  }
+
+  /** Something suggests that the other end is gone: ask it, twice, as one note may be lost. */
   probe(): void {
     if (this.closed || this.doubt !== null) return;
-    this.out(this.frame(PING, 0), true);
-    this.doubt = this.clock.setTimeout(() => this.close(), Math.max(DOUBT, this.patience * 3));
+    const wait = Math.max(DOUBT, this.patience * 3) / 2;
+    this.ask(true);
+    this.doubt = this.clock.setTimeout(() => {
+      this.ask(true);
+      this.doubt = this.clock.setTimeout(() => this.close(), wait);
+    }, wait);
   }
 
   private onBeat(): void {
     if (++this.silent >= SILENT_BEATS) return this.close();
-    this.out(this.frame(PING, 0), this.silent > 1);
+    this.ask(this.silent > 1);
     this.beat = this.clock.setTimeout(() => this.onBeat(), BEAT);
   }
 

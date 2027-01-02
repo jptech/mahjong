@@ -251,6 +251,45 @@ test('a table that has not started survives a restart with its seats, rules and 
   }
 });
 
+test('after a restart the table still knows who was sent away, whose seat it was, and who has seen a hand', () => {
+  const store = new MemoryStore();
+  const env = setup({ store, pacing: slow() });
+  const { host, code, players } = room(env, ['Gone', 'Late', 'Peek']);
+  const [gone, late, peek] = players as [TestConn, TestConn, TestConn];
+  for (const p of players) p.send({ t: 'ready', ready: true });
+  host.send({ t: 'start' });
+  host.send({ t: 'kick', member: host.room!.seats[1]!.member! });
+  late.drop();
+  env.clock.advance(GRACE + 1);
+  // one who only watches now, and has seen the tiles of seat 3
+  peek.send({ t: 'stand' });
+  expect(host.room!.seats.map((s) => s.kind)).toEqual(['human', 'bot', 'bot', 'bot']);
+  env.lobby.flushAll(true);
+  env.lobby.dispose();
+
+  const env2 = setup({ store, pacing: slow() });
+  expect(env2.lobby.restore()).toBe(1);
+  env2.conn('Hostess', host.token);
+  const gone2 = env2.conn('Gone', gone.token), late2 = env2.conn('Late', late.token), peek2 = env2.conn('Peek', peek.token);
+  gone2.send({ t: 'joinRoom', code, sit: true });
+  expect([gone2.errors, gone2.room]).toEqual([['removed'], null]);
+  peek2.send({ t: 'takeSeat', seat: 1 });
+  expect(peek2.errors).toEqual(['seen_hand']);
+  late2.send({ t: 'joinRoom', code, sit: true });
+  expect(late2.room!.seats[2]).toMatchObject({ you: true, name: 'Late' });
+  expect(late2.updates.at(-1)!.view.seat).toBe(2);
+  peek2.send({ t: 'takeSeat', seat: 3 });
+  expect(peek2.updates.at(-1)!.view.seat).toBe(3);
+
+  const record = JSON.parse(store.rooms.get(code)!) as PersistedRoom;
+  expect(record.past!.length).toBe(3);
+  expect(isPersistedRoom(record)).toBe(true);
+  for (const bad of [{}, { removed: 1 }, { seat: 'E' }, { knows: null }, { knows: { seat: 1 } }]) {
+    const entry = Object.keys(bad).length ? { ...record.past![0], ...bad } : bad;
+    expect(isPersistedRoom({ ...record, past: [entry] })).toBe(false);
+  }
+});
+
 describe('chat', () => {
   test('a quick phrase travels as an id, and you know your own lines', () => {
     const { host, players } = room(setup(), ['P1']);

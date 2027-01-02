@@ -52,7 +52,7 @@ host                             public services                          guest
 - **Each guest gets keys of its own** (ECDH P-256, HKDF, AES-GCM), one for each direction. Learning the code later opens nothing said before, and a note sent back to where it came from does not open. `net/meet.ts`: `Door` is the host's side and `call` the guest's. The notes on the wire are listed at its top.
 - **The table has a key too.** The host makes a key pair when the table opens and keeps it with the table (`KEYS.tableKey`). Its fingerprint is the second half of an invite link, `#table=7KQ2MX.0123456789abcdef`, and a guest's browser remembers it with the seat. From then on only the real host can answer, although others know the code. Whoever types the code for the first time trusts the first answer.
 - **Every service at once.** `net/bus.ts` sends a note to all services and hears it once, so any one that both reach is enough. Both sides repeat their latest state until they are connected, so a lost note costs a second or two at most.
-- **The relay** (`net/relay.ts`) numbers, acknowledges, orders and repeats frames. It measures the round trip and repeats sooner on a quick line. Each end says something every 5 s and gives up after 20 s of silence. A hand takes about 30–140 KB per guest.
+- **The relay** (`net/relay.ts`) numbers, acknowledges, orders and repeats frames. It measures the round trip and repeats sooner on a quick line. Each end asks the other for a sign of life every 5 s and gives up after 20 s without one. The questions and answers are numbered, so a stranger who sends old frames again cannot keep a dead line alive. A hand takes about 30–140 KB per guest.
 - **Tables nearby** (`net/neighbours.ts`): everyone behind one router has the same public address. A STUN server tells each browser its own, and that address becomes the secret of a meeting topic where hosts answer. On the Bun server the same list comes from the addresses of the connections (`browse`; `TRUST_PROXY=1` behind a proxy).
 - **Background tabs** slow down their timers, which would stall the house players and the relay. `net/awake.ts` takes time from a worker instead.
 
@@ -82,6 +82,7 @@ Left out on purpose: HiveMQ's public broker (its terms forbid this), `broker-cn.
 - **Whoever has the code can join**, and everyone at the table sees them arrive. The host can **remove** anyone, also those who only watch. That keeps their browser out, but someone determined could come back as a stranger. To be rid of them, end the table and open another: it has a new code.
 - **Six characters keep out passers-by, not a determined attacker.** All codes could be worked through in something like a day on a good graphics card (our estimate), and then tables could be found as they open. What that wins is a seat in plain sight. Hands stay sealed between each guest and the host, and a link, unlike a typed code, cannot lead to a false host.
 - **Nobody sees two hands of one deal.** Someone who leaves a seat, or watches from one, cannot take another seat until the next hand (`seen_hand`).
+- **What a stranger on a broker can do** is slow things down. They see topics and sealed notes, and can send any of them again. An old knock costs the host one answer. When 24 callers are at the door, the one who has waited longest without proving itself makes room. A note too large to be ours is passed over (`PacketReader`).
 - Players who connect directly learn each other's IP address, as in any WebRTC call.
 - **A listed table can be found by anyone with the same public address**: the household, but also strangers on a mobile network, in an office or a dormitory, and anyone who knows that address and goes to some trouble. They see the host's name, the ruleset and the open seats, and they can join. *Show on this network* turns it off, and the choice is remembered.
 
@@ -104,7 +105,9 @@ Typical round trips: US coast to coast 70 ms, US east to Europe 90 ms, China to 
 | A guest loses the connection | The house plays for them at once. Their seat is theirs for 90 s. The page keeps trying for six minutes. |
 | A guest comes back later, or joins mid-game | They get their old seat if the house still plays it. Otherwise they watch and can take over any house seat. |
 | A guest reloads | Same tab, same seat. |
-| The host reloads or the page crashes | The browser kept the table (`KEYS.table`). A reload reopens it and everyone finds their way back, usually within two seconds. |
+| The host reloads or the page crashes | The browser kept the table (`KEYS.table`). A reload reopens it and everyone finds their way back, usually within two seconds. The table still knows who was removed, whose seat was whose, and who has seen a hand (`PersistedRoom.past`). |
+| The host opens the game in a second tab | That tab cannot open a table, and does not offer the kept one until the first tab has closed. |
+| A guest gives up waiting, and opens the link again | The page looks for the table again, also in the same tab. |
 | The host's device sleeps | Guests wait and keep calling. The table goes on when it wakes. |
 | The host chooses *End the table*, or leaves | The page asks first, then everyone is told. |
 | Answers take long, but come | Nothing. A line counts as lost after 20 s without any. |
@@ -138,14 +141,14 @@ The wire protocol is documented at the top of `packages/server/src/rooms.ts` and
 | What | How |
 | --- | --- |
 | Carriers, sealing, introductions, relay under loss, repeats and delay | `packages/client/test/net.test.ts`, with a local broker, tracker and STUN server (`services.ts`) |
-| Strangers on the broker: notes sent back, knocks repeated, a false host, a flood of frames | the same file, and `table.test.ts` |
-| A hosted table: every preset dealt, nobody sees hidden tiles, reconnects, host reload | `packages/client/test/table.test.ts` |
+| Strangers on the broker: notes sent back, knocks and frames repeated, a false host (also one with the real public key), notes too large, a flood of frames | the same file, and `table.test.ts` |
+| A hosted table: every preset dealt, nobody sees hidden tiles, reconnects, host reload, one tab to a seat | `packages/client/test/table.test.ts` |
 | The client on slow and silent lines; invitations; a whole match and its rematch on a real server | `packages/client/test/client.test.ts`, `tables.test.ts` |
 | The discard shown ahead equals the engine's, in every preset | `packages/client/test/ahead.test.ts` |
 | Pairing codes | `packages/client/test/pairing.test.ts` |
 | Lobby, seats, levels, latency, persistence, WebSockets | `packages/server/test/` |
-| Real browsers, real WebRTC: direct, tracker only, by hand, relay with the delay of another continent, reloads of guest and host, a match and a rematch, the Bun server restarting mid-game | `bun run e2e` (40 s, needs Chrome) |
-| The same on a machine without graphics, such as a CI runner | `bun run e2e --soft` (two to three minutes, one scene at a time) |
+| Real browsers, real WebRTC: direct, tracker only, by hand, relay with the delay of another continent, reloads of guest and host, second tabs, links opened at a table, a match and a rematch, the Bun server restarting mid-game | `bun run e2e` (half a minute, needs Chrome) |
+| The same on a machine without graphics, such as a CI runner | `bun run e2e --soft` (about two minutes, one scene at a time) |
 | The real public services | `bun run e2e --public` |
 
 `--shots <dir>` keeps pictures and `--only <words>` plays the scenes with that in their name. In the page, `globalThis.__mjNet = { brokers, trackers, ice, relayOnly }`, set before it loads, replaces the services, and `?debug` exposes `__mj.online`.

@@ -51,8 +51,17 @@ describe('mqtt', () => {
 
   test('what cannot be a packet ends the connection', () => {
     expect(() => new PacketReader().read(new Uint8Array([0x30, 255, 255, 255, 255, 1]))).toThrow();
-    expect(() => new PacketReader(100).read(new Uint8Array([0x30, 200, 1]))).toThrow();
     expect(() => new PacketReader().read(new Uint8Array([0x30, 2, 0, 9]))).toThrow();
+  });
+
+  test('a packet too large to be ours is passed over, and what follows it is read', () => {
+    const [before, big, after] = [publish('t', utf8('before')), publish('t', new Uint8Array(5000)), publish('t', utf8('after'))];
+    const stream = concat([before, big, after, big, big, ping().fill(0xd0, 0, 1)]);
+    for (const step of [1, 2, 3, 700, 5003, stream.length]) {
+      const reader = new PacketReader(1000), out: Packet[] = [];
+      for (let i = 0; i < stream.length; i += step) out.push(...reader.read(stream.slice(i, i + step)));
+      expect(out.map((p) => (p.type === 'publish' ? words(p.payload) : p.type))).toEqual(['before', 'after', 'pong']);
+    }
   });
 });
 
@@ -112,6 +121,38 @@ describe('the bus', () => {
     await Bun.sleep(60);
     expect(heard).toEqual(['hi', 'yo']);
     expect(twice.sort()).toEqual(['hi', 'yo']);
+  });
+
+  test('a copy of a note with something changed in it does not take its place', async () => {
+    const a = keep(broker());
+    const x = keep(new Bus({ brokers: [a.url], trackers: [], ice: [] })), y = keep(new Bus({ brokers: [a.url], trackers: [], ice: [] }));
+    const heard: string[] = [];
+    y.listen('t', (n) => heard.push(words(n.slice(0, 2))));
+    await until('open', () => x.carries && y.carries);
+    const real = note('hi'), copy = real.slice();
+    copy[0]! ^= 1;
+    x.say('t', copy);
+    x.say('t', real);
+    x.say('t', real);
+    await until('both', () => heard.length >= 2);
+    await Bun.sleep(30);
+    expect(heard).toEqual(['ii', 'hi']);
+  });
+
+  test('nobody can push a listener off the service with a note that is too long', async () => {
+    const a = keep(broker());
+    const net = { brokers: [a.url], trackers: [], ice: [] };
+    const x = keep(new Bus(net)), y = keep(new Bus(net));
+    const heard: string[] = [], reach: string[] = [];
+    y.listen('t', (n) => heard.push(words(n.slice(0, 2))));
+    await until('open', () => x.carries && y.carries);
+    y.reach.subscribe((r) => void reach.push(r));
+    for (const s of ['aa', 'bb']) {
+      x.say('t', new Uint8Array(300 * 1024));
+      x.say('t', note(s));
+    }
+    await until('the rest', () => heard.length >= 2);
+    expect([heard, reach]).toEqual([['aa', 'bb'], ['open']]);
   });
 
   test('a service that restarts is found again, with the topics', async () => {
@@ -249,6 +290,35 @@ describe('the relay', () => {
     await until('closed', a.closed);
     expect((performance.now() - t0) * k).toBeLessThan(10_000);
     expect(b.closed()).toBe(false);
+  });
+
+  test('what was said before is no sign of life when it is said again', async () => {
+    const k = 200, clock = hurried(k);
+    const heard: Bytes[] = [];
+    let gone = false;
+    const a: RelayChannel = keep(new RelayChannel((f) => void (gone || setTimeout(() => void b.receive(f.slice()), 1)), clock));
+    const b: RelayChannel = keep(new RelayChannel((f) => {
+      if (gone) return;
+      heard.push(f.slice());
+      setTimeout(() => void a.receive(f.slice()), 1);
+    }, clock));
+    const end = listen(a);
+    for (let i = 0; i < 20; i++) {
+      a.send('question');
+      b.send('answer');
+      await Bun.sleep(5_000 / k);
+    }
+    expect([end.closed(), end.got.length]).toEqual([false, 20]);
+    expect(new Set(heard.map((f) => f[0]))).toEqual(new Set([0, 1, 4, 8]));
+    // the other computer dies without a word, and someone who listened plays it all again
+    gone = true;
+    const t0 = clock.now();
+    for (let i = 0; !end.closed() && clock.now() - t0 < 60_000; i++) {
+      void a.receive(heard[i % heard.length]!.slice());
+      await Bun.sleep(1);
+    }
+    expect(end.closed()).toBe(true);
+    expect(clock.now() - t0).toBeLessThan(40_000);
   });
 
   test('a frame that is not ours ends it', async () => {
@@ -435,20 +505,64 @@ describe('meeting', () => {
 
   test('a knock heard again after its guest has gone opens nothing', async () => {
     const b = keep(broker());
-    const s = await scene({ brokers: [b] });
+    const s = await scene({ brokers: [b] }, { k: 20 });
     const eve = stranger(b, s.net);
     const c = await s.ring();
     await works(c);
     c.close();
-    await Bun.sleep(30);
+    // the host still waits a little for a second try by another way
+    await Bun.sleep(12_000 / 20);
     const made = FakeRtc.all.size;
     const knocks = eve.heard.filter((n) => n.note[0] === 0);
     expect(knocks.length).toBeGreaterThan(0);
+    // so much else that the bus no longer knows them for repeats
+    for (let i = 0; i < 520; i++) eve.bus.say(knocks[0]!.topic, concat([[9], crypto.getRandomValues(new Uint8Array(20))]));
     for (const k of knocks) eve.bus.say(k.topic, new Uint8Array(k.note));
     // heard, or the test shows nothing
     await until('heard again', () => eve.heard.filter((n) => n.note[0] === 0).length >= knocks.length * 2);
     await Bun.sleep(60);
     expect(FakeRtc.all.size).toBe(made);
+  });
+
+  test('old knocks played again after the host’s reload do not keep a guest out', async () => {
+    const b = keep(broker());
+    const keys = await keyPair();
+    const s = await scene({ brokers: [b] }, { keys, k: 3 });
+    const eve = stranger(b, s.net);
+    const knocks = () => eve.heard.filter((n) => n.note[0] === 0);
+    // thirty people knocked before the reload
+    s.hostBus.close();
+    const over = new AbortController();
+    const rings = Array.from({ length: 30 }, () => why(s.ring('ABC234', { signal: over.signal })));
+    await until('all knocks', () => new Set(knocks().map((n) => hex(n.note.subarray(-16)))).size >= 30);
+    over.abort();
+    await Promise.all(rings);
+    const bus = keep(new Bus(s.net, s.clock));
+    await keep(new Door(bus, () => {}, { ice: [], clock: s.clock })).open('ABC234', keys);
+    await until('open', () => bus.carries && eve.bus.carries);
+    await Bun.sleep(30);
+    const made = FakeRtc.all.size;
+    for (const n of knocks()) eve.bus.say(n.topic, new Uint8Array(n.note));
+    // all of them are answered: this host cannot know better yet
+    await until('the door is full', () => FakeRtc.all.size >= made + 24);
+    const t0 = s.clock.now();
+    keep(await s.ring());
+    expect(s.clock.now() - t0).toBeLessThan(5000);
+  }, 20_000);
+
+  test('the table’s public key is no use without its secret', async () => {
+    const b = keep(broker());
+    const net = { brokers: [b.url], trackers: [], ice: [] };
+    const [real, own] = await Promise.all([keyPair(), keyPair()]);
+    const taken: string[] = [];
+    const trap = keep(new Door(keep(new Bus(net)), (c) => (c.onMessage = (t) => taken.push(t)), { ice: [], relayOnly: true }));
+    await trap.open('ABC234', { pub: real.pub, secret: own.secret });
+    const guest = keep(new Bus(net));
+    await until('open', () => guest.carries);
+    const answer = why(call(guest, 'ABC234', { ice: [], clock: hurried(20), relayOnly: true, table: await fingerprint(real.pub) }).then((c) => c.send('my token')));
+    await until('the knock is answered', () => b.seen.some((n) => n[0] === 2));
+    expect(await answer).toBe('nobody');
+    expect(taken).toEqual([]);
   });
 
   test('someone else who knows the code cannot pass for the host', async () => {
@@ -474,7 +588,7 @@ describe('meeting', () => {
     expect(await why(call(keep(new Bus(s.net)), 'ABC234', { ice: [], clock: hurried(20), table: met }))).toBe('nobody');
   }, 15_000);
 
-  test('the guest’s choice of the relay stands, even if the direct way opened for the host', async () => {
+  for (const quiet of [false, true]) test(`the guest’s choice of the relay stands, even if the direct way opened for the host${quiet ? ' and seems to be open still' : ''}`, async () => {
     const b = keep(broker());
     const s = await scene({ brokers: [b] }, { k: 20 });
     const before = new Set(FakeRtc.all.keys());
@@ -483,11 +597,21 @@ describe('meeting', () => {
     await until('the guest’s end', () => [...FakeRtc.all.keys()].some((id) => !before.has(id)));
     const guest = [...FakeRtc.all.values()].find((r) => !before.has(r.id))!;
     const deaf = setInterval(() => (guest.dc.onopen = null));
+    const closed: string[] = [];
+    await until('the host’s end', () => s.arrived.length);
+    const first = s.arrived[0]!, gone = first.onClose;
+    first.onClose = () => {
+      closed.push(first.path);
+      gone();
+    };
+    if (quiet) guest.hush();
     const c = keep(await ringing);
     clearInterval(deaf);
     expect(c.path).toBe('relay');
     await works(c);
     expect(s.arrived.map((x) => x.path)).toEqual(['direct', 'relay']);
+    // the lobby must not keep both
+    expect(closed).toEqual(['direct']);
   }, 15_000);
 
   test('a guest on the relay learns at once that the host has reloaded', async () => {

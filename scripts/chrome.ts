@@ -154,6 +154,8 @@ export class Browser {
     const page = new Page(await Connection.to(`ws://127.0.0.1:${this.port}/devtools/page/${targetId}`));
     await Promise.all(['Page', 'Runtime', 'Log'].map((domain) => page.send(`${domain}.enable`)));
     await page.resize(width, height, mobile);
+    // as if in front on a computer of its own. Chrome draws windows behind others a few times a second, and slows their timers
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     if (init) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
     return page;
   }

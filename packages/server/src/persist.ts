@@ -18,6 +18,16 @@ export interface PersistedMember {
   ready?: boolean;
 }
 
+/** What the table remembers of someone by their token, whether or not they are still at it. */
+export interface PersistedPast extends PersistedMember {
+  /** The host sent them away. */
+  removed?: boolean;
+  /** The seat they gave up in the running match, and may have back. */
+  seat?: number;
+  /** The last hand of tiles they saw there, by the number of hands played before it. */
+  knows?: { seat: number; hand: number };
+}
+
 /** The table between matches. */
 export interface PersistedTable {
   config: RulesetConfig;
@@ -38,6 +48,7 @@ export interface PersistedRoom {
   /** Per seat: the human session occupying it, or null for bots and open seats. */
   humans: (PersistedMember | null)[];
   spectators: PersistedMember[];
+  past?: PersistedPast[];
   hostToken: string | null;
 }
 
@@ -65,6 +76,13 @@ function isMember(x: unknown): x is PersistedMember {
   if (typeof x !== 'object' || x === null) return false;
   const m = x as Record<string, unknown>;
   return typeof m['token'] === 'string' && typeof m['name'] === 'string' && typeof m['avatar'] === 'string';
+}
+
+function isPast(x: unknown): x is PersistedPast {
+  if (!isMember(x)) return false;
+  const { removed, seat, knows } = x as unknown as Record<string, unknown>;
+  const k = knows as Record<string, unknown> | null | undefined;
+  return (removed === undefined || typeof removed === 'boolean') && (seat === undefined || typeof seat === 'number') && (k === undefined || (typeof k?.['seat'] === 'number' && typeof k['hand'] === 'number'));
 }
 
 function isTable(x: unknown): x is PersistedTable {
@@ -100,6 +118,7 @@ export function isPersistedRoom(x: unknown): x is PersistedRoom {
     r['humans'].every((h) => h === null || isMember(h)) &&
     Array.isArray(r['spectators']) &&
     r['spectators'].every(isMember) &&
+    (r['past'] === undefined || (Array.isArray(r['past']) && r['past'].every(isPast))) &&
     (r['hostToken'] === null || typeof r['hostToken'] === 'string')
   );
 }

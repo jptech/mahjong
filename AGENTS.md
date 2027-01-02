@@ -26,7 +26,7 @@ bun install
 bun run dev                     # server + client with hot reload on :3000 (PORT=4600 bun run dev for another port)
 bun run typecheck               # ~0.2 s (TypeScript 7)
 bun test --parallel=4           # every package, or bun test packages/engine
-bun run e2e                     # friends at one table, each in a real browser (40 s, needs Chrome; --soft without graphics, --public with the real services)
+bun run e2e                     # friends at one table, each in a real browser (half a minute, needs Chrome; --soft without graphics, --public with the real services)
 bun run sim all 4               # bot-vs-bot games for each ruleset with stats and point checks
 bun run sim presets 1           # full match per preset and match format with point conservation and exact replay checks (add a ruleset id for just that one)
 bun run levels all 96           # how hard Easy, Normal and Hard are in each ruleset

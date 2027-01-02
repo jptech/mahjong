@@ -146,6 +146,8 @@ export class OnlineClient {
   private greeted = false;
   /** Has been at this table before: its host may only be reloading. */
   private known = false;
+  /** Has left a room, but the lobby has yet to say so: what it says about that room until then is old. */
+  private leaving = false;
   private ended = false;
   private nextLine = 1;
 
@@ -288,6 +290,8 @@ export class OnlineClient {
           this.state.value = 'open';
           this.path.value = this.channel?.path ?? null;
         });
+        // the connection was lost before the lobby heard of it
+        if (this.leaving && !this.outbox.some((q) => q.t === 'leaveRoom')) this.raw({ t: 'leaveRoom' });
         for (const q of this.outbox.splice(0)) this.raw(q);
         clearInterval(this.pingTimer);
         this.pingTimer = setInterval(this.ping, PING_EVERY);
@@ -296,6 +300,8 @@ export class OnlineClient {
         break;
       }
       case 'room':
+        if (this.leaving && m.room) break;
+        this.leaving = false;
         // back at a table whose host gave our place away, or there for the first time
         if (!m.room && this.link.code) {
           this.joinRoom(this.link.code);
@@ -310,6 +316,7 @@ export class OnlineClient {
         }
         break;
       case 'game': {
+        if (this.leaving) break;
         this.lastGame = m.update;
         const { shown } = this;
         // sent before the table had our discard, which is on its way
@@ -383,6 +390,7 @@ export class OnlineClient {
   /** Leave the table, and end it if it is ours. */
   leaveRoom(): void {
     this.send({ t: 'leaveRoom' });
+    this.leaving = true;
     // drop the room locally at once, so nothing routes back to a table we are leaving
     this.room.value = null;
     this.lastGame = null;

@@ -111,6 +111,8 @@ interface Caller {
   readonly id: string;
   talk: Promise<Talk | null>;
   direct: DirectChannel | null;
+  /** Has answered with the keys we share, so this is no recording of a guest who has long gone. */
+  proven: boolean;
   /** What the lobby has of this guest. */
   channel: Channel | null;
   limit: unknown;
@@ -149,7 +151,7 @@ export class Door {
       const caller = this.callers.get(id);
       // knocking again: our first answer may have been lost
       if (caller) void caller.talk.then((t) => t && this.answer(caller, t));
-      else if (this.callers.size < MAX_CALLERS && !this.past.has(id)) this.welcome(place, table, id, body.slice(ID_BYTES));
+      else if (!this.past.has(id) && this.room()) this.welcome(place, table, id, body.slice(ID_BYTES));
     } else if (note[0] === FROM_GUEST && note.length > 1 + ID_BYTES) {
       const id = note.slice(1, 1 + ID_BYTES);
       const caller = this.callers.get(hex(id));
@@ -157,6 +159,7 @@ export class Door {
       const talk = await caller.talk;
       const body = await talk?.open(note.slice(1 + ID_BYTES), via);
       if (!talk || !body || this.closed) return;
+      caller.proven = true;
       if (body[0] === FRAME) this.relay(caller, talk, body.slice(1));
       else if (!caller.channel) {
         const state = readState(body);
@@ -165,6 +168,14 @@ export class Door {
         await this.answer(caller, talk);
       }
     }
+  }
+
+  /** Whether another caller fits. Old knocks sent again must not keep real guests out. */
+  private room(): boolean {
+    if (this.callers.size < MAX_CALLERS) return true;
+    const longest = [...this.callers.values()].find((c) => !c.proven && !c.channel);
+    if (longest) this.forget(longest);
+    return !!longest;
   }
 
   /** Someone goes on talking to a host from before a reload. They need not wait to find out. */
@@ -178,18 +189,19 @@ export class Door {
   /** Our half of the introduction, as far as it goes. An empty one means: no direct connection, go by the broker. */
   private async answer(caller: Caller, talk: Talk): Promise<void> {
     const { direct, channel } = caller;
+    if (this.callers.get(caller.id) !== caller) return;
     // an offer still being made will be sent when it is ready
     if (!channel && (!direct || direct.state)) await talk.tell(direct?.state ?? null);
   }
 
   private welcome(place: Meeting, table: KeyPair, id: string, guestKey: Bytes): void {
     const direct = this.o.relayOnly || !canConnect() ? null : new DirectChannel(this.o.ice);
-    const caller: Caller = { id, talk: this.shake(`${place.topic}/${id}`, table, guestKey), direct, channel: null, limit: null };
+    const caller: Caller = { id, talk: this.shake(`${place.topic}/${id}`, table, guestKey), direct, proven: false, channel: null, limit: null };
     caller.limit = this.clock.setTimeout(() => this.forget(caller), CALLER_LIMIT);
     this.callers.set(id, caller);
     void caller.talk.then(async (talk) => {
       if (!talk) return this.forget(caller);
-      if (!direct) return talk.tell(null);
+      if (!direct) return this.answer(caller, talk);
       direct.onState = (s) => !caller.channel && void talk.tell(s);
       direct.onOpen = () => this.through(caller, direct);
       await direct.offer().catch(() => {

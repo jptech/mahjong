@@ -54,14 +54,22 @@ export const ping = () => packet(0xc0);
 /** Cuts a stream of frames into packets: a broker may send several in one, or one in several. */
 export class PacketReader {
   private rest = new Uint8Array(0);
+  /** Bytes still to come of a packet that is being passed over. */
+  private skip = 0;
 
+  /**
+   * `max`: larger packets are not ours. They are passed over rather than taken for an error, since
+   * anyone may publish to a topic, and would otherwise cut off whoever listens there.
+   */
   constructor(private readonly max = 256 * 1024) {}
 
-  /** Throws when the stream cannot be MQTT, or a packet is larger than anything we send. */
+  /** Throws when the stream cannot be MQTT. */
   read(chunk: Uint8Array): Packet[] {
-    const all = new Uint8Array(this.rest.length + chunk.length);
+    const passed = Math.min(this.skip, chunk.length);
+    this.skip -= passed;
+    const all = new Uint8Array(this.rest.length + chunk.length - passed);
     all.set(this.rest);
-    all.set(chunk, this.rest.length);
+    all.set(chunk.subarray(passed), this.rest.length);
     const out: Packet[] = [];
     let at = 0;
     for (;;) {
@@ -73,7 +81,11 @@ export class PacketReader {
         more = (b & 128) !== 0;
         if (more && i - at >= 4) throw new Error('bad packet length');
       }
-      if (length > this.max) throw new Error('packet too large');
+      if (!more && length > this.max) {
+        at = Math.min(all.length, i + length);
+        this.skip = i + length - at;
+        continue;
+      }
       if (more || i + length > all.length) break;
       const p = decode(all[at]!, all.subarray(i, i + length));
       if (p) out.push(p);

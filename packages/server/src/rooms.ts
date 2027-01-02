@@ -92,7 +92,7 @@ import {
   type TableInfo,
   type TimingConfig,
 } from '@mahjong/protocol';
-import type { MatchStore, PersistedMember, PersistedRoom, PersistedTable } from './persist.ts';
+import type { MatchStore, PersistedMember, PersistedPast, PersistedRoom, PersistedTable } from './persist.ts';
 import {
   cleanAvatar,
   cleanChat,
@@ -1036,6 +1036,12 @@ export class Lobby {
       seats: room.seats.map((x) => (x.kind === 'bot' ? { kind: 'bot', persona: x.persona, level: x.level } : { kind: x.kind })),
     };
     const member = (s: Session, ready = false): PersistedMember => ({ token: s.token, name: s.name, avatar: s.avatar, ...(ready ? { ready } : {}) });
+    const past = [...new Set([...room.removed, ...room.vacated.keys(), ...room.knows.keys()])].flatMap((token): PersistedPast[] => {
+      const s = this.sessions.get(token), seat = room.vacated.get(token), knows = room.knows.get(token);
+      // once the lobby has forgotten someone, their token opens nothing any more
+      if (!s) return [];
+      return [{ ...member(s), ...(room.removed.has(token) ? { removed: true } : {}), ...(seat === undefined ? {} : { seat }), ...(knows ? { knows } : {}) }];
+    });
     const data: PersistedRoom = {
       version: 1,
       code: room.code,
@@ -1046,6 +1052,7 @@ export class Lobby {
       listed: room.listed,
       humans: room.seats.map((x) => (x.kind === 'human' ? member(x.session, x.ready) : null)),
       spectators: room.spectators().map((s) => member(s)),
+      ...(past.length ? { past } : {}),
       hostToken: room.host?.token ?? null,
     };
     try {
@@ -1093,6 +1100,12 @@ export class Lobby {
       else if (saved) orphaned.push(i);
     });
     for (const m of data.spectators) claim(m);
+    for (const p of data.past ?? []) {
+      if (!this.sessions.has(p.token)) this.scheduleExpiry(this.newSession(p.token, cleanName(p.name), cleanAvatar(p.avatar)));
+      if (p.removed) room.removed.add(p.token);
+      if (p.seat !== undefined) room.vacated.set(p.token, p.seat);
+      if (p.knows) room.knows.set(p.token, p.knows);
+    }
     const hostSession = data.hostToken ? this.sessions.get(data.hostToken) : undefined;
     room.host = hostSession && room.members.has(hostSession) ? hostSession : this.pickHost(room);
     this.rooms.set(room.code, room);

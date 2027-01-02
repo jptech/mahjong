@@ -25,7 +25,7 @@ export function listen(c: Channel): { got: string[]; closed: () => boolean } {
   return { got, closed: () => closed };
 }
 
-const GLOBALS = ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'RTCPeerConnection'] as const;
+const GLOBALS = ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'RTCPeerConnection', 'navigator'] as const;
 
 class Store {
   private m = new Map<string, string>();
@@ -37,6 +37,18 @@ class Store {
   get length() {
     return this.m.size;
   }
+}
+
+/** The browser's locks, as far as `net/awake.ts` asks for them. Each one is held until its promise is done. */
+export class FakeLocks {
+  readonly held = new Set<string>();
+  async request(name: string, _: { ifAvailable: true }, use: (lock: object | null) => unknown): Promise<void> {
+    if (this.held.has(name)) return void (await use(null));
+    this.held.add(name);
+    await use({});
+    this.held.delete(name);
+  }
+  query = async () => ({ held: [...this.held].map((name) => ({ name })) });
 }
 
 /** Put the globals in place. Call the result to take them away again: other tests must not find them. */
@@ -121,6 +133,10 @@ export class FakeRtc {
     this.dc.readyState = 'closed';
     this.peer = null;
     this.dc.onclose?.();
+  }
+  /** From now on the other end hears nothing of this one, not even its goodbye. */
+  hush() {
+    this.peer = null;
   }
   close() {
     this.shut();

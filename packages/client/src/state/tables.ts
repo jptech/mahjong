@@ -8,7 +8,8 @@ import { VARIANT_LIST } from '@mahjong/engine';
 import { DEFAULT_TIMING, UNTIMED, type RoomInfo, type SeatInfo } from '@mahjong/protocol';
 import { CODE_LENGTH, isValidCode, normalizeCode } from '@mahjong/server/util';
 import { t } from '../i18n/index.ts';
-import { claim } from '../net/awake.ts';
+import type { PersistedRoom } from '@mahjong/server/persist';
+import { claim, isClaimed } from '../net/awake.ts';
 import type { Channel } from '../net/channel.ts';
 import { serverEnabled } from '../net/config.ts';
 import { forgetTable, savedTable, TableHost } from '../net/host.ts';
@@ -77,6 +78,7 @@ const profile = () => ({ name: settings.value.name || 'Player', avatar: settings
 
 function use(link: Link): OnlineClient {
   online.value?.close();
+  if (link.kind !== 'table') disownTable();
   trouble.value = null;
   const c = new OnlineClient(profile(), link);
   online.value = c;
@@ -94,8 +96,8 @@ export function server(): OnlineClient {
 
 /** The table in this browser, if it hosts one. */
 export function hosted(): TableHost | null {
-  const link = online.value?.link;
-  return link instanceof TableLink ? link.host : null;
+  const c = online.value;
+  return c?.link instanceof TableLink && c.state.value !== 'closed' ? c.link.host : null;
 }
 
 let letGo: (() => void) | null = null;
@@ -107,6 +109,27 @@ async function ownTable(tries?: number): Promise<boolean> {
   letGo = await (claiming ??= claim('table', tries).finally(() => (claiming = null)));
   return letGo !== null;
 }
+function disownTable(): void {
+  letGo?.();
+  letGo = null;
+}
+const elsewhere = () => t('You are already hosting a table in another tab.');
+
+/** The table this browser was hosting and could open again, unless it is open now in some tab. */
+export async function keptTable(): Promise<PersistedRoom | null> {
+  if (serverEnabled || (await isClaimed('table'))) return null;
+  // no longer true
+  if (trouble.value === elsewhere()) trouble.value = null;
+  return savedTable();
+}
+
+/** Give up the kept table for good. */
+export async function dropTable(): Promise<void> {
+  trouble.value = null;
+  if (!(await ownTable(1))) return void (trouble.value = elsewhere());
+  forgetTable();
+  disownTable();
+}
 
 export async function createTable(): Promise<void> {
   trouble.value = null;
@@ -115,7 +138,7 @@ export async function createTable(): Promise<void> {
   const config = { variant, opts: last.lastOpts?.[variant] ?? {} };
   if (serverEnabled) return server().createRoom(config, last.level, last.listed, DEFAULT_TIMING);
   if (!(await ownTable(1))) {
-    trouble.value = t('You are already hosting a table in another tab.');
+    trouble.value = elsewhere();
     return;
   }
   forgetTable();
@@ -125,10 +148,16 @@ export async function createTable(): Promise<void> {
 
 /** Open the table this browser was hosting, with everyone's seats and the game as it was. */
 export async function reopenTable(tries?: number): Promise<boolean> {
-  if (!savedTable() || !(await ownTable(tries))) return false;
+  if (hosted()) return true;
+  if (!savedTable()) return false;
+  if (!(await ownTable(tries))) {
+    trouble.value = elsewhere();
+    return false;
+  }
   const host = new TableHost({}, true);
   if (!host.code.value) {
     host.close();
+    disownTable();
     return false;
   }
   use(new TableLink(host));
@@ -155,6 +184,15 @@ export function joinTable(input: string): void {
   }
   if (serverEnabled) return server().joinRoom(code);
   use(new CodeLink(code, table));
+}
+
+/** Give up on tables, and on the way to one. */
+export function stopLooking(): void {
+  trouble.value = null;
+  online.value?.close();
+  online.value = null;
+  disownTable();
+  rememberTab(null);
 }
 
 /** A guest's side of a connection made by hand. */
@@ -186,11 +224,12 @@ function savedTab(): Tab | null {
 /** Whether an invitation is to the table this tab was at before it was loaded again. */
 export const invitedBack = (input: string): boolean => !serverEnabled && savedTab()?.code === readInvitation(input).code;
 
-/** On load: if this tab was at a table, go back to it. */
+/** If this tab is at a table, or was before it was loaded again, go back to it. */
 export function resumeTable(): void {
   if (serverEnabled) return resumeRoom();
   const tab = savedTab();
   if (!tab) return;
+  if (isHere(tab.code)) return go('online');
   if (tab.as === 'guest') {
     go('online');
     joinTable(tab.code);
@@ -261,10 +300,7 @@ function wire(client: OnlineClient): void {
         if (online.value !== client) return;
         trouble.value = client.error.value;
         rememberTab(null);
-        if (client.link.kind === 'table') {
-          letGo?.();
-          letGo = null;
-        }
+        if (client.link.kind === 'table') disownTable();
         online.value = null;
         if (!playing) return;
         playing.close();
